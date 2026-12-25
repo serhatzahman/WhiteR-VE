@@ -1,0 +1,28 @@
+[package]
+name = "whiter-kvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "KVM/QEMU QMP controller, virtio-mem, GPU-P/SR-IOV, vTPM 2.0, USB/PCIe hot-plug, Cloud-Init"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+whiter-storage = { path = "../whiter-storage" }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+async-trait.workspace = true
+futures-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+whiter-net = { path = "../whiter-net" }
+
+[dev-dependencies]
+whiter-console = { path = "../whiter-console" }
+futures-util.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

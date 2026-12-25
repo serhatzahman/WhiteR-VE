@@ -1,0 +1,453 @@
+//! Everything the daemon asks of physical hosts.
+
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use whiter_core::{ClusterNode, CoreResult, HostOsAdapter};
+use whiter_ha::{Bmc, WakeOnLan};
+
+use crate::benchmark::{self, NetworkBenchmark};
+use crate::boot::{BootEnvironment, BootEnvironments};
+use crate::command::run;
+use crate::media;
+use crate::power;
+use crate::profile::{self, Deviation, HostProfile};
+use crate::sensors::{self, DiskHealth, PowerMeter, Temperature};
+
+const QUICK: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerState {
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerAction {
+    On,
+    /// Asks the operating system to shut down.
+    Off,
+    /// Cuts the power.
+    ForceOff,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostHealth {
+    pub disks: Vec<DiskHealth>,
+    pub temperatures: Vec<Temperature>,
+    /// Current power draw.
+    pub watts: Option<f32>,
+}
+
+impl HostHealth {
+    /// That of the worst disk.
+    pub fn score(&self) -> u8 {
+        let scores = self.disks.iter().map(DiskHealth::score);
+        scores.min().unwrap_or(100)
+    }
+
+    pub fn hottest_disk(&self) -> Option<i32> {
+        self.disks
+            .iter()
+            .filter_map(|disk| disk.temperature_c)
+            .max()
+    }
+}
+
+#[async_trait]
+pub trait HostControl: Send + Sync {
+    async fn health(&self) -> CoreResult<HostHealth>;
+    async fn shut_down(&self) -> CoreResult<()>;
+    async fn reboot(&self) -> CoreResult<()>;
+
+    // Other hosts.
+
+    async fn wake(&self, target: &WakeOnLan) -> CoreResult<()>;
+    async fn controller_state(&self, bmc: &Bmc, password: &str) -> CoreResult<PowerState>;
+    async fn control_power(&self, bmc: &Bmc, password: &str, action: PowerAction)
+    -> CoreResult<()>;
+
+    // Boot environments.
+
+    async fn boot_environments(&self) -> CoreResult<Vec<BootEnvironment>>;
+    /// Copies the running system, and installs all updates in the copy if `update` is set.
+    async fn create_boot_environment(&self, name: &str, update: bool) -> CoreResult<()>;
+    /// Starts it next time. The time after that the host goes back, unless
+    /// [`HostControl::keep_boot_environment`] is called.
+    async fn try_boot_environment(&self, name: &str) -> CoreResult<()>;
+    /// Stays with the running system.
+    async fn keep_boot_environment(&self) -> CoreResult<()>;
+    async fn delete_boot_environment(&self, name: &str) -> CoreResult<()>;
+
+    // Settings.
+
+    async fn check_profile(&self, profile: &HostProfile) -> CoreResult<Vec<Deviation>>;
+    /// Returns what still differs afterwards.
+    async fn apply_profile(&self, profile: &HostProfile) -> CoreResult<Vec<Deviation>>;
+
+    /// Whether a disk is mounted at `path`.
+    async fn is_disk_connected(&self, path: &Path) -> CoreResult<bool>;
+    /// Mounts the file system with the given id, for example of a disk that was just plugged in.
+    /// Nothing on it can be executed.
+    async fn connect_disk(&self, id: &str, path: &Path) -> CoreResult<()>;
+    /// Makes sure that everything is written, after which the disk can be taken away.
+    async fn eject_disk(&self, path: &Path) -> CoreResult<()>;
+
+    /// Gets ready for one measurement by another host, and returns the port for it.
+    async fn await_network_test(&self, address: IpAddr) -> CoreResult<u16>;
+    /// Measures the way to a host that is waiting for this.
+    async fn measure_network(&self, target: SocketAddr) -> CoreResult<NetworkBenchmark>;
+}
+
+pub struct LinuxHostConfig {
+    /// Must not be part of a boot environment.
+    pub data_dir: PathBuf,
+    /// Used if the operating system has no usable name.
+    pub fallback_name: String,
+}
+
+#[derive(Default)]
+struct Measured {
+    watts: Option<f32>,
+    disk_score: Option<u8>,
+    boot_environment: Option<String>,
+    /// Busy and total time of all processors at the last sample.
+    cpu_times: Option<(u64, u64)>,
+    cpu_pct: f32,
+    /// When all disks together had completed so many reads and writes.
+    disk_requests: Option<(Instant, u64)>,
+    disk_iops: f32,
+}
+
+/// A real host with the usual tools of a Debian-based system.
+pub struct LinuxHost {
+    config: LinuxHostConfig,
+    cpu_signature: String,
+    meter: tokio::sync::Mutex<PowerMeter>,
+    measured: Arc<Mutex<Measured>>,
+}
+
+impl LinuxHost {
+    pub fn new(config: LinuxHostConfig) -> Self {
+        let cpu = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        Self {
+            config,
+            cpu_signature: cpu_signature(&cpu),
+            meter: tokio::sync::Mutex::default(),
+            measured: Arc::default(),
+        }
+    }
+
+    fn measured(&self) -> std::sync::MutexGuard<'_, Measured> {
+        self.measured.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[async_trait]
+impl HostControl for LinuxHost {
+    async fn health(&self) -> CoreResult<HostHealth> {
+        let watts = self.meter.lock().await.watts().await;
+        self.measured().watts = watts;
+        let disks = sensors::disks().await;
+        let health = HostHealth {
+            // Temperatures and power are still worth something without them.
+            disks: disks.unwrap_or_default(),
+            temperatures: sensors::temperatures(Path::new("/sys/class/hwmon")),
+            watts,
+        };
+        let running = match BootEnvironments::open().await {
+            Ok(environments) => environments.list().await.ok(),
+            Err(_) => None,
+        };
+        let running = running.and_then(|list| list.into_iter().find(|known| known.running));
+        let mut measured = self.measured();
+        measured.disk_score = Some(health.score());
+        measured.boot_environment = running.map(|running| running.name);
+        Ok(health)
+    }
+
+    async fn shut_down(&self) -> CoreResult<()> {
+        run("systemctl", &["poweroff"], QUICK).await.map(|_| ())
+    }
+
+    async fn reboot(&self) -> CoreResult<()> {
+        run("systemctl", &["reboot"], QUICK).await.map(|_| ())
+    }
+
+    async fn wake(&self, target: &WakeOnLan) -> CoreResult<()> {
+        power::wake(target).await
+    }
+
+    async fn controller_state(&self, bmc: &Bmc, password: &str) -> CoreResult<PowerState> {
+        power::state(bmc, password).await
+    }
+
+    async fn control_power(
+        &self,
+        bmc: &Bmc,
+        password: &str,
+        action: PowerAction,
+    ) -> CoreResult<()> {
+        power::control(bmc, password, action).await
+    }
+
+    async fn boot_environments(&self) -> CoreResult<Vec<BootEnvironment>> {
+        BootEnvironments::open().await?.list().await
+    }
+
+    async fn create_boot_environment(&self, name: &str, update: bool) -> CoreResult<()> {
+        let environments = BootEnvironments::open().await?;
+        environments.ensure_separate(&self.config.data_dir).await?;
+        environments.create(name, update).await
+    }
+
+    async fn try_boot_environment(&self, name: &str) -> CoreResult<()> {
+        let environments = BootEnvironments::open().await?;
+        environments.ensure_separate(&self.config.data_dir).await?;
+        environments.try_next(name).await
+    }
+
+    async fn keep_boot_environment(&self) -> CoreResult<()> {
+        BootEnvironments::open().await?.keep_running().await
+    }
+
+    async fn delete_boot_environment(&self, name: &str) -> CoreResult<()> {
+        BootEnvironments::open().await?.delete(name).await
+    }
+
+    async fn check_profile(&self, profile: &HostProfile) -> CoreResult<Vec<Deviation>> {
+        profile::check(profile).await
+    }
+
+    async fn apply_profile(&self, profile: &HostProfile) -> CoreResult<Vec<Deviation>> {
+        profile::apply(profile).await
+    }
+
+    async fn is_disk_connected(&self, path: &Path) -> CoreResult<bool> {
+        media::is_mounted(path)
+    }
+
+    async fn connect_disk(&self, id: &str, path: &Path) -> CoreResult<()> {
+        media::connect(id, path).await
+    }
+
+    async fn eject_disk(&self, path: &Path) -> CoreResult<()> {
+        media::eject(path).await
+    }
+
+    async fn await_network_test(&self, address: IpAddr) -> CoreResult<u16> {
+        benchmark::serve(address).await
+    }
+
+    async fn measure_network(&self, target: SocketAddr) -> CoreResult<NetworkBenchmark> {
+        benchmark::measure(target).await
+    }
+}
+
+impl HostOsAdapter for LinuxHost {
+    fn adapter_name(&self) -> &'static str {
+        "linux"
+    }
+
+    fn hostname(&self) -> CoreResult<String> {
+        let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        let name = name.trim();
+        Ok(if whiter_core::validate_node_name(name).is_ok() {
+            name.to_owned()
+        } else {
+            self.config.fallback_name.clone()
+        })
+    }
+
+    fn sample_local_node(&self) -> CoreResult<ClusterNode> {
+        let stat = std::fs::read_to_string("/proc/stat").unwrap_or_default();
+        let memory = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let (total, available) = parse_memory(&memory);
+        let mut measured = self.measured();
+        if let Some((busy, all)) = parse_cpu_times(&stat) {
+            if let Some((last_busy, last_all)) = measured.cpu_times {
+                let elapsed = all.saturating_sub(last_all);
+                // Asking twice in a row must not produce extreme values.
+                if elapsed >= 20 {
+                    let used = busy.saturating_sub(last_busy);
+                    measured.cpu_pct = (used as f64 / elapsed as f64 * 100.0) as f32;
+                    measured.cpu_times = Some((busy, all));
+                }
+            } else {
+                measured.cpu_times = Some((busy, all));
+            }
+        }
+        let requests =
+            count_disk_requests(&std::fs::read_to_string("/proc/diskstats").unwrap_or_default());
+        match measured.disk_requests {
+            Some((last, before)) if last.elapsed() >= Duration::from_millis(200) => {
+                let new = requests.saturating_sub(before);
+                measured.disk_iops = (new as f64 / last.elapsed().as_secs_f64()) as f32;
+                measured.disk_requests = Some((Instant::now(), requests));
+            }
+            Some(_) => {}
+            None => measured.disk_requests = Some((Instant::now(), requests)),
+        }
+        Ok(ClusterNode {
+            name: self.hostname()?,
+            cpu_usage_pct: measured.cpu_pct.clamp(0.0, 100.0),
+            memory_used_mib: total.saturating_sub(available) / 1024,
+            memory_total_mib: (total / 1024).max(1),
+            maintenance_mode: false,
+            active_zfs_boot_env: measured.boot_environment.clone().unwrap_or_default(),
+            smart_health_pct: measured.disk_score.unwrap_or(100),
+            disk_iops: measured.disk_iops,
+        })
+    }
+
+    fn cpu_signature(&self) -> String {
+        self.cpu_signature.clone()
+    }
+
+    fn watts(&self) -> Option<f32> {
+        self.measured().watts
+    }
+}
+
+/// Total and available memory in KiB.
+fn parse_memory(text: &str) -> (u64, u64) {
+    let value = |name: &str| {
+        let mut lines = text.lines();
+        let line = lines.find_map(|line| line.strip_prefix(name))?;
+        line.split_ascii_whitespace().next()?.parse().ok()
+    };
+    (
+        value("MemTotal:").unwrap_or(0),
+        value("MemAvailable:").unwrap_or(0),
+    )
+}
+
+/// Busy and total time in ticks.
+fn parse_cpu_times(text: &str) -> Option<(u64, u64)> {
+    let line = text.lines().next()?.strip_prefix("cpu ")?;
+    let times: Vec<u64> = line
+        .split_ascii_whitespace()
+        // The last two are already part of the first two.
+        .take(8)
+        .map_while(|time| time.parse().ok())
+        .collect();
+    let all: u64 = times.iter().sum();
+    let idle: u64 = times.iter().skip(3).take(2).sum();
+    Some((all.saturating_sub(idle), all))
+}
+
+/// Reads and writes since the start of the host. Partitions and devices on top of others, whose
+/// requests reach a disk as well, do not count.
+fn count_disk_requests(text: &str) -> u64 {
+    let requests = text.lines().filter_map(|line| {
+        let mut fields = line.split_ascii_whitespace().skip(2);
+        let name = fields.next()?;
+        if !is_whole_disk(name) {
+            return None;
+        }
+        let reads: u64 = fields.next()?.parse().ok()?;
+        let writes: u64 = fields.nth(3)?.parse().ok()?;
+        Some(reads.saturating_add(writes))
+    });
+    requests.fold(0, u64::saturating_add)
+}
+
+fn is_whole_disk(name: &str) -> bool {
+    let has_number = |rest: &str| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
+    if let Some(rest) = name.strip_prefix("nvme") {
+        // `nvme0n1`, but not `nvme0n1p1` or a path of a disk with several, `nvme0c0n1`.
+        return rest
+            .split_once('n')
+            .is_some_and(|(controller, space)| has_number(controller) && has_number(space));
+    }
+    if let Some(rest) = name.strip_prefix("mmcblk") {
+        return has_number(rest);
+    }
+    ["sd", "vd", "hd", "xvd"].iter().any(|prefix| {
+        name.strip_prefix(prefix)
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase()))
+    })
+}
+
+/// Hosts with the same model and features have the same one.
+fn cpu_signature(cpuinfo: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    let first = cpuinfo.split("\n\n").next().unwrap_or_default();
+    let mut facts: Vec<String> = Vec::new();
+    for line in first.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if matches!(name.trim(), "vendor_id" | "cpu family" | "model") {
+            facts.push(value.trim().to_owned());
+        } else if name.trim() == "flags" {
+            let mut flags: Vec<&str> = value.split_ascii_whitespace().collect();
+            flags.sort_unstable();
+            facts.push(flags.join(" "));
+        }
+    }
+    if facts.is_empty() {
+        return String::new();
+    }
+    let digest = Sha256::digest(facts.join("\n").as_bytes());
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_and_memory_are_read() {
+        let stat = "cpu  100 0 50 800 50 0 0 0 7 0\ncpu0 1 2 3 4\n";
+        assert_eq!(parse_cpu_times(stat), Some((150, 1000)));
+        assert_eq!(
+            parse_memory("MemTotal:  2048 kB\nMemFree: 1 kB\nMemAvailable: 1024 kB\n"),
+            (2048, 1024)
+        );
+        assert_eq!(parse_cpu_times("intr 5"), None);
+    }
+
+    #[test]
+    fn requests_of_whole_disks_are_counted() {
+        let stats = "   8  0 sda 100 0 0 0 20 0 0 0 0 0 0\n   8  1 sda1 90 0 0 0 20 0 0 0 0 0 0\n\
+                     259 0 nvme0n1 5 0 0 0 6 0 0 0 0 0 0\n259 1 nvme0n1p1 5 0 0 0 6 0 0 0 0 0 0\n\
+                     253 0 dm-0 7 0 0 0 7 0 0 0 0 0 0\n230 0 zd0 7 0 0 0 7 0 0 0 0 0 0\n";
+        assert_eq!(count_disk_requests(stats), 131);
+        assert_eq!(count_disk_requests("8 0 sda x"), 0);
+    }
+
+    #[test]
+    fn only_equal_processors_share_a_signature() {
+        let cpu = |model: &str, flags: &str| {
+            cpu_signature(&format!(
+                "processor : 0\nvendor_id : GenuineIntel\nmodel\t\t: {model}\ncpu MHz : 1\n\
+                 flags\t: {flags}\n\nprocessor : 1\n"
+            ))
+        };
+        assert_eq!(cpu("85", "sse avx"), cpu("85", "avx sse"));
+        assert_ne!(cpu("85", "sse avx"), cpu("85", "sse"));
+        assert_ne!(cpu("85", "sse"), cpu("86", "sse"));
+        assert_eq!(cpu_signature(""), "");
+    }
+
+    #[test]
+    fn the_worst_disk_decides() {
+        let disk = |remaining, temperature| DiskHealth {
+            remaining_pct: Some(remaining),
+            temperature_c: Some(temperature),
+            ..DiskHealth::default()
+        };
+        let mut health = HostHealth::default();
+        assert_eq!(health.score(), 100);
+        health.disks = vec![disk(90, 60), disk(40, 30)];
+        assert_eq!((health.score(), health.hottest_disk()), (40, Some(60)));
+    }
+}

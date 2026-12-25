@@ -1,0 +1,29 @@
+[package]
+name = "whiter-proxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Embedded reverse proxy with certificates from ACME"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+bytes = "1.10"
+chrono.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+instant-acme.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+x509-parser.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+tempfile.workspace = true

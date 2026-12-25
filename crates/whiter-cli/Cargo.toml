@@ -1,0 +1,27 @@
+[package]
+name = "whiter-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "whiterctl command-line client"
+
+[[bin]]
+name = "whiterctl"
+path = "src/main.rs"
+
+[dependencies]
+whiter-client = { path = "../whiter-client" }
+whiter-iac = { path = "../whiter-iac" }
+anyhow.workspace = true
+clap.workspace = true
+rpassword.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+whiter-api = { path = "../whiter-api" }
+whiter-core = { path = "../whiter-core" }
+axum.workspace = true
+tempfile.workspace = true

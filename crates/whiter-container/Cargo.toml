@@ -1,0 +1,22 @@
+[package]
+name = "whiter-container"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Host side shared by all containers: disks, user namespaces, cgroups v2, and terminals"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+whiter-storage = { path = "../whiter-storage" }
+nix = { workspace = true, features = ["fs"] }
+pty-process.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true

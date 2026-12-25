@@ -1,0 +1,131 @@
+//! The emblem and the name of WhiteR VE.
+//!
+//! The graphics card only mixes four neighbouring pixels, which tears a large picture that is
+//! drawn small. So each picture is reduced here, to exactly the pixels that it covers.
+
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use ::image::imageops::{self, FilterType};
+use ::image::{Rgba32FImage, RgbaImage};
+use iced::widget::{column, image, row, text};
+use iced::{Alignment, window};
+use whiter_core::AccentColor;
+
+use crate::app::App;
+use crate::theme;
+use crate::ui::View;
+
+const ICON_SIZE: u32 = 256;
+
+static EMBLEM: LazyLock<Picture> =
+    LazyLock::new(|| Picture::new(include_bytes!("../assets/brand/emblem.webp")));
+static WORDMARK: LazyLock<Picture> =
+    LazyLock::new(|| Picture::new(include_bytes!("../assets/brand/wordmark.webp")));
+
+struct Picture {
+    /// Colors are multiplied by their opacity, so that invisible ones do not leak into the edges.
+    original: Rgba32FImage,
+    /// By height in pixels. A display only ever needs a few of them.
+    reduced: Mutex<BTreeMap<u32, image::Handle>>,
+}
+
+impl Picture {
+    /// The pictures are part of the program, so that a broken one is only seen while it is made.
+    fn new(content: &[u8]) -> Self {
+        let mut original = ::image::load_from_memory(content)
+            .unwrap_or_default()
+            .into_rgba32f();
+        for pixel in original.pixels_mut() {
+            let [red, green, blue, alpha] = pixel.0;
+            pixel.0 = [red * alpha, green * alpha, blue * alpha, alpha];
+        }
+        Self {
+            original,
+            reduced: Mutex::default(),
+        }
+    }
+
+    /// Even, because a centered picture with an odd size lies between two pixels.
+    fn width(&self, height: u32) -> u32 {
+        let (width, full) = self.original.dimensions();
+        let half = f64::from(width) * f64::from(height) / f64::from(full.max(1)) / 2.0;
+        (half.round() as u32).max(1) * 2
+    }
+
+    fn reduce(&self, height: u32) -> RgbaImage {
+        let width = self.width(height);
+        let small = imageops::resize(&self.original, width, height, FilterType::Lanczos3);
+        let mut result = RgbaImage::new(width, height);
+        for (to, from) in result.pixels_mut().zip(small.pixels()) {
+            let [red, green, blue, alpha] = from.0;
+            let color = |value: f32| (value / alpha.max(f32::EPSILON)).clamp(0.0, 1.0);
+            let color = [color(red), color(green), color(blue), alpha.clamp(0.0, 1.0)];
+            to.0 = color.map(|value| (value * 255.0).round() as u8);
+        }
+        result
+    }
+
+    /// Draws it with about this height. `density` is the number of pixels per unit of length.
+    fn view(&self, height: f32, density: f32) -> image::Image {
+        let height = ((height * density / 2.0).round() as u32).max(1) * 2;
+        let width = self.width(height);
+        let mut reduced = self.reduced.lock().unwrap_or_else(PoisonError::into_inner);
+        let handle = reduced.entry(height).or_insert_with(|| {
+            let picture = self.reduce(height);
+            image::Handle::from_rgba(width, height, picture.into_raw())
+        });
+        image(handle.clone())
+            .width(width as f32 / density)
+            .height(height as f32 / density)
+    }
+}
+
+/// Emblem, name, and what it is. `size` is the height of the emblem.
+pub fn view(app: &App, size: f32) -> View<'_> {
+    let density = app.density();
+    let what = text("Virtual Environment")
+        .size(size * 0.1625)
+        .font(theme::MEDIUM)
+        .color(theme::accent_color(
+            AccentColor::Silver,
+            app.ui().tokens.is_dark,
+        ));
+    let name = WORDMARK.view(size * 0.55, density);
+    row![
+        EMBLEM.view(size, density),
+        column![name, what].spacing(size * 0.05),
+    ]
+    .spacing(size * 0.2)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The emblem in the middle of a square.
+pub fn window_icon() -> Option<window::Icon> {
+    let emblem = EMBLEM.reduce(ICON_SIZE);
+    let mut icon = RgbaImage::new(ICON_SIZE, ICON_SIZE);
+    let left = ICON_SIZE.saturating_sub(emblem.width()) / 2;
+    imageops::replace(&mut icon, &emblem, i64::from(left), 0);
+    window::icon::from_rgba(icon.into_raw(), ICON_SIZE, ICON_SIZE).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_cover_whole_pixels() {
+        for picture in [&*EMBLEM, &*WORDMARK] {
+            assert!(picture.original.width() > 400);
+            for height in [24, 44, 66, 88] {
+                let small = picture.reduce(height);
+                assert_eq!(small.dimensions(), (picture.width(height), height));
+                assert_eq!(small.width() % 2, 0);
+                assert!(small.pixels().any(|pixel| pixel.0[3] == 255));
+                assert!(small.pixels().any(|pixel| pixel.0[3] == 0));
+            }
+        }
+        assert!(window_icon().is_some());
+    }
+}

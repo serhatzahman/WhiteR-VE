@@ -1,0 +1,15 @@
+[package]
+name = "whiter-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UniFFI bridge exporting whiter-client models and calls to Kotlin Android"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+whiter-client = { path = "../whiter-client" }

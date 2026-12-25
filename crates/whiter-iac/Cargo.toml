@@ -1,0 +1,40 @@
+[package]
+name = "whiter-iac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust Terraform/OpenTofu gRPC provider (tfplugin6) and declarative whiterctl apply engine"
+
+[[bin]]
+name = "terraform-provider-whiter"
+path = "src/bin/terraform_provider_whiter.rs"
+
+[dependencies]
+whiter-client = { path = "../whiter-client" }
+whiter-core = { path = "../whiter-core" }
+axum = { workspace = true, features = ["http2"] }
+base64.workspace = true
+hyper = { workspace = true, features = ["http2", "server"] }
+hyper-util.workspace = true
+p521.workspace = true
+prost.workspace = true
+rcgen.workspace = true
+rmpv.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+uuid.workspace = true
+x509-parser.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+whiter-api = { path = "../whiter-api" }
+axum.workspace = true
+tempfile.workspace = true

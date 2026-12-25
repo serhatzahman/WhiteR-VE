@@ -1,0 +1,110 @@
+[
+  {
+    "id": "debian-13-cloud",
+    "name": "Debian 13 cloud image",
+    "kind": "image",
+    "os_family": "debian",
+    "version": "13 (2026-12-17)",
+    "arch": "x86_64",
+    "file_name": "debian-13-genericcloud-amd64-20261217-2695.qcow2",
+    "url": "https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2",
+    "sha256": "439392024a2d372cd83d32f115196f3eec70436ae98a5d3adbf3f9232b1b4369",
+    "size_bytes": 341835776
+  },
+  {
+    "id": "ubuntu-24.04-cloud",
+    "name": "Ubuntu 24.04 LTS cloud image",
+    "kind": "image",
+    "os_family": "ubuntu",
+    "version": "24.04 (2026-12-13)",
+    "arch": "x86_64",
+    "file_name": "ubuntu-24.04-server-cloudimg-amd64-20261213.img",
+    "url": "https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img",
+    "sha256": "ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2",
+    "size_bytes": 607870464
+  },
+  {
+    "id": "debian-13-netinst",
+    "name": "Debian 13 network installer",
+    "kind": "iso",
+    "os_family": "debian",
+    "version": "13.8.0",
+    "arch": "x86_64",
+    "file_name": "debian-13.8.0-amd64-netinst.iso",
+    "url": "https://cdimage.debian.org/cdimage/release/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso",
+    "sha256": "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e",
+    "size_bytes": 794820608
+  },
+  {
+    "id": "ubuntu-24.04-server",
+    "name": "Ubuntu 24.04 LTS server installer",
+    "kind": "iso",
+    "os_family": "ubuntu",
+    "version": "24.04.5",
+    "arch": "x86_64",
+    "file_name": "ubuntu-24.04.5-live-server-amd64.iso",
+    "url": "https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso",
+    "sha256": "97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8",
+    "size_bytes": 4080486400
+  },
+  {
+    "id": "alpine-3.25-virt",
+    "name": "Alpine Linux for virtual machines",
+    "kind": "iso",
+    "os_family": "alpine",
+    "version": "3.25.1",
+    "arch": "x86_64",
+    "file_name": "alpine-virt-3.25.1-x86_64.iso",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-virt-3.25.1-x86_64.iso",
+    "sha256": "898a1dbca84095f8d154feb34c190d2e7d0c158057bf4013b41b666212d57352",
+    "size_bytes": 71303168
+  },
+  {
+    "id": "virtio-win",
+    "name": "VirtIO drivers for Windows",
+    "kind": "iso",
+    "os_family": "windows",
+    "version": "0.1.302",
+    "arch": "x86_64",
+    "file_name": "virtio-win-0.1.302.iso",
+    "url": "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso",
+    "sha256": "303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d",
+    "size_bytes": 877373440
+  },
+  {
+    "id": "debian-13-ct",
+    "name": "Debian 13 container",
+    "kind": "container_template",
+    "os_family": "debian",
+    "version": "13.6",
+    "arch": "x86_64",
+    "file_name": "debian-13-standard_13.6-1_amd64.tar.zst",
+    "url": "https://download.proxmox.com/images/system/debian-13-standard_13.6-1_amd64.tar.zst",
+    "sha256": "1a5e43d088b430a1fca0531a2283ae2949ff0b40d383d0836d4a309e192b3244",
+    "size_bytes": 129954319
+  },
+  {
+    "id": "ubuntu-24.04-ct",
+    "name": "Ubuntu 24.04 LTS container",
+    "kind": "container_template",
+    "os_family": "ubuntu",
+    "version": "24.04 (2026-12-13)",
+    "arch": "x86_64",
+    "file_name": "ubuntu-24.04-root-amd64-20261213.tar.xz",
+    "url": "https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64-root.tar.xz",
+    "sha256": "3dc5a4acd5a90cbe98ce189c799ecde7e91bbf00ea4953192cc7f2ae9b4c9bf7",
+    "size_bytes": 219321260
+  },
+  {
+    "id": "alpine-3.24-ct",
+    "name": "Alpine Linux container",
+    "kind": "container_template",
+    "os_family": "alpine",
+    "version": "3.24 (2026-11-05)",
+    "arch": "x86_64",
+    "file_name": "alpine-3.24-default_20261105_amd64.tar.xz",
+    "url": "https://download.proxmox.com/images/system/alpine-3.24-default_20261105_amd64.tar.xz",
+    "sha256": "159becb595d518c2defabfb4e57d2bdbab792faea539a40a6c5f6c057f900df9",
+    "size_bytes": 3460064
+  }
+]

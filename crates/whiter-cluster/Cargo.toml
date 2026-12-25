@@ -1,0 +1,36 @@
+[package]
+name = "whiter-cluster"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WhiteR VE cluster: replicated state with OpenRaft over mutually authenticated gRPC"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+axum = { workspace = true, features = ["http2"] }
+base64.workspace = true
+chrono.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+openraft.workspace = true
+prost.workspace = true
+rand.workspace = true
+rcgen.workspace = true
+redb.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+tower.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

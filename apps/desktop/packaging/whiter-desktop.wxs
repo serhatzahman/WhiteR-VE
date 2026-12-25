@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installer for Windows. `scripts/package-desktop-windows.ps1` builds it. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- The upgrade code must never change, or an update would be installed next to the old version. -->
+  <Product Id="*" Name="WhiteR VE" Language="1033" Version="$(var.Version)"
+           Manufacturer="WhiteR VE Team" UpgradeCode="6E0C3C6B-6C0B-4C0E-9B3D-3B7E2F0B8A51">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"
+             Description="Desktop client of WhiteR VE" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of WhiteR VE is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="whiter.ico" SourceFile="$(var.Assets)\brand\whiter.ico" />
+    <Property Id="ARPPRODUCTICON" Value="whiter.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="WhiteR VE">
+          <Component Id="Program" Guid="*" Win64="yes">
+            <File Id="Executable" Source="$(var.Program)" Name="whiter-desktop.exe" KeyPath="yes">
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="WhiteR VE"
+                        Description="Manage virtual machines, containers, and hosts"
+                        WorkingDirectory="INSTALLFOLDER" Icon="whiter.ico" Advertise="yes" />
+            </File>
+          </Component>
+          <Component Id="Licenses" Guid="*" Win64="yes">
+            <File Id="Notices" Source="$(var.Notices)" Name="THIRD-PARTY-NOTICES.txt"
+                  KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="Everything" Title="WhiteR VE" Level="1">
+      <ComponentRef Id="Program" />
+      <ComponentRef Id="Licenses" />
+    </Feature>
+  </Product>
+</Wix>

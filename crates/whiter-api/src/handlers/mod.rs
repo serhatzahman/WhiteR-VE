@@ -1,0 +1,19 @@
+//! REST handlers grouped by resource.
+
+pub(crate) mod accounts;
+pub(crate) mod automation;
+pub(crate) mod cluster;
+pub(crate) mod containers;
+pub(crate) mod guest;
+pub(crate) mod hardware;
+pub(crate) mod host;
+pub(crate) mod imports;
+pub(crate) mod jit;
+pub(crate) mod library;
+pub(crate) mod network;
+pub(crate) mod provisioning;
+pub(crate) mod proxy;
+pub(crate) mod resources;
+pub(crate) mod tasks;
+pub(crate) mod templates;
+pub(crate) mod workloads;

@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "whiter-ve": {
+      "command": "whiter-mcp",
+      "args": [
+        "--cluster",
+        "whiter-prod-01",
+        "--mode",
+        "operator",
+        "--require-jit-destructive"
+      ],
+      "env": {
+        "WHITER_ENDPOINT": "https://pve-01.tailnet.ts.net:8443"
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "whiter-guest-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Guest agent for app-aware file system freeze/thaw and network reporting"
+
+[[bin]]
+name = "whiter-guest-agent"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["ioctl", "net"] }

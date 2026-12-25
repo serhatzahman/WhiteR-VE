@@ -1,0 +1,32 @@
+[package]
+name = "whiter-oci"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Compose stacks of unprivileged application containers, run by Podman"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+whiter-container = { path = "../whiter-container" }
+whiter-net = { path = "../whiter-net" }
+whiter-storage = { path = "../whiter-storage" }
+async-trait.workspace = true
+base64.workspace = true
+nix = { workspace = true, features = ["signal"] }
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "whiter-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared Rust API/WS client with TLS pinning, WireGuard, and Tailscale MagicDNS priority"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+futures-util.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+uuid.workspace = true
+webpki-roots.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+whiter-api = { path = "../whiter-api" }
+axum.workspace = true
+rcgen.workspace = true

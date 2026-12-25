@@ -1,0 +1,334 @@
+//! The real program against a real API with a simulated hypervisor.
+
+#[path = "../../../whiter-iac/tests/iac/common.rs"]
+mod common;
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde_json::Value;
+use tempfile::TempDir;
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+
+use common::{Server, TestError, TestResult, approve_everything, run};
+
+const PATIENCE: Duration = Duration::from_secs(60);
+const PASSWORD: &str = "admin-secret-password\n";
+
+const SHOP: &str = "\
+project: web
+workloads:
+  - vmid: 211
+    name: shop
+    kind: kvm_vm
+    vcpus: 2
+    memory_mib: 2048
+    state: stopped
+    vm:
+      devices:
+        - { type: disk, size_gib: 1, pool: local }
+";
+
+/// A computer on which somebody uses the program.
+struct Desk {
+    dir: TempDir,
+}
+
+struct Output {
+    success: bool,
+    /// The result.
+    text: String,
+    /// Progress and errors.
+    notes: String,
+}
+
+impl Desk {
+    fn new() -> Result<Self, TestError> {
+        Ok(Self {
+            dir: TempDir::new()?,
+        })
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// Runs the program to its end, whatever that is.
+    async fn try_run(&self, arguments: &[&str], input: &str) -> Result<Output, TestError> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_whiterctl"));
+        for name in ["CLUSTER", "ENDPOINT", "TOKEN", "TLS_SHA256_PIN"] {
+            command.env_remove(format!("WHITER_{name}"));
+        }
+        let mut child = command
+            .args(arguments)
+            .current_dir(self.dir.path())
+            .env("WHITER_CONFIG", self.path("clusters.json"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // Most commands do not read it.
+            let _ = stdin.write_all(input.as_bytes()).await;
+        }
+        let output = tokio::time::timeout(PATIENCE, child.wait_with_output()).await??;
+        Ok(Output {
+            success: output.status.success(),
+            text: String::from_utf8(output.stdout)?,
+            notes: String::from_utf8(output.stderr)?,
+        })
+    }
+
+    async fn run(&self, arguments: &[&str]) -> Result<String, TestError> {
+        let output = self.try_run(arguments, "").await?;
+        if !output.success {
+            return Err(format!("{arguments:?}: {}{}", output.text, output.notes).into());
+        }
+        Ok(output.text)
+    }
+
+    /// Why it does not work.
+    async fn fail(&self, arguments: &[&str]) -> Result<String, TestError> {
+        let output = self.try_run(arguments, "").await?;
+        if output.success {
+            return Err(format!("{arguments:?} works: {}", output.text).into());
+        }
+        Ok(output.notes)
+    }
+
+    async fn json(&self, arguments: &[&str]) -> Result<Value, TestError> {
+        let mut arguments = arguments.to_vec();
+        arguments.extend(["-o", "json"]);
+        Ok(serde_json::from_str(&self.run(&arguments).await?)?)
+    }
+
+    async fn login(&self, server: &Server) -> TestResult {
+        let arguments = [
+            "login",
+            "home",
+            "--endpoint",
+            &server.endpoint,
+            "-u",
+            "admin",
+            "--password-stdin",
+        ];
+        let output = self.try_run(&arguments, PASSWORD).await?;
+        assert!(output.success, "{}", output.notes);
+        assert!(output.text.contains("Logged in to home"), "{}", output.text);
+        Ok(())
+    }
+}
+
+fn text_at<'a>(value: &'a Value, pointer: &str) -> &'a str {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_login_is_remembered_until_the_logout() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        assert!(
+            desk.fail(&["status"])
+                .await?
+                .contains("log in to one first")
+        );
+        let wrong = [
+            "login",
+            "home",
+            "--endpoint",
+            &server.endpoint,
+            "-u",
+            "admin",
+            "--password-stdin",
+        ];
+        assert!(!desk.try_run(&wrong, "not-the-password\n").await?.success);
+        desk.login(&server).await?;
+        let clusters = desk.run(&["clusters", "list"]).await?;
+        assert!(
+            clusters.contains("home") && clusters.contains(&server.endpoint),
+            "{clusters}"
+        );
+        assert!(!clusters.contains(&server.token));
+        desk.run(&["status"]).await?;
+        assert_eq!(desk.run(&["vm", "list"]).await?.trim(), "Nothing.");
+
+        // A token with fewer rights, as for a language model.
+        let create = [
+            "tokens",
+            "create",
+            "assistant",
+            "--scope",
+            "read_only",
+            "--mcp",
+        ];
+        let output = desk.try_run(&create, "").await?;
+        assert!(
+            output.success && output.notes.contains("only once"),
+            "{}",
+            output.notes
+        );
+        let token = output.text.trim();
+        assert_eq!(output.text.lines().count(), 1);
+        let maintenance = ["api", "POST", "quotas", "-d", "{}", "--token", token];
+        assert!(!desk.fail(&maintenance).await?.is_empty());
+        let listed = desk.json(&["tokens", "list"]).await?;
+        assert_eq!(text_at(&listed, "/0/name"), "assistant");
+        let id = text_at(&listed, "/0/id");
+        // Without somebody to ask, it does not guess.
+        assert!(
+            desk.fail(&["tokens", "delete", id])
+                .await?
+                .contains("--yes")
+        );
+        desk.run(&["tokens", "delete", id, "--yes"]).await?;
+        assert!(
+            desk.fail(&["vm", "list", "--token", token])
+                .await?
+                .contains("log in again")
+        );
+
+        let audit = desk.run(&["audit", "--limit", "20"]).await?;
+        assert!(
+            audit.starts_with("TIME (UTC)") && audit.contains("admin"),
+            "{audit}"
+        );
+        // The old login ends with the old password.
+        let passwords = format!("{PASSWORD}another-secret-password\n");
+        let output = desk
+            .try_run(&["password", "--password-stdin"], &passwords)
+            .await?;
+        assert!(output.success, "{}", output.notes);
+        assert!(!desk.try_run(&["vm", "list"], "").await?.success);
+        desk.run(&["logout"]).await?;
+        assert!(desk.fail(&["vm", "list"]).await?.contains("log in again"));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_description_is_applied_and_exported() -> TestResult {
+    run(async {
+        let server = Server::start(true).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        std::fs::write(desk.path("shop.yaml"), SHOP)?;
+        let plan = desk.run(&["plan", "-f", "shop.yaml"]).await?;
+        assert!(plan.contains("create   workload 211 (shop)"), "{plan}");
+        assert!(
+            desk.fail(&["apply", "-f", "shop.yaml"])
+                .await?
+                .contains("--yes")
+        );
+        desk.run(&["apply", "-f", "shop.yaml", "--yes"]).await?;
+        let list = desk.run(&["vm", "list"]).await?;
+        assert!(list.contains("shop") && list.contains("stopped"), "{list}");
+
+        // What was exported describes the same.
+        std::fs::create_dir(desk.path("all"))?;
+        std::fs::write(desk.path("all/one.yaml"), desk.run(&["export"]).await?)?;
+        let plan = desk.json(&["plan", "-f", "all"]).await?;
+        assert_eq!(
+            plan.pointer("/steps"),
+            Some(&Value::Array(Vec::new())),
+            "{plan}"
+        );
+        assert_eq!(plan.pointer("/unchanged"), Some(&Value::from(1)));
+
+        desk.run(&["vm", "start", "211"]).await?;
+        let refused = desk
+            .fail(&["vm", "stop", "211", "--approval-wait", "0"])
+            .await?;
+        assert!(refused.contains("428"), "{refused}");
+        let approving = tokio::spawn(approve_everything(server.colleague().await?, 2));
+        desk.run(&["vm", "stop", "211", "--force"]).await?;
+        assert!(desk.fail(&["vm", "delete", "211"]).await?.contains("--yes"));
+        let deleted = desk.run(&["vm", "delete", "211", "--yes"]).await?;
+        assert!(
+            deleted.contains("Workload 211 (shop) is deleted."),
+            "{deleted}"
+        );
+        assert_eq!(approving.await??, ["workload.stop", "workload.delete"]);
+        assert!(server.client.list_workloads().await?.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_workload_comes_back_from_its_backup() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        let settings = Value::from_iter([
+            ("path", Value::from(desk.path("vault").to_string_lossy())),
+            ("retention", Value::from_iter([("last", 3)])),
+        ]);
+        let repositories = Value::from_iter([("vault", settings)]);
+        let settings = Value::from_iter([("backup_repositories", repositories)]);
+        let vault = Value::from_iter([("settings", settings)]);
+        std::fs::write(desk.path("shop.yaml"), SHOP)?;
+        std::fs::write(desk.path("vault.json"), vault.to_string())?;
+        let apply = ["apply", "-f", "shop.yaml", "-f", "vault.json", "--yes"];
+        let output = desk.try_run(&apply, "").await?;
+        assert!(
+            output.success && output.notes.contains("recovery key"),
+            "{}",
+            output.notes
+        );
+
+        desk.run(&["backup", "run", "211", "vault"]).await?;
+        let points = desk.run(&["backup", "list", "vault"]).await?;
+        assert!(
+            points.contains("shop") && points.contains("MiB"),
+            "{points}"
+        );
+        desk.run(&["backup", "check", "vault", "shop"]).await?;
+        let taken = desk
+            .fail(&["backup", "restore", "vault", "shop", "--vmid", "211"])
+            .await?;
+        assert!(!taken.is_empty());
+        let restore = [
+            "backup",
+            "restore",
+            "vault",
+            "211",
+            "--vmid",
+            "311",
+            "--as-copy",
+        ];
+        assert!(
+            desk.run(&restore)
+                .await?
+                .contains("Workload 311 is restored.")
+        );
+        assert_eq!(server.client.list_workloads().await?.len(), 2);
+        desk.run(&["backup", "delete", "vault", "shop", "--yes"])
+            .await?;
+        assert_eq!(
+            desk.run(&["backup", "list", "vault"])
+                .await?
+                .lines()
+                .count(),
+            1
+        );
+
+        // A failed download leaves nothing behind. This server has no settings to export.
+        std::fs::write(desk.path("passphrase"), "correct horse battery staple\n")?;
+        let export = [
+            "config-backup",
+            "host.wrc",
+            "--passphrase-file",
+            "passphrase",
+        ];
+        assert!(desk.fail(&export).await?.contains("cannot be exported"));
+        assert!(!desk.path("host.wrc").exists());
+        Ok(())
+    })
+}

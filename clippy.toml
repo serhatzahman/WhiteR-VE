@@ -1,0 +1,6 @@
+disallowed-methods = [
+    { path = "core::option::Option::unwrap", reason = "Production crates forbid .unwrap(); return typed errors instead." },
+    { path = "core::option::Option::expect", reason = "Production crates forbid .expect(); return typed errors instead." },
+    { path = "core::result::Result::unwrap", reason = "Production crates forbid .unwrap(); return typed errors instead." },
+    { path = "core::result::Result::expect", reason = "Production crates forbid .expect(); return typed errors instead." },
+]

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=WhiteR VE
+GenericName=Virtualization Manager
+GenericName[tr]=Sanallaştırma Yöneticisi
+Comment=Manage virtual machines, containers, and hosts
+Comment[tr]=Sanal makineleri, konteynerleri ve sunucuları yönetin
+Exec=whiter-desktop
+Icon=whiter-desktop
+Terminal=false
+Categories=System;Network;RemoteAccess;
+Keywords=virtual machine;hypervisor;container;KVM;LXC;
+StartupWMClass=whiter-desktop

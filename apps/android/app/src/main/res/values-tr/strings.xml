@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">WhiteR VE</string>
+    <string name="app_subtitle">Virtual Environment</string>
+    <string name="nav_overview">Ozet</string>
+    <string name="nav_workloads">VM / CT</string>
+    <string name="nav_network_dr">Ag &amp; DR</string>
+    <string name="nav_settings">Ayarlar</string>
+</resources>

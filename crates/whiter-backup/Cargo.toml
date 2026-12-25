@@ -1,0 +1,37 @@
+[package]
+name = "whiter-backup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Copies of workloads at other sites: deduplicated, encrypted, and ready to be started there"
+
+[dependencies]
+whiter-client = { path = "../whiter-client" }
+whiter-core = { path = "../whiter-core" }
+aes-gcm.workspace = true
+argon2.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+ext4-view.workspace = true
+fatfs.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+ntfs.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+ruzstd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

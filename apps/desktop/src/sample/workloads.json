@@ -1,0 +1,301 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-000000000100",
+  "vmid": 100,
+  "project_id": "web-team",
+  "name": "web-01",
+  "kind": "kvm_vm",
+  "status": "running",
+  "node": "pve-01",
+  "vcpus": 4,
+  "memory": {
+   "value": 8,
+   "unit": "GB"
+  },
+  "ip_address": "10.10.0.20",
+  "tailscale_dns": "web-01.tail1234.ts.net",
+  "shielded_vtpm": true,
+  "revision": 3,
+  "vm": {
+   "guest_os": "linux",
+   "disks": [
+    {
+     "id": "disk0",
+     "size_gib": 40,
+     "pool": "rpool"
+    },
+    {
+     "id": "disk1",
+     "size_gib": 80,
+     "pool": "fast"
+    }
+   ],
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:01:64",
+     "network": {
+      "mode": "bridge",
+      "bridge": "vmbr0",
+      "vlan": null
+     }
+    }
+   ],
+   "template": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000101",
+  "vmid": 101,
+  "project_id": "web-team",
+  "name": "db-primary",
+  "kind": "kvm_vm",
+  "status": "running",
+  "node": "pve-01",
+  "vcpus": 8,
+  "memory": {
+   "value": 32,
+   "unit": "GB"
+  },
+  "ip_address": "10.10.0.21",
+  "tailscale_dns": null,
+  "shielded_vtpm": false,
+  "revision": 3,
+  "vm": {
+   "guest_os": "linux",
+   "disks": [
+    {
+     "id": "disk0",
+     "size_gib": 40,
+     "pool": "rpool"
+    },
+    {
+     "id": "disk1",
+     "size_gib": 80,
+     "pool": "fast"
+    }
+   ],
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:01:65",
+     "network": {
+      "mode": "bridge",
+      "bridge": "vmbr0",
+      "vlan": null
+     }
+    }
+   ],
+   "template": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000102",
+  "vmid": 102,
+  "project_id": "office",
+  "name": "win11-desk",
+  "kind": "kvm_vm",
+  "status": "running",
+  "node": "pve-02",
+  "vcpus": 4,
+  "memory": {
+   "value": 16,
+   "unit": "GB"
+  },
+  "ip_address": "10.20.0.12",
+  "tailscale_dns": null,
+  "shielded_vtpm": true,
+  "revision": 3,
+  "vm": {
+   "guest_os": "windows",
+   "disks": [
+    {
+     "id": "disk0",
+     "size_gib": 40,
+     "pool": "rpool"
+    }
+   ],
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:01:66",
+     "network": {
+      "mode": "bridge",
+      "bridge": "vmbr1",
+      "vlan": 20
+     }
+    }
+   ],
+   "template": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000103",
+  "vmid": 103,
+  "project_id": "infra",
+  "name": "dns-01",
+  "kind": "lxc_ct",
+  "status": "running",
+  "node": "pve-02",
+  "vcpus": 2,
+  "memory": {
+   "value": 1,
+   "unit": "GB"
+  },
+  "ip_address": "10.10.0.53",
+  "tailscale_dns": null,
+  "shielded_vtpm": false,
+  "revision": 3,
+  "container": {
+   "template": "debian-13-amd64.tar.xz",
+   "disk": {
+    "size_gib": 16,
+    "pool": "rpool"
+   },
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:02:67",
+     "bridge": "vmbr0"
+    }
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000104",
+  "vmid": 104,
+  "project_id": "infra",
+  "name": "mail-relay",
+  "kind": "lxc_ct",
+  "status": "stopped",
+  "node": "pve-01",
+  "vcpus": 2,
+  "memory": {
+   "value": 2,
+   "unit": "GB"
+  },
+  "ip_address": null,
+  "tailscale_dns": null,
+  "shielded_vtpm": false,
+  "revision": 3,
+  "container": {
+   "template": "debian-13-amd64.tar.xz",
+   "disk": {
+    "size_gib": 16,
+    "pool": "rpool"
+   },
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:02:68",
+     "bridge": "vmbr0"
+    }
+   ]
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000105",
+  "vmid": 105,
+  "project_id": "office",
+  "name": "legacy-app",
+  "kind": "kvm_vm",
+  "status": "isolated",
+  "node": "pve-02",
+  "vcpus": 2,
+  "memory": {
+   "value": 4,
+   "unit": "GB"
+  },
+  "ip_address": "10.20.0.40",
+  "tailscale_dns": null,
+  "shielded_vtpm": false,
+  "revision": 3,
+  "vm": {
+   "guest_os": "linux",
+   "disks": [
+    {
+     "id": "disk0",
+     "size_gib": 40,
+     "pool": "rpool"
+    }
+   ],
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:01:69",
+     "network": {
+      "mode": "bridge",
+      "bridge": "vmbr1",
+      "vlan": null
+     }
+    }
+   ],
+   "template": false
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000106",
+  "vmid": 106,
+  "project_id": "infra",
+  "name": "debian-13-base",
+  "kind": "kvm_vm",
+  "status": "stopped",
+  "node": "pve-01",
+  "vcpus": 2,
+  "memory": {
+   "value": 2,
+   "unit": "GB"
+  },
+  "ip_address": null,
+  "tailscale_dns": null,
+  "shielded_vtpm": false,
+  "revision": 3,
+  "vm": {
+   "guest_os": "linux",
+   "disks": [
+    {
+     "id": "disk0",
+     "size_gib": 40,
+     "pool": "rpool"
+    }
+   ],
+   "nics": [
+    {
+     "id": "net0",
+     "mac": "52:54:00:00:01:6a",
+     "network": {
+      "mode": "bridge",
+      "bridge": "vmbr0",
+      "vlan": null
+     }
+    }
+   ],
+   "template": true
+  }
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000107",
+  "vmid": 107,
+  "project_id": "web-team",
+  "name": "nextcloud",
+  "kind": "oci_compose",
+  "status": "running",
+  "node": "pve-02",
+  "vcpus": 4,
+  "memory": {
+   "value": 4,
+   "unit": "GB"
+  },
+  "ip_address": "10.10.0.30",
+  "tailscale_dns": null,
+  "shielded_vtpm": false,
+  "revision": 3,
+  "stack": {
+   "compose": "services: {}",
+   "disk": {
+    "size_gib": 40,
+    "pool": "rpool"
+   }
+  }
+ }
+]

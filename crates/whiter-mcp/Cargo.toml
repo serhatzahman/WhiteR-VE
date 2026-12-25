@@ -1,0 +1,30 @@
+[package]
+name = "whiter-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local Rust Model Context Protocol (MCP) server for Claude and Antigravity"
+
+[[bin]]
+name = "whiter-mcp"
+path = "src/main.rs"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+whiter-client = { path = "../whiter-client" }
+whiter-iac = { path = "../whiter-iac" }
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+whiter-api = { path = "../whiter-api" }
+reqwest.workspace = true
+tempfile.workspace = true

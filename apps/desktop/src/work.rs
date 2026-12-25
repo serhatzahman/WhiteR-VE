@@ -1,0 +1,210 @@
+//! Changes to the cluster, which may take long or need the approval of someone else.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use iced::futures::SinkExt;
+use iced::futures::channel::mpsc::Sender;
+use iced::{Task, stream};
+use serde_json::Value;
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
+use whiter_client::{ApiRequest, ClientError, Consent, Guarded, WhiteRClient};
+
+use crate::data::Topic;
+use crate::dialogs::Dialog;
+use crate::i18n::Translator;
+
+/// How long someone else has time to approve something.
+const CONSENT: Consent = Consent {
+    wait: Duration::from_secs(15 * 60),
+    always: false,
+};
+
+#[derive(Debug, Clone)]
+pub enum Call {
+    Plain(ApiRequest),
+    Guarded(Guarded),
+    /// Gets a file into the library, unless it is already there.
+    Fetch(ApiRequest),
+    /// Sends a file of this computer.
+    Upload(ApiRequest, PathBuf),
+    /// Writes the answer into a file of this computer.
+    Save(ApiRequest, PathBuf),
+}
+
+/// Something in the answer that is never shown again.
+#[derive(Debug, Clone)]
+pub struct Reveal {
+    /// Key of the text that explains it.
+    pub about: &'static str,
+    pub field: &'static str,
+    /// What comes afterwards.
+    pub next: Option<Dialog>,
+}
+
+/// Says in a few words what the answer means.
+pub type Summary = fn(&Translator, &Value) -> String;
+
+/// Steps that belong together. Each one waits for those before it.
+#[derive(Debug, Clone)]
+pub struct Operation {
+    pub title: String,
+    pub calls: Vec<Call>,
+    /// What has changed afterwards.
+    pub outdated: Vec<Topic>,
+    pub reveal: Option<Reveal>,
+    pub summary: Option<Summary>,
+}
+
+impl Operation {
+    pub fn new(title: String, call: Call) -> Self {
+        Self {
+            title,
+            calls: vec![call],
+            outdated: vec![Topic::Workloads],
+            reveal: None,
+            summary: None,
+        }
+    }
+
+    #[must_use]
+    pub fn outdates(mut self, topics: &[Topic]) -> Self {
+        self.outdated.extend(topics);
+        self
+    }
+
+    #[must_use]
+    pub fn reveals(mut self, about: &'static str, field: &'static str) -> Self {
+        self.reveal = Some(Reveal {
+            about,
+            field,
+            next: None,
+        });
+        self
+    }
+
+    /// Runs after the other steps.
+    #[must_use]
+    pub fn then(mut self, call: Call) -> Self {
+        self.calls.push(call);
+        self
+    }
+
+    #[must_use]
+    pub fn summed_up(mut self, summary: Summary) -> Self {
+        self.summary = Some(summary);
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Progress {
+    /// Share between 0 and 1, if it is known, and the task on the server.
+    Working(Option<f32>, Option<Uuid>),
+    /// Someone else has to agree.
+    AwaitsApproval,
+    Done(Value),
+    Failed(String),
+    /// The login is not valid any more.
+    LoggedOut,
+}
+
+impl Progress {
+    pub fn is_final(&self) -> bool {
+        matches!(self, Self::Done(_) | Self::Failed(_) | Self::LoggedOut)
+    }
+}
+
+/// Runs in the background, and tells `notify` about it.
+pub fn run<M: Send + 'static>(
+    client: WhiteRClient,
+    calls: Vec<Call>,
+    notify: impl Fn(Progress) -> M + Send + 'static,
+) -> Task<M> {
+    let progress = stream::channel(64, async move |mut output: Sender<Progress>| {
+        let last = match run_all(&client, calls, &mut output).await {
+            Ok(answer) => Progress::Done(answer),
+            Err(ClientError::Rejected { status: 401, .. }) => Progress::LoggedOut,
+            Err(err) => Progress::Failed(explain(&err)),
+        };
+        let _ = output.send(last).await;
+    });
+    Task::run(progress, notify)
+}
+
+pub async fn run_all(
+    client: &WhiteRClient,
+    calls: Vec<Call>,
+    output: &mut Sender<Progress>,
+) -> Result<Value, ClientError> {
+    let mut last = Value::Null;
+    for call in calls {
+        let _ = output.send(Progress::Working(None, None)).await;
+        let answer = match call {
+            Call::Plain(request) => client.call(&request).await?,
+            Call::Fetch(request) => match client.call(&request).await {
+                Err(ClientError::Rejected { status: 409, .. }) => Value::Null,
+                answer => answer?,
+            },
+            Call::Guarded(guarded) => {
+                let mut asked = output.clone();
+                let answer = client.call_guarded(&guarded, CONSENT, |_| {
+                    let _ = asked.try_send(Progress::AwaitsApproval);
+                });
+                answer.await?
+            }
+            Call::Upload(request, path) => {
+                let file = tokio::fs::File::open(&path).await;
+                let file = file.map_err(|err| file_error(&path, &err))?;
+                client.upload(&request, file.into()).await?
+            }
+            Call::Save(request, path) => {
+                save(client, &request, &path).await?;
+                Value::Null
+            }
+        };
+        let mut progress = output.clone();
+        let result = client.finish(answer, |task| {
+            let share = (task.total_bytes > 0)
+                .then(|| crate::ui::share(task.done_bytes as f64, task.total_bytes as f64));
+            // The next one is just as good if nobody has read the last one.
+            let _ = progress.try_send(Progress::Working(share, Some(task.id)));
+        });
+        last = result.await?;
+    }
+    Ok(last)
+}
+
+async fn save(
+    client: &WhiteRClient,
+    request: &ApiRequest,
+    path: &PathBuf,
+) -> Result<(), ClientError> {
+    let mut content = client.download(request).await?.bytes_stream();
+    let mut options = tokio::fs::OpenOptions::new();
+    // Nothing that exists is overwritten.
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(path).await;
+    let mut file = file.map_err(|err| file_error(path, &err))?;
+    while let Some(part) = content.next().await {
+        let written = file.write_all(&part?).await;
+        written.map_err(|err| file_error(path, &err))?;
+    }
+    file.sync_all().await.map_err(|err| file_error(path, &err))
+}
+
+fn file_error(path: &std::path::Path, err: &std::io::Error) -> ClientError {
+    ClientError::Profile(format!("{}: {err}", path.display()))
+}
+
+/// The server already says what is wrong in one sentence.
+pub fn explain(err: &ClientError) -> String {
+    match err {
+        ClientError::Rejected { message, .. } => message.clone(),
+        other => other.to_string(),
+    }
+}

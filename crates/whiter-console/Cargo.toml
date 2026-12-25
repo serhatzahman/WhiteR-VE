@@ -1,0 +1,26 @@
+[package]
+name = "whiter-console"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Screens and terminals of workloads for native clients: RFB, RDP, and terminal emulation"
+
+[dependencies]
+whiter-client = { path = "../whiter-client" }
+flate2.workspace = true
+ironrdp-connector.workspace = true
+ironrdp-displaycontrol.workspace = true
+ironrdp-dvc.workspace = true
+ironrdp-graphics.workspace = true
+ironrdp-input.workspace = true
+ironrdp-pdu.workspace = true
+ironrdp-session.workspace = true
+ironrdp-tokio.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tracing.workspace = true
+vt100.workspace = true
+x509-parser.workspace = true
+zeroize.workspace = true

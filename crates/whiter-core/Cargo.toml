@@ -1,0 +1,28 @@
+[package]
+name = "whiter-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WhiteR VE domain models, redb state store, vault, auth/TOTP, alerts, and hypervisor traits"
+
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
+hmac.workspace = true
+rand.workspace = true
+redb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+x25519-dalek.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "whiter-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Storage pools for VM disks: directories, ZFS, LVM-Thin, and Ceph RBD"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util.workspace = true
+nix = { workspace = true, features = ["fs", "signal"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true

@@ -1,0 +1,42 @@
+[package]
+name = "whiter-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "WhiteR VE Native Windows & Linux Desktop Client (Pure Rust iced + wgpu, Zero WebView)"
+
+[dependencies]
+whiter-core = { path = "../../crates/whiter-core" }
+whiter-client = { path = "../../crates/whiter-client" }
+whiter-console = { path = "../../crates/whiter-console" }
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+fluent-bundle.workspace = true
+futures-util.workspace = true
+iana-time-zone.workspace = true
+iced.workspace = true
+iced_wgpu.workspace = true
+image.workspace = true
+keyring.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+unic-langid.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
+[dev-dependencies]
+whiter-api = { path = "../../crates/whiter-api" }
+axum.workspace = true
+fluent-syntax.workspace = true
+iced_test.workspace = true
+tempfile.workspace = true

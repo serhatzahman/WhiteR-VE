@@ -1,0 +1,13 @@
+[package]
+name = "whiter-ha"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decisions of a cluster: placement, DRS, maintenance, vApp order, and the calendar"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+chrono.workspace = true
+chrono-tz.workspace = true
+serde.workspace = true
+uuid.workspace = true

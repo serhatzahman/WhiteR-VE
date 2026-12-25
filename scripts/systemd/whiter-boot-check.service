@@ -1,0 +1,14 @@
+# Goes back to the old boot environment if the daemon has not kept the new one.
+[Unit]
+Description=Check the new boot environment
+# Exists only while an environment is on trial. The daemon removes it.
+ConditionPathExists=/etc/whiter/boot-trial
+# The old environment is started then, even if the new one has a broken daemon.
+FailureAction=reboot
+# Does not depend on whiterd.service, because that may be what has failed.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/whiterd boot-check
+Environment=WHITER_DATA_DIR=/var/lib/whiter
+EnvironmentFile=/etc/whiter/whiterd.env
