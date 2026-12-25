@@ -14,8 +14,10 @@ git clone --quiet --depth 1 "${remote}" "${work}/wiki"
 cd "${work}/wiki"
 git rm -rq --ignore-unmatch .
 cp -R "${root}/docs/wiki/." .
-# Pages of a wiki are linked without their file extension.
-sed -i -E 's/\]\(([A-Za-z-]+)\.md(#[^)]*)?\)/](\1\2)/g' ./*.md
+# Pages of a wiki are linked without their file extension. Pictures need the whole address, because
+# the first page is also shown one level higher.
+sed -i -E -e 's/\]\(([A-Za-z-]+)\.md(#[^)]*)?\)/](\1\2)/g' \
+    -e "s#(\]\(|src=\")images/#\1${remote%.wiki.git}/wiki/images/#g" ./*.md
 git add -A
 if git diff --cached --quiet; then
     echo "The wiki is up to date."
