@@ -7,6 +7,9 @@ description = "Shared Rust API/WS client with TLS pinning, WireGuard, and Tailsc
 
 [dependencies]
 whiter-core = { path = "../whiter-core" }
+base64.workspace = true
+boringtun.workspace = true
+chrono.workspace = true
 futures-util.workspace = true
 thiserror.workspace = true
 serde.workspace = true
@@ -18,6 +21,7 @@ tracing.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 sha2.workspace = true
+smoltcp.workspace = true
 subtle.workspace = true
 uuid.workspace = true
 webpki-roots.workspace = true

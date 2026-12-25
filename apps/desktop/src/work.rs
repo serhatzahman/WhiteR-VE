@@ -127,7 +127,7 @@ pub fn run<M: Send + 'static>(
         let last = match run_all(&client, calls, &mut output).await {
             Ok(answer) => Progress::Done(answer),
             Err(ClientError::Rejected { status: 401, .. }) => Progress::LoggedOut,
-            Err(err) => Progress::Failed(explain(&err)),
+            Err(err) => Progress::Failed(err.explain()),
         };
         let _ = output.send(last).await;
     });
@@ -199,12 +199,4 @@ async fn save(
 
 fn file_error(path: &std::path::Path, err: &std::io::Error) -> ClientError {
     ClientError::Profile(format!("{}: {err}", path.display()))
-}
-
-/// The server already says what is wrong in one sentence.
-pub fn explain(err: &ClientError) -> String {
-    match err {
-        ClientError::Rejected { message, .. } => message.clone(),
-        other => other.to_string(),
-    }
 }

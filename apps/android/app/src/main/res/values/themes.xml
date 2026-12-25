@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+
+    <style name="Theme.WhiteR" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- Until the first picture is drawn. -->
+        <item name="android:windowBackground">@color/black</item>
+    </style>
+</resources>

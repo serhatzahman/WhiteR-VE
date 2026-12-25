@@ -32,6 +32,7 @@ fn target() -> Result<RdpTarget, TestError> {
         width: 1280,
         height: 800,
         certificate: None,
+        tunnel: None,
     })
 }
 

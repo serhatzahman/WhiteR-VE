@@ -24,10 +24,10 @@ use crate::data::Data;
 use crate::i18n::Translator;
 use crate::icons::Icon;
 use crate::prefs::{Preferences, RemoteDesktop};
+use crate::say;
 use crate::shell;
 use crate::theme::Tokens;
 use crate::ui::{Kind, Tone, Ui, View};
-use crate::{say, work};
 
 const CONSENT: Consent = Consent {
     wait: Duration::from_secs(5 * 60),
@@ -223,7 +223,7 @@ impl Console {
                 // It was deleted a moment ago.
                 (_, None) => Ok(None),
             };
-            let reason = end.unwrap_or_else(|err| Some(work::explain(&err)));
+            let reason = end.unwrap_or_else(|err| Some(err.explain()));
             let _ = output.send(Event::Ended(reason)).await;
         });
         let (task, handle) = Task::stream(events).abortable();
@@ -576,6 +576,7 @@ async fn show_desktop(desktop: Desktop, output: &mut Sender<Event>) -> End {
         width: desktop.size.0,
         height: desktop.size.1,
         certificate: desktop.certificate,
+        tunnel: None,
     };
     match open_rdp(target).await {
         Ok(session) => Ok(follow(session, output).await),

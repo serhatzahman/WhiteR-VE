@@ -6,8 +6,10 @@
 mod approval;
 mod backups;
 mod live;
+mod models;
 mod pinning;
 mod profiles;
+mod tunnel;
 
 use std::time::Duration;
 
@@ -15,7 +17,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
-use tokio::net::TcpStream;
 use tracing::debug;
 use uuid::Uuid;
 use whiter_core::Workload;
@@ -24,8 +25,14 @@ use zeroize::Zeroizing;
 pub use crate::approval::{Consent, Guarded, OpenRequests};
 pub use crate::backups::{BackupPoint, BackupRef, StoredBackups};
 pub use crate::live::{Console, ConsoleInput, ConsoleOutput, LiveEvent, LiveEvents, ObservedFlow};
+pub use crate::models::{
+    AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, DiskHealth, Energy,
+    EnergyPrice, HostHealth, LibraryItem, NetworkState, Plan, Policy, Recovery, Repository,
+    RouteState, Schedule, ServerTask, TokenState, TunnelState,
+};
 pub use crate::pinning::{SeenCertificate, fingerprint, is_pin_mismatch, pinned_tls_config};
-pub use crate::profiles::{ConnectionOptions, Profiles, SavedCluster};
+pub use crate::profiles::{ConnectionOptions, Profiles, SavedCluster, parse_addresses};
+pub use crate::tunnel::{Tunnel, TunnelAccess, TunnelConfig, connect as connect_tcp};
 pub use reqwest::Method;
 pub use whiter_core::{ClusterNode, JitApproval, JitApprovalStatus, UserPublicView, UserRole};
 
@@ -68,6 +75,19 @@ pub enum ClientError {
 impl ClientError {
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::Rejected { status: 404, .. })
+    }
+
+    /// The login is not valid any more.
+    pub fn is_logged_out(&self) -> bool {
+        matches!(self, Self::Rejected { status: 401, .. })
+    }
+
+    /// For people. The server already says what is wrong in one sentence.
+    pub fn explain(&self) -> String {
+        match self {
+            Self::Rejected { message, .. } => message.clone(),
+            other => other.to_string(),
+        }
     }
 }
 
@@ -196,6 +216,7 @@ pub struct WhiteRClient {
     endpoint: String,
     tls_sha256_pin: Option<String>,
     http: reqwest::Client,
+    tunnel: Option<Tunnel>,
     bearer_token: Option<Zeroizing<String>>,
     via_mcp: bool,
     open_requests: OpenRequests,
@@ -208,28 +229,72 @@ impl WhiteRClient {
         let first = profile.endpoints.first().ok_or_else(|| {
             ClientError::InvalidEndpoint(format!("cluster '{}' has no address", profile.name))
         })?;
-        Self::with_endpoint(profile, first)
+        Self::with_endpoint(profile, first, None)
     }
 
-    /// Uses the first address that can be reached now.
+    /// Uses the first address where the cluster answers now.
     pub async fn connect(profile: &ClusterProfile) -> Result<Self, ClientError> {
-        if let [_] = profile.endpoints.as_slice() {
-            // The first request explains better why it does not work.
-            return Self::new(profile);
-        }
-        for endpoint in &profile.endpoints {
-            let client = Self::with_endpoint(profile, endpoint)?;
-            let (host, port) = address_of(endpoint)?;
-            let connect = TcpStream::connect((host.as_str(), port));
-            match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-                Ok(Ok(_)) => return Ok(client),
-                _ => debug!(endpoint, "trying the next address"),
-            }
-        }
-        Err(ClientError::Unreachable(profile.name.clone()))
+        Self::connect_through(profile, None).await
     }
 
-    fn with_endpoint(profile: &ClusterProfile, endpoint: &str) -> Result<Self, ClientError> {
+    /// The same, but addresses on the other side of `tunnel` are reached through it.
+    pub async fn connect_through(
+        profile: &ClusterProfile,
+        tunnel: Option<Tunnel>,
+    ) -> Result<Self, ClientError> {
+        if let [endpoint] = profile.endpoints.as_slice() {
+            // The first request explains better why it does not work.
+            return Self::with_endpoint(profile, endpoint, tunnel);
+        }
+        let mut silent = None;
+        for endpoint in &profile.endpoints {
+            let client = Self::with_endpoint(profile, endpoint, tunnel.clone())?;
+            let (host, port) = address_of(endpoint)?;
+            let is_far = tunnel.as_ref().is_some_and(|known| known.leads_to(&host));
+            // The tunnel itself has to be opened first, and tries again after five seconds.
+            let patience = CONNECT_TIMEOUT * if is_far { 3 } else { 1 };
+            let connect = connect_tcp(tunnel.as_ref(), &host, port);
+            if let Ok(Ok(_)) = tokio::time::timeout(patience, connect).await {
+                if let Ok(true) = tokio::time::timeout(patience, client.is_there()).await {
+                    return Ok(client);
+                }
+                // Its certificate may only have to be accepted, or it needs more time.
+                silent.get_or_insert(client);
+            }
+            debug!(endpoint, "trying the next address");
+        }
+        silent.ok_or_else(|| ClientError::Unreachable(profile.name.clone()))
+    }
+
+    /// Networks of hotels accept every connection, whoever it was meant for.
+    async fn is_there(&self) -> bool {
+        let Ok(url) = self.url(&ApiRequest::get(&["health"])) else {
+            return false;
+        };
+        let answer = self.http.get(url).send().await;
+        answer.is_ok_and(|answer| answer.status().is_success())
+    }
+
+    /// The same login at the address that can be reached now.
+    pub async fn reconnect(
+        &self,
+        profile: &ClusterProfile,
+        tunnel: Option<Tunnel>,
+    ) -> Result<Self, ClientError> {
+        let client = Self::connect_through(profile, tunnel).await?;
+        Ok(Self {
+            bearer_token: self.bearer_token.clone(),
+            via_mcp: self.via_mcp,
+            open_requests: self.open_requests.clone(),
+            ..client
+        })
+    }
+
+    fn with_endpoint(
+        profile: &ClusterProfile,
+        endpoint: &str,
+        tunnel: Option<Tunnel>,
+    ) -> Result<Self, ClientError> {
         let url = parse_endpoint(endpoint)?;
         // The API never redirects, and following one could leave the pinned endpoint.
         let builder = reqwest::Client::builder()
@@ -247,11 +312,16 @@ impl WhiteRClient {
             }
             None => builder.use_rustls_tls(),
         };
+        let builder = match &tunnel {
+            Some(tunnel) => builder.proxy(tunnel.proxy()?),
+            None => builder,
+        };
         Ok(Self {
             name: profile.name.clone(),
             endpoint: endpoint.to_owned(),
             tls_sha256_pin: profile.tls_sha256_pin.clone(),
             http: builder.build()?,
+            tunnel,
             bearer_token: None,
             via_mcp: false,
             open_requests: OpenRequests::default(),
@@ -278,6 +348,19 @@ impl WhiteRClient {
 
     pub fn endpoint(&self) -> &str {
         &self.endpoint
+    }
+
+    /// The same server under another address, as another endpoint of the profile.
+    pub fn endpoint_at(&self, address: std::net::IpAddr) -> Result<String, ClientError> {
+        let mut url = parse_endpoint(&self.endpoint)?;
+        url.set_ip_host(address)
+            .map_err(|()| ClientError::InvalidEndpoint(self.endpoint.clone()))?;
+        Ok(url.as_str().trim_end_matches('/').to_owned())
+    }
+
+    /// How everything else that belongs to the cluster can be reached, too.
+    pub fn tunnel(&self) -> Option<&Tunnel> {
+        self.tunnel.as_ref()
     }
 
     pub async fn login(
@@ -329,7 +412,12 @@ impl WhiteRClient {
 
     /// Reads something whose form is known.
     pub async fn get<T: DeserializeOwned>(&self, path: &[&str]) -> Result<T, ClientError> {
-        let answer = self.call(&ApiRequest::get(path)).await?;
+        self.read(&ApiRequest::get(path)).await
+    }
+
+    /// Sends a request whose answer has a known form.
+    pub async fn read<T: DeserializeOwned>(&self, request: &ApiRequest) -> Result<T, ClientError> {
+        let answer = self.call(request).await?;
         serde_json::from_value(answer).map_err(|err| ClientError::UnexpectedAnswer(err.to_string()))
     }
 

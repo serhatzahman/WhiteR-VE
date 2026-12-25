@@ -26,7 +26,7 @@ pub enum WorkloadsCommand {
         #[arg(long)]
         force: bool,
     },
-    /// Cut a workload off from the network and freeze it as evidence.
+    /// Cut a workload off from every network. It keeps running for an investigation.
     Isolate {
         vmid: u32,
     },

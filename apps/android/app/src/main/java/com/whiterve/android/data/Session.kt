@@ -1,0 +1,254 @@
+package com.whiterve.android.data
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.whiterve.android.bridge.AccessToken
+import com.whiterve.android.bridge.AlertItem
+import com.whiterve.android.bridge.Approval
+import com.whiterve.android.bridge.BackupRepository
+import com.whiterve.android.bridge.BridgeException
+import com.whiterve.android.bridge.Change
+import com.whiterve.android.bridge.Cluster
+import com.whiterve.android.bridge.ClusterState
+import com.whiterve.android.bridge.Health
+import com.whiterve.android.bridge.Host
+import com.whiterve.android.bridge.Pool
+import com.whiterve.android.bridge.PowerUse
+import com.whiterve.android.bridge.RecoveryItem
+import com.whiterve.android.bridge.Profile
+import com.whiterve.android.bridge.Role
+import com.whiterve.android.bridge.Status
+import com.whiterve.android.bridge.Summary
+import com.whiterve.android.bridge.Tailnet
+import com.whiterve.android.bridge.TaskItem
+import com.whiterve.android.bridge.TunnelItem
+import com.whiterve.android.bridge.Usage
+import com.whiterve.android.bridge.WorkState
+import com.whiterve.android.bridge.WorkloadItem
+import java.util.EnumSet
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Something that was asked for. Every part is loaded on its own, because not everybody may see
+ * everything, and a part that is missing must not hide the others.
+ */
+class Part<T : Any> {
+    var value by mutableStateOf<T?>(null)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    fun put(new: T) {
+        value = new
+        problem = null
+    }
+
+    /** What was known before is still better than nothing. */
+    fun fail(reason: String) {
+        problem = reason
+    }
+
+    fun change(change: (T) -> T) {
+        value = value?.let(change)
+    }
+}
+
+enum class Topic {
+    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, TOKENS, REPOSITORIES, RECOVERIES, ALERTS;
+
+    companion object {
+        val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS, TAILNET)
+        val NETWORK = setOf(
+            STATE, APPROVALS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, TOKENS, REPOSITORIES, RECOVERIES, WORKLOADS,
+        )
+    }
+}
+
+/** A cluster that someone is logged in to, and what is known about it. */
+class Session(
+    private val context: Context,
+    val cluster: Cluster,
+    saved: SavedCluster,
+    private val profile: (SavedCluster) -> Profile,
+    private val onLoggedOut: () -> Unit,
+) {
+    /** Addresses can be added while someone is logged in. */
+    var saved by mutableStateOf(saved)
+
+    val state = Part<ClusterState>()
+    val workloads = Part<List<WorkloadItem>>()
+    val approvals = Part<List<Approval>>()
+    val tasks = Part<List<TaskItem>>()
+    val pools = Part<List<Pool>>()
+    val health = Part<Health>()
+    val energy = Part<PowerUse>()
+    val tailnet = Part<Tailnet>()
+    val tunnels = Part<List<TunnelItem>>()
+    val tokens = Part<List<AccessToken>>()
+    val repositories = Part<List<BackupRepository>>()
+    val recoveries = Part<List<RecoveryItem>>()
+    val alerts = Part<List<AlertItem>>()
+
+    /** `null` until the first attempt has ended. */
+    var isLive by mutableStateOf<Boolean?>(null)
+        private set
+    val usage = mutableStateMapOf<UInt, Usage>()
+    private val load = mutableStateMapOf<String, Host>()
+
+    /** CPU of the cluster in percent, the latest one last. */
+    val cpuHistory = mutableStateListOf<Float>()
+
+    val canOperate get() = saved.role != Role.READ_ONLY
+    val isAdmin get() = saved.role == Role.ADMIN
+
+    /** With their latest load. */
+    val hosts: List<Host>
+        get() = state.value?.hosts.orEmpty().map { host ->
+            val now = load[host.name] ?: return@map host
+            host.copy(
+                cpuPct = now.cpuPct,
+                memoryUsed = now.memoryUsed,
+                memoryTotal = now.memoryTotal,
+                diskIops = now.diskIops,
+            )
+        }
+
+    fun workload(vmid: UInt) = workloads.value?.find { it.vmid == vmid }
+
+    /** For the widget, `null` as long as it would not be the truth. */
+    fun summary(): Summary? {
+        val all = workloads.value ?: return null
+        val online = hosts.filter { it.online }
+        val total = online.sumOf { it.memoryTotal.toLong() }
+        return Summary(
+            cluster = state.value?.name ?: return null,
+            running = all.count { it.status == Status.RUNNING }.toUInt(),
+            total = all.size.toUInt(),
+            isolated = all.count { it.status == Status.ISOLATED }.toUInt(),
+            openApprovals = approvals.value.orEmpty().size.toUInt(),
+            cpuPct = online.takeIf { it.isNotEmpty() }?.let { hosts -> hosts.map { it.cpuPct }.average().toFloat() },
+            memoryPct = if (total > 0) online.sumOf { it.memoryUsed.toLong() } * 100f / total else null,
+        )
+    }
+
+    suspend fun refresh(topics: Set<Topic>) = coroutineScope {
+        topics.forEach { launch { refresh(it) } }
+    }
+
+    private suspend fun refresh(topic: Topic) = when (topic) {
+        Topic.STATE -> state.load { state() }
+        Topic.WORKLOADS -> workloads.load { workloads() }
+        Topic.APPROVALS -> approvals.load { approvals() }
+        Topic.TASKS -> tasks.load { tasks() }
+        Topic.POOLS -> pools.load { pools(null) }
+        Topic.HEALTH -> health.load { health(null) }
+        Topic.ENERGY -> energy.load { energy() }
+        Topic.TAILNET -> tailnet.load { tailnet(null) }
+        Topic.TUNNELS -> tunnels.load { tunnels() }
+        Topic.TOKENS -> tokens.load { tokens() }
+        Topic.REPOSITORIES -> repositories.load { repositories() }
+        Topic.RECOVERIES -> recoveries.load { recoveries() }
+        Topic.ALERTS -> alerts.load { alerts() }
+    }
+
+    private suspend fun <T : Any> Part<T>.load(ask: suspend Cluster.() -> T) {
+        ask({ put(cluster.ask()) }) { fail(it) }
+    }
+
+    /** Asks the cluster something. Whoever is not logged in any more gets to the login. */
+    suspend fun ask(question: suspend () -> Unit, onProblem: (String) -> Unit) {
+        try {
+            question()
+        } catch (problem: BridgeException) {
+            if (problem is BridgeException.LoggedOut) onLoggedOut()
+            onProblem(context.explain(problem))
+        }
+    }
+
+    /** The phone may be in another network now, where the cluster has another address. */
+    suspend fun reconnect() = ask({ cluster.reconnect(profile(saved)) }) {}
+
+    /** Keeps everything up to date for as long as someone is looking. */
+    suspend fun follow() = coroutineScope {
+        val outdated = Outdated(this)
+        launch {
+            while (true) {
+                delay(5.seconds)
+                if (tasks.value.orEmpty().any { it.state == WorkState.RUNNING }) refresh(Topic.TASKS)
+            }
+        }
+        launch {
+            while (true) {
+                // Not everybody is told about them.
+                delay(30.seconds)
+                refresh(Topic.APPROVALS)
+            }
+        }
+        while (true) {
+            ask({
+                cluster.watch().use { feed ->
+                    // Only now, so that nothing in between is missed.
+                    outdated.add(Topic.OVERVIEW)
+                    isLive = true
+                    while (true) note(feed.next() ?: break, outdated)
+                }
+            }) {}
+            isLive = false
+            delay(3.seconds)
+            reconnect()
+        }
+    }
+
+    /** Several events in a row are one reason to look again. */
+    private inner class Outdated(private val scope: CoroutineScope) {
+        private val topics = EnumSet.noneOf(Topic::class.java)
+
+        fun add(more: Set<Topic>) = more.forEach { topic ->
+            if (topics.add(topic)) {
+                scope.launch {
+                    delay(200.milliseconds)
+                    topics.remove(topic)
+                    refresh(topic)
+                }
+            }
+        }
+    }
+
+    private fun note(change: Change, outdated: Outdated) {
+        when (change) {
+            is Change.Load -> {
+                change.hosts.forEach { load[it.name] = it }
+                usage.keys.retainAll(change.usage.map { it.vmid }.toSet())
+                change.usage.forEach { usage[it.vmid] = it }
+                if (change.hosts.isNotEmpty()) {
+                    cpuHistory += change.hosts.map { it.cpuPct }.average().toFloat()
+                    if (cpuHistory.size > HISTORY) cpuHistory.removeRange(0, cpuHistory.size - HISTORY)
+                }
+            }
+            is Change.Status -> {
+                workloads.change { all ->
+                    all.map { if (it.vmid == change.vmid) it.copy(status = change.status) else it }
+                }
+                outdated.add(setOf(Topic.WORKLOADS))
+            }
+            is Change.Workloads -> outdated.add(setOf(Topic.WORKLOADS, Topic.STATE, Topic.POOLS))
+            is Change.Approvals -> outdated.add(setOf(Topic.APPROVALS))
+            is Change.Alert -> outdated.add(setOf(Topic.STATE))
+            is Change.Audit -> outdated.add(setOf(Topic.TASKS))
+        }
+    }
+
+    private companion object {
+        /** Points of the graph, one for every snapshot. */
+        const val HISTORY = 60
+    }
+}

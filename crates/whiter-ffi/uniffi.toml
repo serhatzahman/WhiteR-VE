@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "com.whiterve.android.bridge"
+cdylib_name = "whiter_ffi"
+android = true

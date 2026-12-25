@@ -816,7 +816,7 @@ impl App {
         let (client, name, epoch) = (session.client.clone(), name.clone(), self.epoch);
         let load = async move {
             let stored = client.list_backups(&name).await;
-            (name, stored.map_err(|err| work::explain(&err)))
+            (name, stored.map_err(|err| err.explain()))
         };
         Task::perform(load, move |(name, stored)| {
             Message::BackupsLoaded(epoch, name, stored)

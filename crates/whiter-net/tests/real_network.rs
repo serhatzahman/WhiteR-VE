@@ -13,6 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 use whiter_core::{
@@ -758,6 +759,70 @@ fn tunnels_connect_hosts() -> TestResult {
         run("ping -c1 -W1 10.75.0.2")?;
         backend.remove_tunnel("mesh").await?;
         assert!(run("ip link show mesh").is_err());
+        Ok(())
+    })
+}
+
+/// The phone has no interface of its own: its side of the tunnel is inside the program.
+#[test]
+#[ignore = "changes the network"]
+fn a_phone_reaches_the_host_through_its_own_tunnel() -> TestResult {
+    block_on(async {
+        let backend = backend().await?;
+        run("ip link set lo up")?;
+        let (private, public) = generate_tunnel_keys();
+        let (phone_private, phone_public) = generate_tunnel_keys();
+        let mut tunnel = Tunnel {
+            name: "mesh".to_owned(),
+            node: None,
+            address: "10.75.0.1/24".parse()?,
+            listen_port: 51820,
+            mtu: None,
+            public_key: public,
+            peers: vec![TunnelPeer {
+                name: "phone".to_owned(),
+                public_key: phone_public,
+                endpoint: None,
+                allowed_ips: vec!["10.75.0.7/32".parse()?],
+                keepalive_secs: None,
+            }],
+        };
+        backend.apply_tunnel(&tunnel, &private).await?;
+        let listener = tokio::net::TcpListener::bind("10.75.0.1:8006").await?;
+        let configuration = format!(
+            "[Interface]\nPrivateKey = {}\nAddress = 10.75.0.7/32\n[Peer]\nPublicKey = {}\n\
+             AllowedIPs = 10.75.0.0/24\nEndpoint = 127.0.0.1:51820\n",
+            phone_private.as_str(),
+            tunnel.public_key
+        );
+        let phone = whiter_client::Tunnel::open(&configuration).await?;
+        let connecting = whiter_client::connect_tcp(Some(&phone), "10.75.0.1", 8006);
+        let (near, far) = futures_util::future::join(connecting, listener.accept()).await;
+        let (mut near, (mut far, from)) = (near?, far?);
+        assert_eq!(from.ip().to_string(), "10.75.0.7");
+
+        let data = vec![7; 50_000_000];
+        let size = data.len();
+        let begin = Instant::now();
+        let sending = tokio::spawn(async move { near.write_all(&data).await });
+        let mut received = vec![0; size];
+        far.read_exact(&mut received).await?;
+        sending.await??;
+        println!(
+            "{:.0} MB/s",
+            size as f64 / 1e6 / begin.elapsed().as_secs_f64()
+        );
+        assert!(received.iter().all(|byte| *byte == 7));
+        let status = backend.tunnel_status(&tunnel).await?;
+        assert!(status[0].last_handshake.is_some());
+
+        // Whoever is taken out of the tunnel does not get in any more.
+        tunnel.peers.clear();
+        backend.apply_tunnel(&tunnel, &private).await?;
+        let refused = whiter_client::connect_tcp(Some(&phone), "10.75.0.1", 8006);
+        let refused = tokio::time::timeout(Duration::from_secs(3), refused).await;
+        assert!(!matches!(refused, Ok(Ok(_))));
+        backend.remove_tunnel("mesh").await?;
         Ok(())
     })
 }

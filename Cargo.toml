@@ -40,6 +40,7 @@ argon2 = "0.5"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
+boringtun = { version = "0.7.1", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 clap = { version = "4.5", features = ["derive", "env"] }
@@ -82,7 +83,7 @@ prost = "0.14"
 rand = "0.8"
 rcgen = { version = "0.13", features = ["x509-parser"] }
 redb = "2.4"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "socks", "stream"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 rmpv = "1.3"
 roxmltree = "0.20"
@@ -96,6 +97,7 @@ serde_path_to_error = "0.1"
 serde_yaml_ng = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"
+smoltcp = { version = "0.14", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-tcp-cubic", "async", "assembler-max-segment-count-32"] }
 subtle = "2.6"
 sys-locale = "0.3"
 tar = { version = "0.4", default-features = false }
@@ -115,6 +117,7 @@ vt100 = "0.18"
 webpki-roots = "1.0"
 winresource = "0.1"
 unic-langid = { version = "0.9", features = ["macros"] }
+uniffi = { version = "0.33", default-features = false, features = ["cargo-metadata", "macro-scaffolding"] }
 uuid = { version = "1.12", features = ["v4", "serde"] }
 x25519-dalek = { version = "2.0", default-features = false, features = ["static_secrets", "zeroize"] }
 x509-parser = "0.18"
@@ -145,4 +148,11 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.ctr]
+opt-level = 3
+
+# For phones. Kotlin code is generated from symbols that `release` would remove. Gradle removes
+# them when it packages the libraries.
+[profile.mobile]
+inherits = "release"
+strip = "none"
 opt-level = 3

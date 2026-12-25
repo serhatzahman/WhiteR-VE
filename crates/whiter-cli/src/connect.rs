@@ -69,7 +69,7 @@ async fn settle_pin(endpoint: &str) -> Result<Option<String>> {
         Ok(_) | Err(ClientError::Rejected { .. }) => return Ok(None),
         Err(_) => {}
     }
-    let found = fingerprint(endpoint).await?;
+    let found = fingerprint(endpoint, None).await?;
     note("The certificate of this server is not signed by a known authority.");
     note(&format!("Its SHA-256 fingerprint is {found}"));
     note("Compare it on the host: openssl x509 -noout -fingerprint -sha256 -in <certificate>");

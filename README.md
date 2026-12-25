@@ -527,3 +527,54 @@ The remote desktop is tested with a real server. It needs network level authenti
 ```bash
 WHITER_TEST_RDP=user:password@host:3389 cargo test -p whiter-console --test rdp -- --ignored
 ```
+
+## Android client (Phase 9)
+
+The app in `apps/android` manages a cluster from a phone or tablet with Android 8 or newer. It is written with Jetpack Compose and draws everything itself, so there is no web view. Everything that talks to `whiterd` is the same Rust code as in the desktop client: `whiter-ffi` makes `whiter-client` and `whiter-console` available to Kotlin.
+
+- **Overview**: load of the cluster, what needs attention, open approvals, consoles, and **Panic isolation**. The slider cuts a guest off from every network at once.
+- **VM / CT**: start, stop, snapshots, restore points, audit log, and consoles of every workload. New machines and containers are created with the button next to the tabs.
+- **Net & DR**: Tailscale and Headscale, WireGuard, backups, rescue boot, and the approvals of AI assistants.
+- **Settings**: hosts, storage, energy, alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
+- A widget for the home screen shows the workloads, the load, and the open approvals.
+- Logins and tunnels are encrypted with a key of the Android Keystore. With **Lock with fingerprint or face** nobody can read the login before that check. Whatever could do harm asks for the fingerprint, face, or screen lock again.
+
+### Consoles
+
+Screen, shell, serial console, and remote desktop work like those of the desktop client. A row of keys has what the keyboard of a phone lacks, such as `Ctrl`, `Alt`, `Esc`, `Tab`, and the arrows. The keyboard layout of the guests is chosen in the settings (US or Turkish Q).
+
+### WireGuard without another app
+
+The app has WireGuard built in. It needs no VPN permission, and only the app itself uses the tunnel.
+
+- **Net & DR > WireGuard > Connect this phone** adds the phone to a tunnel of the cluster. The key is made on the phone and stays there. The public UDP port of the tunnel has to lead to the host.
+- **Connect through WireGuard** at the login reads a `.conf` file as for `wg-quick`. `DNS` lines in it are ignored.
+- Inside the tunnel the API has to listen on the same port, and its certificate has to be one whose fingerprint was accepted, because a certificate for a name does not fit an address in the tunnel.
+
+If the Tailscale app runs on the phone, names in the tailnet work as addresses of the cluster.
+
+### Building and packages
+
+Needed are JDK 17, the Android SDK with its NDK, and `rustup target add aarch64-linux-android x86_64-linux-android`. `ANDROID_HOME` or `apps/android/local.properties` names the SDK.
+
+```bash
+cd apps/android && ./gradlew testDebugUnitTest assembleDebug     # for trying it out
+scripts/package-android.sh                                       # target/packages: .apk and .aab
+```
+
+`scripts\package-android.ps1` does the same on Windows. Packages can be installed only if they are signed. The scripts explain how the key is created and take it from `WHITER_ANDROID_KEYSTORE` and `WHITER_ANDROID_KEYSTORE_PASSWORD`. Keep the key: updates have to be signed with the same one.
+
+### Limits to know
+
+- Stacks are created on the desktop or with `whiterctl`. The app operates the ones that exist.
+- Backup repositories and backup plans are set up on the desktop.
+- Air-gapped mode is an option of `whiterd` (`--air-gapped`) and cannot be switched from a client.
+- Remote desktop connects from the phone itself, so the phone has to reach the guest, directly or through the tunnel.
+- The widget is refreshed by Android about every quarter of an hour, or later if the phone saves energy.
+- Only 64-bit phones are supported.
+
+The tunnel is tested against the WireGuard of a real kernel. This needs root and a network namespace, as for the other tests of networks:
+
+```bash
+ip netns add test && ip netns exec test target/debug/deps/real_network-<hash> --ignored a_phone_reaches
+```

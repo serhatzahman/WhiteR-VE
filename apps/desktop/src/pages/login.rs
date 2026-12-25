@@ -11,7 +11,7 @@ use crate::icons::Icon;
 use crate::prefs::Preferences;
 use crate::session::{self, Credentials, Session};
 use crate::ui::{Kind, Tone, View};
-use crate::{logo, say, work};
+use crate::{logo, say};
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -79,13 +79,13 @@ pub async fn attempt(
                 .iter()
                 .filter(|url| url.starts_with("https:"))
             {
-                if let Ok(seen) = fingerprint(endpoint).await {
+                if let Ok(seen) = fingerprint(endpoint, None).await {
                     return Err(Refusal::UnknownCertificate(seen));
                 }
             }
-            Err(Refusal::Other(work::explain(&error)))
+            Err(Refusal::Other(error.explain()))
         }
-        other => Err(Refusal::Other(work::explain(&other))),
+        other => Err(Refusal::Other(other.explain())),
     }
 }
 
@@ -162,7 +162,7 @@ impl Login {
         let mut profile = match &self.known {
             Some(known) => known.clone(),
             None => {
-                let endpoints = session::parse_addresses(&self.addresses);
+                let endpoints = whiter_client::parse_addresses(&self.addresses);
                 let name = match (self.name.trim(), endpoints.first()) {
                     (_, None) => return None,
                     ("", Some(first)) => first

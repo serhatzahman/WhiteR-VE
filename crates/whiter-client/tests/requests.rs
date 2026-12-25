@@ -67,3 +67,47 @@ fn maintenance_is_requested_and_refusals_are_explained() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn addresses_where_nobody_answers_are_skipped() -> TestResult {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let (portal, server) = (
+            TcpListener::bind("127.0.0.1:0").await?,
+            TcpListener::bind("127.0.0.1:0").await?,
+        );
+        let address = |listener: &TcpListener| {
+            let address = listener.local_addr();
+            address.map(|address| format!("http://{address}"))
+        };
+        let profile = ClusterProfile {
+            name: "test".to_owned(),
+            endpoints: vec![address(&portal)?, address(&server)?],
+            tls_sha256_pin: None,
+        };
+        // It accepts everything, and hangs up.
+        let closing = tokio::spawn(async move { while portal.accept().await.is_ok() {} });
+        let answering = tokio::spawn(async move {
+            drop(server.accept().await?);
+            let (mut stream, _) = server.accept().await?;
+            let mut request = [0; 1024];
+            let read = stream.read(&mut request).await?;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                .await?;
+            Ok::<_, std::io::Error>(read)
+        });
+        let client = WhiteRClient::connect(&profile).await?;
+        assert_eq!(client.endpoint(), profile.endpoints[1]);
+        assert!(answering.await?? > 0);
+
+        // Now nobody is left, and the first request says what is wrong.
+        let client = WhiteRClient::connect(&profile).await?;
+        assert_eq!(client.endpoint(), profile.endpoints[0]);
+        assert!(client.list_nodes().await.is_err());
+        closing.abort();
+        Ok(())
+    })
+}

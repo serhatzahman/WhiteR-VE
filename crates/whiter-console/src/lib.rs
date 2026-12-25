@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod layout;
 mod rdp;
 mod rfb;
 mod screen;
@@ -10,6 +11,7 @@ mod terminal;
 
 use thiserror::Error;
 
+pub use crate::layout::KeyboardLayout;
 pub use crate::rdp::{RdpTarget, open_rdp};
 pub use crate::rfb::open_rfb;
 pub use crate::screen::{

@@ -9,7 +9,7 @@ use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureSch
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::ClientError;
+use crate::{ClientError, Tunnel};
 
 /// SHA-256 fingerprint of a DER-encoded server certificate.
 #[derive(Debug, Clone, Copy)]
@@ -216,11 +216,14 @@ impl ServerCertVerifier for SeenCertificate {
 
 /// Asks a server for the SHA-256 fingerprint of its certificate. Someone has to compare it with
 /// that on the server before it is used as a pin. Nothing is sent to the server.
-pub async fn fingerprint(endpoint: &str) -> Result<String, ClientError> {
+pub async fn fingerprint(endpoint: &str, tunnel: Option<&Tunnel>) -> Result<String, ClientError> {
     let (config, recorder) = SeenCertificate::record()?;
-    let client = reqwest::Client::builder()
-        .use_preconfigured_tls(config)
-        .build()?;
+    let builder = reqwest::Client::builder().use_preconfigured_tls(config);
+    let builder = match tunnel {
+        Some(tunnel) => builder.proxy(tunnel.proxy()?),
+        None => builder,
+    };
+    let client = builder.build()?;
     let failure = client.get(endpoint).send().await.err();
     match (recorder.fingerprint(), failure) {
         (Some(seen), _) => Ok(seen),

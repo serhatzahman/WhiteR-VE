@@ -3,17 +3,18 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use chrono::{DateTime, NaiveDate, Utc};
-use serde::Deserialize;
-use uuid::Uuid;
 use whiter_client::{
-    ApiRequest, ClientError, ClusterOverview, LiveEvent, ObservedFlow, StoredBackups, TaskState,
-    WhiteRClient,
+    ApiRequest, ClientError, ClusterOverview, LiveEvent, ObservedFlow, WhiteRClient,
 };
 use whiter_core::{
-    AlertEvent, AlertRule, ClusterNode, JitApproval, JitApprovalStatus, Network, ProjectQuota,
-    ProxyRoute, SecretEntry, ServiceStatus, StoragePoolStatus, TailnetStatus, Tunnel,
-    TunnelPeerStatus, Workload, WorkloadStatus, WorkloadUsage,
+    AlertEvent, AlertRule, ClusterNode, JitApproval, JitApprovalStatus, ProjectQuota, SecretEntry,
+    StoragePoolStatus, TailnetStatus, Workload, WorkloadStatus, WorkloadUsage,
+};
+
+pub use whiter_client::{
+    AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, Energy, HostHealth,
+    LibraryItem, NetworkState, Plan, Policy, Recovery, Repository, RouteState, Schedule,
+    ServerTask, TokenState, TunnelState,
 };
 
 /// Points of the graph, one for every snapshot.
@@ -88,12 +89,12 @@ macro_rules! topics {
                     $(Self::$name => {
                         let request = ApiRequest::get(&[$($part),+]);
                         let host = host.filter(|_| topics!(@of_host $($of_host)?));
-                        let answer = read(client, request.on(host)).await;
+                        let answer = client.read(&request.on(host)).await;
                         // Someone has to log in again.
                         if let Err(ClientError::Rejected { status: 401, .. }) = &answer {
                             return Err(answer.err().unwrap_or(ClientError::Profile(String::new())));
                         }
-                        Ok(Loaded::$name(answer.map_err(|err| crate::work::explain(&err))))
+                        Ok(Loaded::$name(answer.map_err(|err| err.explain())))
                     })*
                 }
             }
@@ -143,198 +144,6 @@ topics! {
     environments Environments: Vec<BootEnvironment> = ["host", "boot-environments"] host;
     library Library: Vec<LibraryItem> = ["library"] host;
     catalog Catalog: Vec<CatalogItem> = ["catalog"];
-}
-
-async fn read<T: serde::de::DeserializeOwned>(
-    client: &WhiteRClient,
-    request: ApiRequest,
-) -> Result<T, ClientError> {
-    let answer = client.call(&request).await?;
-    serde_json::from_value(answer).map_err(|err| ClientError::UnexpectedAnswer(err.to_string()))
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct HostHealth {
-    pub node: String,
-    /// From 0 to 100, that of the worst disk.
-    pub score: u8,
-    pub disks: Vec<DiskHealth>,
-    pub watts: Option<f32>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct DiskHealth {
-    pub device: String,
-    pub model: String,
-    pub capacity_bytes: u64,
-    pub failing: bool,
-    pub remaining_pct: Option<u8>,
-    pub temperature_c: Option<i32>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Energy {
-    pub price: Option<EnergyPrice>,
-    pub since: NaiveDate,
-    pub watts: Option<f32>,
-    pub kwh: f64,
-    pub cost: Option<f64>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct EnergyPrice {
-    pub per_kwh: f64,
-    pub currency: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct AuditPage {
-    pub records: Vec<AuditRecord>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct AuditRecord {
-    pub sequence: u64,
-    pub timestamp_utc: String,
-    pub actor: String,
-    pub action: String,
-    pub target: String,
-    pub via_mcp: bool,
-    pub jit_approved: bool,
-    pub outcome: String,
-}
-
-/// Something long that anyone has started.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ServerTask {
-    pub id: Uuid,
-    pub node: String,
-    pub action: String,
-    pub target: String,
-    pub state: TaskState,
-    pub done_bytes: u64,
-    pub total_bytes: u64,
-    pub error: Option<String>,
-    pub created_utc: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct NetworkState {
-    #[serde(flatten)]
-    pub network: Network,
-    pub active: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct TunnelState {
-    #[serde(flatten)]
-    pub tunnel: Tunnel,
-    pub active: bool,
-    pub error: Option<String>,
-    pub status: Vec<TunnelPeerStatus>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct RouteState {
-    #[serde(flatten)]
-    pub route: ProxyRoute,
-    pub upstream: Option<String>,
-    pub certificate: Option<Certificate>,
-    pub tailnet_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum Certificate {
-    Pending,
-    Valid { expires_utc: String },
-    Failed { error: String },
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct TokenState {
-    pub id: Uuid,
-    pub name: String,
-    pub username: String,
-    pub scope: String,
-    pub projects: Vec<String>,
-    pub mcp: bool,
-    pub expires_utc: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Repository {
-    pub name: String,
-    pub path: String,
-    pub node: Option<String>,
-    pub immutable: bool,
-    pub protect_days: u16,
-    pub available: Option<bool>,
-    pub total_bytes: Option<u64>,
-    pub free_bytes: Option<u64>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Plan {
-    pub name: String,
-    pub repository: String,
-    pub calendar: String,
-    pub timezone: String,
-    pub copy_to: Option<String>,
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Recovery {
-    pub vmid: u32,
-    pub workload_id: Uuid,
-    pub name: String,
-    pub repository: String,
-    pub purpose: String,
-    pub settles_on_its_own: bool,
-    pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Schedule {
-    pub id: Uuid,
-    pub name: String,
-    pub calendar: String,
-    pub action: serde_json::Value,
-    pub enabled: bool,
-    pub next_run_local: Option<String>,
-    pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct BootEnvironment {
-    pub name: String,
-    pub used_bytes: u64,
-    pub running: bool,
-    pub default: bool,
-    pub next: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct LibraryItem {
-    pub kind: String,
-    pub name: String,
-    pub size_bytes: u64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct CatalogItem {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub os_family: String,
-    pub version: String,
-    pub arch: String,
-    pub file_name: String,
-    pub sha256: String,
-    pub size_bytes: u64,
-    pub in_library: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -462,68 +271,6 @@ impl Data {
         for workload in known.filter(|known| known.vmid == vmid) {
             workload.status = status;
         }
-    }
-}
-
-/// About a single workload, loaded when it is selected.
-#[derive(Debug, Clone, Default)]
-pub struct Details {
-    pub addresses: Vec<String>,
-    pub services: Vec<ServiceStatus>,
-    pub policy: Option<Policy>,
-    /// Backups by repository.
-    pub backups: Vec<(String, StoredBackups)>,
-    pub audit: Vec<AuditRecord>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Policy {
-    pub high_availability: bool,
-    pub autostart: bool,
-    pub priority: String,
-    pub pinned: bool,
-}
-
-impl Details {
-    /// Leaves out what the workload does not have or the user may not see.
-    pub async fn load(client: &WhiteRClient, workload: &Workload) -> Self {
-        let vmid = workload.vmid.to_string();
-        let path = |rest: &'static [&'static str]| {
-            let start = ["workloads", &vmid].into_iter();
-            ApiRequest::get(&start.chain(rest.iter().copied()).collect::<Vec<_>>())
-        };
-        let is_running = workload.status == WorkloadStatus::Running;
-        let mut details = Self::default();
-        if is_running && workload.vm.is_some() {
-            #[derive(Deserialize)]
-            struct Interface {
-                addresses: Vec<String>,
-            }
-            let interfaces: Result<Vec<Interface>, _> =
-                read(client, path(&["guest", "interfaces"])).await;
-            let interfaces = interfaces.unwrap_or_default().into_iter();
-            details.addresses = interfaces.flat_map(|card| card.addresses).collect();
-        }
-        if is_running && workload.stack.is_some() {
-            details.services = read(client, path(&["services"])).await.unwrap_or_default();
-        }
-        details.policy = read(client, path(&["policy"])).await.ok();
-        let repositories: Result<Vec<Repository>, _> =
-            read(client, ApiRequest::get(&["backup", "repositories"])).await;
-        for repository in repositories.unwrap_or_default() {
-            let stored = client.list_backups(&repository.name).await;
-            let own = stored.unwrap_or_default().into_iter();
-            let own = own.filter(|stored| stored.workload_id == workload.id);
-            details
-                .backups
-                .extend(own.map(|stored| (repository.name.clone(), stored)));
-        }
-        let audit = ApiRequest::get(&["audit"]).query("limit", "1000");
-        let audit: Result<AuditPage, _> = read(client, audit).await;
-        let id = workload.id.to_string();
-        details.audit = audit.map(|page| page.records).unwrap_or_default();
-        details.audit.retain(|record| record.target.contains(&id));
-        details
     }
 }
 

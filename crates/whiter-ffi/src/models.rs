@@ -1,0 +1,756 @@
+//! What the phone shows, without the parts that only matter elsewhere.
+
+use whiter_client::{
+    BackupPoint, ClusterOverview, Details, Energy, HostHealth, NetworkState, NodeOverview,
+    Recovery, Repository, ServerTask, StoredBackups, TaskState, TokenState, TunnelState,
+    UserPublicView, UserRole,
+};
+use whiter_core::{
+    AlertMetric, AlertRule, ClusterNode, JitApproval, Segment, StoragePoolStatus, TailnetStatus,
+    Workload, WorkloadKind, WorkloadStatus,
+};
+
+const MIB: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Role {
+    Admin,
+    Operator,
+    ReadOnly,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct User {
+    pub username: String,
+    pub role: Role,
+    pub projects: Vec<String>,
+    pub has_second_factor: bool,
+    pub must_change_password: bool,
+}
+
+impl From<UserPublicView> for User {
+    fn from(user: UserPublicView) -> Self {
+        Self {
+            username: user.username,
+            role: match user.role {
+                UserRole::Admin => Role::Admin,
+                UserRole::Operator => Role::Operator,
+                UserRole::ReadOnly => Role::ReadOnly,
+            },
+            projects: user.allowed_projects,
+            has_second_factor: user.mfa_enabled,
+            must_change_password: user.must_change_password,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Host {
+    pub name: String,
+    pub online: bool,
+    pub standby: bool,
+    pub maintenance: bool,
+    pub cpu_pct: f32,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    pub disk_iops: f32,
+    /// From 0 to 100, that of the worst disk.
+    pub health_pct: u8,
+    pub watts: Option<f32>,
+}
+
+impl From<ClusterNode> for Host {
+    fn from(node: ClusterNode) -> Self {
+        Self {
+            name: node.name,
+            online: true,
+            standby: false,
+            maintenance: node.maintenance_mode,
+            cpu_pct: node.cpu_usage_pct,
+            memory_used: node.memory_used_mib * MIB,
+            memory_total: node.memory_total_mib * MIB,
+            disk_iops: node.disk_iops,
+            health_pct: node.smart_health_pct,
+            watts: None,
+        }
+    }
+}
+
+impl From<NodeOverview> for Host {
+    fn from(overview: NodeOverview) -> Self {
+        Self {
+            online: overview.online,
+            standby: overview.standby,
+            watts: overview.watts,
+            ..overview.node.into()
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ClusterState {
+    pub name: String,
+    pub hosts: Vec<Host>,
+    /// What needs the attention of people.
+    pub problems: Vec<String>,
+}
+
+impl From<ClusterOverview> for ClusterState {
+    fn from(cluster: ClusterOverview) -> Self {
+        Self {
+            name: cluster.name,
+            hosts: cluster.nodes.into_iter().map(Into::into).collect(),
+            problems: cluster.problems,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Kind {
+    Vm,
+    Container,
+    Stack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Status {
+    Running,
+    Stopped,
+    Paused,
+    Migrating,
+    Isolated,
+    Starting,
+    Stopping,
+    Error,
+    Unknown,
+}
+
+impl From<WorkloadStatus> for Status {
+    fn from(status: WorkloadStatus) -> Self {
+        match status {
+            WorkloadStatus::Running => Self::Running,
+            WorkloadStatus::Stopped => Self::Stopped,
+            WorkloadStatus::Paused => Self::Paused,
+            WorkloadStatus::Migrating => Self::Migrating,
+            WorkloadStatus::Isolated => Self::Isolated,
+            WorkloadStatus::Starting => Self::Starting,
+            WorkloadStatus::Stopping => Self::Stopping,
+            WorkloadStatus::Error => Self::Error,
+            WorkloadStatus::Unknown => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct WorkloadItem {
+    pub id: String,
+    pub vmid: u32,
+    pub name: String,
+    pub project: String,
+    pub kind: Kind,
+    pub status: Status,
+    pub host: String,
+    pub vcpus: u16,
+    pub memory: u64,
+    pub address: Option<String>,
+    /// Name in the tailnet.
+    pub tailnet_name: Option<String>,
+    pub has_vtpm: bool,
+    pub is_template: bool,
+}
+
+impl From<Workload> for WorkloadItem {
+    fn from(workload: Workload) -> Self {
+        Self {
+            id: workload.id.to_string(),
+            vmid: workload.vmid,
+            name: workload.name,
+            project: workload.project_id,
+            kind: match workload.kind {
+                WorkloadKind::KvmVm => Kind::Vm,
+                WorkloadKind::LxcCt => Kind::Container,
+                WorkloadKind::OciCompose => Kind::Stack,
+            },
+            status: workload.status.into(),
+            host: workload.node,
+            vcpus: workload.vcpus,
+            memory: workload.memory.to_mib() * MIB,
+            address: workload.ip_address,
+            tailnet_name: workload.tailscale_dns,
+            has_vtpm: workload.shielded_vtpm,
+            is_template: workload.vm.is_some_and(|vm| vm.template),
+        }
+    }
+}
+
+/// Load of a workload at the moment.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Usage {
+    pub vmid: u32,
+    /// In percent of one CPU, so it can exceed 100.
+    pub cpu_pct: f32,
+    pub memory: u64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RestorePoint {
+    pub id: String,
+    pub taken_utc: String,
+    pub disk_bytes: u64,
+    /// Nobody can delete it before.
+    pub protected_until_utc: Option<String>,
+}
+
+impl From<BackupPoint> for RestorePoint {
+    fn from(point: BackupPoint) -> Self {
+        Self {
+            id: point.id.to_string(),
+            taken_utc: point.taken_utc,
+            disk_bytes: point.disk_bytes,
+            protected_until_utc: point.protected_until_utc,
+        }
+    }
+}
+
+/// Everything that a repository has of one workload.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BackupSet {
+    pub repository: String,
+    pub workload_id: String,
+    pub vmid: u32,
+    pub name: String,
+    pub project: String,
+    pub stored_bytes: u64,
+    pub points: Vec<RestorePoint>,
+}
+
+impl BackupSet {
+    pub(crate) fn new(repository: &str, stored: StoredBackups) -> Self {
+        Self {
+            repository: repository.to_owned(),
+            workload_id: stored.workload_id.to_string(),
+            vmid: stored.vmid,
+            name: stored.name,
+            project: stored.project_id,
+            stored_bytes: stored.stored_bytes,
+            points: stored.points.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StackService {
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub health: Option<String>,
+    pub ports: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AuditEntry {
+    pub time_utc: String,
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    pub outcome: String,
+    /// A language model did it.
+    pub via_mcp: bool,
+}
+
+/// About a single workload.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct WorkloadDetails {
+    pub addresses: Vec<String>,
+    pub services: Vec<StackService>,
+    pub autostart: bool,
+    pub high_availability: bool,
+    pub backups: Vec<BackupSet>,
+    pub audit: Vec<AuditEntry>,
+}
+
+impl From<Details> for WorkloadDetails {
+    fn from(details: Details) -> Self {
+        let services = details.services.into_iter().map(|service| StackService {
+            name: service.name,
+            image: service.image,
+            state: service.state,
+            health: service.health,
+            ports: service.ports,
+        });
+        let backups = details.backups.into_iter();
+        Self {
+            addresses: details.addresses,
+            services: services.collect(),
+            autostart: details.policy.as_ref().is_some_and(|known| known.autostart),
+            high_availability: details
+                .policy
+                .as_ref()
+                .is_some_and(|known| known.high_availability),
+            backups: backups
+                .map(|(repository, stored)| BackupSet::new(&repository, stored))
+                .collect(),
+            audit: details.audit.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<whiter_client::AuditRecord> for AuditEntry {
+    fn from(record: whiter_client::AuditRecord) -> Self {
+        Self {
+            time_utc: record.timestamp_utc,
+            actor: record.actor,
+            action: record.action,
+            target: record.target,
+            outcome: record.outcome,
+            via_mcp: record.via_mcp,
+        }
+    }
+}
+
+/// Something destructive that waits for another person.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Approval {
+    pub id: String,
+    pub requested_by: String,
+    pub project: String,
+    pub action: String,
+    pub target: String,
+    pub created_utc: String,
+    pub expires_utc: String,
+}
+
+impl From<JitApproval> for Approval {
+    fn from(ticket: JitApproval) -> Self {
+        Self {
+            id: ticket.id.to_string(),
+            requested_by: ticket.requested_by,
+            project: ticket.project_id,
+            action: ticket.action,
+            target: ticket.target,
+            created_utc: ticket.created_utc,
+            expires_utc: ticket.expires_utc,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum WorkState {
+    Running,
+    Completed,
+    Failed,
+}
+
+/// Something long that anyone has started.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TaskItem {
+    pub id: String,
+    pub host: String,
+    pub action: String,
+    pub target: String,
+    pub state: WorkState,
+    /// Between 0 and 1, if it is known.
+    pub share: Option<f32>,
+    pub error: Option<String>,
+    pub created_utc: String,
+}
+
+impl From<ServerTask> for TaskItem {
+    fn from(task: ServerTask) -> Self {
+        Self {
+            id: task.id.to_string(),
+            host: task.node,
+            action: task.action,
+            target: task.target,
+            state: match task.state {
+                TaskState::Running => WorkState::Running,
+                TaskState::Completed => WorkState::Completed,
+                TaskState::Failed => WorkState::Failed,
+            },
+            share: share(task.done_bytes, task.total_bytes),
+            error: task.error,
+            created_utc: task.created_utc,
+        }
+    }
+}
+
+pub(crate) fn share(done: u64, total: u64) -> Option<f32> {
+    (total > 0).then(|| (done as f64 / total as f64).clamp(0.0, 1.0) as f32)
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Pool {
+    pub name: String,
+    pub kind: String,
+    pub online: bool,
+    pub total: u64,
+    pub free: u64,
+}
+
+impl From<StoragePoolStatus> for Pool {
+    fn from(pool: StoragePoolStatus) -> Self {
+        use whiter_core::StorageKind::{CephRbd, Directory, LvmThin, Zfs};
+        let kind = match pool.kind {
+            Directory => "Directory",
+            Zfs => "ZFS",
+            LvmThin => "LVM-Thin",
+            CephRbd => "Ceph RBD",
+        };
+        Self {
+            name: pool.name,
+            kind: kind.to_owned(),
+            online: pool.online,
+            total: pool.total_bytes,
+            free: pool.available_bytes,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Disk {
+    pub device: String,
+    pub model: String,
+    pub capacity: u64,
+    pub is_failing: bool,
+    pub remaining_pct: Option<u8>,
+    pub temperature_c: Option<i32>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Health {
+    pub host: String,
+    pub score: u8,
+    pub disks: Vec<Disk>,
+    pub watts: Option<f32>,
+}
+
+impl From<HostHealth> for Health {
+    fn from(health: HostHealth) -> Self {
+        let disks = health.disks.into_iter().map(|disk| Disk {
+            device: disk.device,
+            model: disk.model,
+            capacity: disk.capacity_bytes,
+            is_failing: disk.failing,
+            remaining_pct: disk.remaining_pct,
+            temperature_c: disk.temperature_c,
+        });
+        Self {
+            host: health.node,
+            score: health.score,
+            disks: disks.collect(),
+            watts: health.watts,
+        }
+    }
+}
+
+/// Power that all hosts have used since the beginning of the month.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PowerUse {
+    pub watts: Option<f32>,
+    pub kwh: f64,
+    pub cost: Option<f64>,
+    pub currency: Option<String>,
+}
+
+impl From<Energy> for PowerUse {
+    fn from(energy: Energy) -> Self {
+        Self {
+            watts: energy.watts,
+            kwh: energy.kwh,
+            cost: energy.cost,
+            currency: energy.price.map(|price| price.currency),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Tailnet {
+    /// `Running`, `Stopped`, `NeedsLogin`, and so on, as Tailscale says it.
+    pub state: String,
+    pub dns_name: Option<String>,
+    pub addresses: Vec<String>,
+    pub name: Option<String>,
+    pub peers_total: u32,
+    pub peers_online: u32,
+    pub warnings: Vec<String>,
+}
+
+impl From<TailnetStatus> for Tailnet {
+    fn from(status: TailnetStatus) -> Self {
+        let count = |peers| u32::try_from(peers).unwrap_or(u32::MAX);
+        Self {
+            state: status.state,
+            dns_name: status.dns_name,
+            addresses: status.addresses.iter().map(ToString::to_string).collect(),
+            name: status.tailnet,
+            peers_total: count(status.peers_total),
+            peers_online: count(status.peers_online),
+            warnings: status.warnings,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TunnelPeerItem {
+    pub name: String,
+    pub public_key: String,
+    pub allowed: Vec<String>,
+    /// Seconds since 1970.
+    pub last_handshake: Option<u64>,
+    pub received: u64,
+    pub sent: u64,
+}
+
+/// WireGuard interface of a host.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TunnelItem {
+    pub name: String,
+    pub host: Option<String>,
+    pub address: String,
+    pub port: u16,
+    pub public_key: String,
+    pub active: bool,
+    pub error: Option<String>,
+    pub peers: Vec<TunnelPeerItem>,
+}
+
+impl From<TunnelState> for TunnelItem {
+    fn from(state: TunnelState) -> Self {
+        let status = state.status;
+        let peers = state.tunnel.peers.into_iter().map(|peer| {
+            let seen = status
+                .iter()
+                .find(|seen| seen.public_key == peer.public_key);
+            TunnelPeerItem {
+                name: peer.name,
+                allowed: peer.allowed_ips.iter().map(ToString::to_string).collect(),
+                last_handshake: seen.and_then(|seen| seen.last_handshake),
+                received: seen.map_or(0, |seen| seen.received_bytes),
+                sent: seen.map_or(0, |seen| seen.sent_bytes),
+                public_key: peer.public_key,
+            }
+        });
+        Self {
+            peers: peers.collect(),
+            name: state.tunnel.name,
+            host: state.tunnel.node,
+            address: state.tunnel.address.to_string(),
+            port: state.tunnel.listen_port,
+            public_key: state.tunnel.public_key,
+            active: state.active,
+            error: state.error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NetworkItem {
+    pub name: String,
+    pub description: String,
+    pub project: Option<String>,
+    /// `internal`, `uplink`, `VLAN 20`, or `VXLAN 100`.
+    pub segment: String,
+    pub address: Option<String>,
+    pub active: bool,
+    pub error: Option<String>,
+}
+
+impl From<NetworkState> for NetworkItem {
+    fn from(state: NetworkState) -> Self {
+        let network = state.network;
+        let segment = match &network.segment {
+            Segment::Internal => "internal".to_owned(),
+            Segment::Uplink { interface } => format!("uplink {interface}"),
+            Segment::Vlan { vlan, .. } => format!("VLAN {vlan}"),
+            Segment::Vxlan { vni, .. } => format!("VXLAN {vni}"),
+        };
+        Self {
+            name: network.name,
+            description: network.description,
+            project: network.project_id,
+            segment,
+            address: network.address.map(|address| address.to_string()),
+            active: state.active,
+            error: state.error,
+        }
+    }
+}
+
+/// Permanent access of a program or a language model.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccessToken {
+    pub id: String,
+    pub name: String,
+    pub username: String,
+    pub scope: String,
+    pub projects: Vec<String>,
+    pub is_mcp: bool,
+    pub expires_utc: String,
+}
+
+impl From<TokenState> for AccessToken {
+    fn from(token: TokenState) -> Self {
+        Self {
+            id: token.id.to_string(),
+            name: token.name,
+            username: token.username,
+            scope: token.scope,
+            projects: token.projects,
+            is_mcp: token.mcp,
+            expires_utc: token.expires_utc.to_rfc3339(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BackupRepository {
+    pub name: String,
+    pub path: String,
+    pub available: Option<bool>,
+    pub immutable: bool,
+    pub protect_days: u16,
+    pub total: Option<u64>,
+    pub free: Option<u64>,
+}
+
+impl From<Repository> for BackupRepository {
+    fn from(repository: Repository) -> Self {
+        Self {
+            name: repository.name,
+            path: repository.path,
+            available: repository.available,
+            immutable: repository.immutable,
+            protect_days: repository.protect_days,
+            total: repository.total_bytes,
+            free: repository.free_bytes,
+        }
+    }
+}
+
+/// A workload that still runs from a repository.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RecoveryItem {
+    pub vmid: u32,
+    pub name: String,
+    pub repository: String,
+    pub purpose: String,
+    pub error: Option<String>,
+}
+
+impl From<Recovery> for RecoveryItem {
+    fn from(recovery: Recovery) -> Self {
+        Self {
+            vmid: recovery.vmid,
+            name: recovery.name,
+            repository: recovery.repository,
+            purpose: recovery.purpose,
+            error: recovery.last_error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Metric {
+    Cpu,
+    Storage,
+    Temperature,
+}
+
+impl From<AlertMetric> for Metric {
+    fn from(metric: AlertMetric) -> Self {
+        match metric {
+            AlertMetric::CpuPct => Self::Cpu,
+            AlertMetric::ZfsCapacityPct => Self::Storage,
+            AlertMetric::NvmeTempC => Self::Temperature,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AlertItem {
+    pub id: String,
+    pub project: String,
+    pub metric: Metric,
+    pub threshold: f32,
+    pub duration_secs: u32,
+    pub enabled: bool,
+}
+
+impl From<AlertRule> for AlertItem {
+    fn from(rule: AlertRule) -> Self {
+        Self {
+            id: rule.id.to_string(),
+            project: rule.project_id,
+            metric: rule.metric.into(),
+            threshold: rule.threshold,
+            duration_secs: rule.duration_secs,
+            enabled: rule.enabled,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FileKind {
+    /// Disk of an installed system.
+    Image,
+    Iso,
+    ContainerTemplate,
+}
+
+impl FileKind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Iso => "iso",
+            Self::ContainerTemplate => "container_template",
+        }
+    }
+}
+
+/// Something a workload can be made from.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SourceFile {
+    /// Name in the library.
+    pub file: String,
+    pub title: String,
+    pub version: Option<String>,
+    pub size: u64,
+    /// Entry of the catalog that it is loaded from first. The host checks what it gets.
+    pub catalog_id: Option<String>,
+}
+
+/// Key or password in the vault. Its content never leaves the server.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VaultEntry {
+    pub id: String,
+    pub name: String,
+    pub project: String,
+}
+
+/// What can be chosen for a new workload.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CreateOptions {
+    pub free_vmid: u32,
+    pub projects: Vec<String>,
+    pub hosts: Vec<String>,
+    pub pools: Vec<Pool>,
+    pub bridges: Vec<String>,
+    pub ssh_keys: Vec<VaultEntry>,
+    pub passwords: Vec<VaultEntry>,
+    pub tailscale_keys: Vec<VaultEntry>,
+    pub images: Vec<SourceFile>,
+    pub isos: Vec<SourceFile>,
+    pub templates: Vec<SourceFile>,
+}
+
+/// The few numbers on the home screen.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Summary {
+    pub cluster: String,
+    pub running: u32,
+    pub total: u32,
+    pub isolated: u32,
+    pub open_approvals: u32,
+    pub cpu_pct: Option<f32>,
+    pub memory_pct: Option<f32>,
+}

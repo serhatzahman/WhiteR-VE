@@ -5,10 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "Host side shared by all containers: disks, user namespaces, cgroups v2, and terminals"
 
-[dependencies]
-whiter-core = { path = "../whiter-core" }
-
 [target.'cfg(target_os = "linux")'.dependencies]
+whiter-core = { path = "../whiter-core" }
 whiter-storage = { path = "../whiter-storage" }
 nix = { workspace = true, features = ["fs"] }
 pty-process.workspace = true

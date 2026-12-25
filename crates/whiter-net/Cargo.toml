@@ -22,4 +22,6 @@ tracing.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+whiter-client = { path = "../whiter-client" }
+futures-util.workspace = true
 uuid.workspace = true

@@ -143,37 +143,9 @@ pub fn forget_cluster(path: &Path, name: &str) -> anyhow::Result<Profiles> {
     Ok(profiles)
 }
 
-/// Addresses as people write them, separated by spaces or commas.
-pub fn parse_addresses(text: &str) -> Vec<String> {
-    let parts = text.split([',', ' ', '\n']).map(str::trim);
-    let parts = parts.filter(|part| !part.is_empty());
-    let full = parts.map(|part| {
-        let part = part.trim_end_matches('/');
-        if part.contains("://") {
-            part.to_owned()
-        } else {
-            format!("https://{part}")
-        }
-    });
-    full.collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn addresses_are_completed() {
-        assert_eq!(
-            parse_addresses(" 10.0.0.1:8006/, http://a,pve.tail1234.ts.net:8006"),
-            [
-                "https://10.0.0.1:8006",
-                "http://a",
-                "https://pve.tail1234.ts.net:8006"
-            ]
-        );
-        assert!(parse_addresses(" , ").is_empty());
-    }
 
     #[test]
     fn clusters_keep_the_token_of_the_command_line() -> anyhow::Result<()> {

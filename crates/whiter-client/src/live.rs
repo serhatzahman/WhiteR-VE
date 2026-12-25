@@ -10,7 +10,6 @@ use rustls::pki_types::ServerName;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -22,7 +21,7 @@ use whiter_core::{
 };
 
 use crate::pinning::{is_pin_mismatch, public_tls_config};
-use crate::{ApiRequest, ClientError, Guarded, Method, WhiteRClient, address_of};
+use crate::{ApiRequest, ClientError, Guarded, Method, WhiteRClient, address_of, connect_tcp};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The server sends a snapshot every few seconds, so a connection without anything is dead.
@@ -262,7 +261,7 @@ impl WhiteRClient {
     async fn handshake(&self, request: &ApiRequest) -> Result<Socket, ClientError> {
         let url = self.url(request)?;
         let (host, port) = address_of(&self.endpoint)?;
-        let stream = TcpStream::connect((host.as_str(), port))
+        let stream = connect_tcp(self.tunnel(), &host, port)
             .await
             .map_err(broken)?;
         // Keys and mouse movements must not wait for each other.

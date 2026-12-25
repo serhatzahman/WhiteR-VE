@@ -3,13 +3,33 @@ name = "whiter-ffi"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "UniFFI bridge exporting whiter-client models and calls to Kotlin Android"
+description = "UniFFI bridge exporting whiter-client and whiter-console to Kotlin Android"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# Only for the program that writes the Kotlin side.
+bindgen = ["uniffi/cli"]
 
 [dependencies]
 whiter-core = { path = "../whiter-core" }
-thiserror.workspace = true
+whiter-client = { path = "../whiter-client" }
+whiter-console = { path = "../whiter-console" }
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
-tracing.workspace = true
-whiter-client = { path = "../whiter-client" }
+uniffi = { workspace = true, features = ["tokio"] }
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+whiter-api = { path = "../whiter-api" }
+axum.workspace = true

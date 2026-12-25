@@ -25,7 +25,7 @@ use tokio::runtime::Handle;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tracing::debug;
-use whiter_client::{SeenCertificate, is_pin_mismatch, pinned_tls_config};
+use whiter_client::{SeenCertificate, Tunnel, connect_tcp, is_pin_mismatch, pinned_tls_config};
 use zeroize::Zeroizing;
 
 use crate::ConsoleError;
@@ -49,6 +49,8 @@ pub struct RdpTarget {
     /// SHA-256 fingerprint of the certificate of the guest. Guests make their own, so that
     /// someone has to accept it once. Nothing is sent to a guest with another one.
     pub certificate: Option<String>,
+    /// Used if the guest is on its other side.
+    pub tunnel: Option<Tunnel>,
 }
 
 /// Fails with [`ConsoleError::UnknownCertificate`] if the target names no certificate. This is
@@ -120,7 +122,7 @@ fn tls(err: impl std::fmt::Display) -> ConsoleError {
 async fn negotiate(
     target: Arc<RdpTarget>,
 ) -> Result<(ClientConnector, ironrdp_tokio::ShouldUpgrade, TcpStream), ConsoleError> {
-    let stream = TcpStream::connect((target.host.clone(), target.port)).await?;
+    let stream = connect_tcp(target.tunnel.as_ref(), &target.host, target.port).await?;
     let _ = stream.set_nodelay(true);
     let address = stream.local_addr()?;
     let channels =
