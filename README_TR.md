@@ -1,0 +1,104 @@
+<p align="center"><img src="docs/wiki/images/logo.webp" alt="WhiteR VE" width="520"></p>
+
+<p align="center">Kendi sunucularınızda sanal makine, konteyner ve Compose stack'i.<br>Tarayıcıdan değil, gerçek uygulamalardan yönetilir.</p>
+
+[![Lisans: Apache-2.0](https://img.shields.io/badge/Lisans-Apache--2.0-blue.svg)](LICENSE)
+![Rust 2024](https://img.shields.io/badge/Rust-2024-b7410e.svg)
+![Linux](https://img.shields.io/badge/Sunucu-Linux-333333.svg)
+![Windows, Linux, Android](https://img.shields.io/badge/Uygulamalar-Windows%20%7C%20Linux%20%7C%20Android-555555.svg)
+
+*English: [README.md](README.md)*
+
+[![Bir kümenin genel görünümü](docs/wiki/images/tr/desktop-overview.webp)](docs/wiki/Masaustu-Uygulamasi.md)
+
+WhiteR VE, Proxmox VE benzeri bir sanallaştırma platformudur. Sunucu programı `whiterd` ile Windows ve Linux uygulaması Rust, Android uygulaması Kotlin ile yazılmıştır. Web arayüzü yoktur.
+
+## Resimler
+
+<table>
+<tr>
+<td width="50%" align="center"><a href="docs/wiki/images/tr/desktop-topology.webp"><img src="docs/wiki/images/tr/desktop-topology.webp" alt="Çalışan makineyi başka sunucuya sürükleyip taşıma"></a><br><sub>Çalışan makineyi başka sunucuya sürükleyip taşıma</sub></td>
+<td width="50%" align="center"><a href="docs/wiki/images/tr/desktop-backup.webp"><img src="docs/wiki/images/tr/desktop-backup.webp" alt="Yedekler ve geri yükleme noktaları"></a><br><sub>Yedekler ve geri yükleme noktaları</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="docs/wiki/images/tr/desktop-create-vm.webp"><img src="docs/wiki/images/tr/desktop-create-vm.webp" alt="Sanal makine oluşturma"></a><br><sub>Sanal makine oluşturma</sub></td>
+<td width="50%" align="center"><a href="docs/wiki/images/tr/desktop-network-traffic.webp"><img src="docs/wiki/images/tr/desktop-network-traffic.webp" alt="Güvenlik duvarının canlı trafiği"></a><br><sub>Güvenlik duvarının canlı trafiği</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="25%" align="center"><a href="docs/wiki/images/tr/phone-overview.webp"><img src="docs/wiki/images/tr/phone-overview.webp" alt="Genel Bakış"></a><br><sub>Genel Bakış</sub></td>
+<td width="25%" align="center"><a href="docs/wiki/images/tr/phone-approval.webp"><img src="docs/wiki/images/tr/phone-approval.webp" alt="Bir isteği onaylama"></a><br><sub>Bir isteği onaylama</sub></td>
+<td width="25%" align="center"><a href="docs/wiki/images/tr/phone-workloads.webp"><img src="docs/wiki/images/tr/phone-workloads.webp" alt="İş yükleri"></a><br><sub>İş yükleri</sub></td>
+<td width="25%" align="center"><a href="docs/wiki/images/tr/phone-network.webp"><img src="docs/wiki/images/tr/phone-network.webp" alt="Ağ ve kurtarma"></a><br><sub>Ağ ve kurtarma</sub></td>
+</tr>
+</table>
+
+Resimlerde örnek veriler vardır. Daha fazlası [belgelerde](docs/wiki/Ana-Sayfa.md).
+
+## Özellikler
+
+- **İş yükleri**: UEFI, vTPM, cloud-init ve PCI aktarımı olan KVM makineleri; yetkisiz LXC konteynerleri; Podman ile Compose stack'leri.
+- **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler makine çalışırken aralarında taşınır.
+- **Geçiş**: VMware, Proxmox VE ve Hyper-V'den içe aktarma.
+- **Ağ**: VLAN, VXLAN, canlı trafik gösteren güvenlik duvarı, WireGuard, Tailscale ve Headscale, Let's Encrypt kullanan ters proxy.
+- **Küme**: canlı taşıma, yüksek erişilebilirlik, yük dengeleme ve gereksiz sunucuları kapatma.
+- **Yedekleme**: şifreli, yalnızca yeni olanı saklar; anında geri yükleme, kendiliğinden deneme, tek dosya alma ve başka yere kopya.
+- **Güvenlik**: yok edici işlemleri ikinci bir yönetici onaylar, her değişiklik imzalı denetim kaydına geçer, gizli bilgiler şifreli kasada durur, projeler birbirinden ayrıdır.
+- **Otomasyon**: `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu sağlayıcısı, yapay zekâ asistanları için MCP sunucusu.
+- **Uygulamalar**: Türkçe ve İngilizce, siyah ve beyaz tema, ekran, kabuk ve uzak masaüstü. Telefon uygulamasında WireGuard hazır gelir.
+
+## Parçalar
+
+```mermaid
+flowchart LR
+    D["Masaüstü uygulaması"] --> API
+    A["Android uygulaması"] --> API
+    C["whiterctl, Terraform"] --> API
+    M["Yapay zekâ (MCP)"] --> API
+    subgraph H["Linux sunucu"]
+        API["whiterd"] --> V["KVM / QEMU"]
+        API --> L["LXC"]
+        API --> P["Podman Compose"]
+        API --> S["Depolama ve yedekler"]
+        API --> N["Ağlar ve güvenlik duvarı"]
+    end
+    API <--> O["Kümenin öbür sunucuları"]
+```
+
+## Deneme
+
+Yalnızca [Rust](https://rustup.rs) gerekir. Windows'ta ve Linux'ta çalışır. Makineler taklit edilir.
+
+```bash
+git clone https://github.com/serhatzahman/WhiteR-VE.git
+cd WhiteR-VE
+cargo run --release -p whiter-daemon --bin whiterd -- --dev
+```
+
+İkinci bir pencerede:
+
+```bash
+cargo run --release -p whiter-desktop
+```
+
+`http://127.0.0.1:8443` adresine `admin` kullanıcısı ve `data/whiterd/dev-admin-password.key` dosyasındaki parolayla girin. Linux sunucuda gerçek makine çalıştırmak [Başlangıç](docs/wiki/Baslangic.md) sayfasında anlatılır.
+
+## Belgeler
+
+| | |
+| --- | --- |
+| [Başlangıç](docs/wiki/Baslangic.md) | [Yedekleme](docs/wiki/Yedekleme.md) |
+| [Depolama ve içe aktarma](docs/wiki/Depolama-ve-Aktarma.md) | [Otomasyon](docs/wiki/Otomasyon.md) |
+| [Konteynerler ve stack'ler](docs/wiki/Konteynerler-ve-Stackler.md) | [Masaüstü uygulaması](docs/wiki/Masaustu-Uygulamasi.md) |
+| [Ağlar](docs/wiki/Aglar.md) | [Android uygulaması](docs/wiki/Android-Uygulamasi.md) |
+| [Küme](docs/wiki/Kume.md) | [Geliştirme](docs/wiki/Gelistirme.md) |
+
+## Durum
+
+Sunucu, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su planlandı, henüz yok. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. İndirilecek hazır paket yoktur; paketleri [`scripts`](scripts) klasöründeki betikler oluşturur.
+
+## Lisans
+
+[Apache License 2.0](LICENSE)

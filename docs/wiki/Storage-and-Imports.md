@@ -1,0 +1,58 @@
+# Storage, templates, and imports
+
+[Türkçe](Depolama-ve-Aktarma.md)
+
+## Storage pools
+
+![Disks, storage pools, and boot environments of a host](images/en/desktop-hosts.webp)
+
+`--storage-pool NAME=LOCATION` accepts these locations:
+
+| Location | Storage | Linked clones |
+| --- | --- | --- |
+| `/srv/nvme` | qcow2 files in a directory, which can be on NFS | backing file |
+| `zfs:tank/whiter` | one zvol per disk below an existing dataset | ZFS clone |
+| `lvmthin:vg0/thin` | one thin volume per disk in an existing thin pool | thin snapshot |
+| `rbd:vms`, `rbd:user@vms` | one RBD image per disk, using `/etc/ceph/ceph.conf` | RBD clone |
+| `shared:/mnt/shared` | a directory that all hosts of a cluster have mounted | backing file |
+
+Pools must already exist, and all but directories need root privileges and the tools of the storage system. Disks move between pools of any kind while the VM runs (`POST /workloads/{vmid}/disks/{disk}/move`). `GET /storage/pools` shows the capacity, and alert rules on `zfs_capacity_pct` use the fullest pool of any kind.
+
+## Templates and clones
+
+- `POST /workloads/{vmid}/template` turns a stopped VM into a golden image. This cannot be undone, and a template can only be cloned or deleted. Generalize the guest first (`cloud-init clean`, `sysprep`): clones otherwise share its machine id and SSH host keys.
+- `POST /workloads/{vmid}/clone` copies a stopped VM in the background. Clones of a template share its blocks unless `linked` is `false`, another `pool` is given, or the clone is encrypted. VMs with encrypted disks or a vTPM cannot be cloned.
+
+Clones, imports, and downloads answer with a task, whose progress and result are at `GET /tasks/{id}`. Tasks are lost when `whiterd` restarts. An interrupted import or clone has to be deleted and started again.
+
+## Library and catalog
+
+![Library and verified catalog](images/en/desktop-images.webp)
+
+Images, ISOs, container templates, image archives for stacks, and imports live in `<data-dir>/images`, `iso`, `templates`, `archives`, and `import`, or wherever `--image-dir`, `--iso-dir`, `--template-dir`, `--archive-dir`, and `--import-dir` point. Administrators can also upload them:
+
+```bash
+curl -T debian.iso -H "Authorization: Bearer $TOKEN" \
+  "https://host:8443/api/v1/library/iso/debian.iso?sha256=<checksum>"
+```
+
+`POST /catalog/{id}/download` fetches one of the known files in `GET /catalog`. Every download has to match its SHA-256 checksum before it appears in the library. `--catalog` adds own entries from a JSON file. `--catalog-mirror` takes a directory or HTTP address that holds the files under their `file_name`, and `--air-gapped` rules out any other source.
+
+## Importing from other hypervisors
+
+Copy or upload the files into a directory below the import directory. `POST /imports/inspect` shows what was found, and `POST /imports` converts it. Both are for administrators.
+
+| Source | Files |
+| --- | --- |
+| VMware | `.ova`, `.ovf`, or `.vmx`, with the `.vmdk` disks next to the last two |
+| Proxmox VE | a `vzdump` backup (`.vma`, `.vma.zst`, `.vma.gz`), or the `.conf` with its disks as `.raw` or `.qcow2` |
+| Hyper-V and others | a single `.vhdx`, `.vhd`, `.vdi`, `.qcow2`, or `.raw` disk. CPU, memory, and firmware have to be given |
+
+`POST /imports/esxi` copies a VM straight from an ESXi host or vCenter. The password comes from a vault entry of the kind `hypervisor_password`, and `certificate_sha256` pins the usual self-signed certificate.
+
+- VMs have to be shut down and without snapshots at the source.
+- Guests that did not use virtio get SATA disks and Intel network cards, so that they boot unchanged. Once the virtio drivers are installed, for example from the `virtio-win` ISO given as `driver_iso`, `PATCH /workloads/{vmid}/devices/{device}` switches to `{"bus": "virtio_scsi"}` and `{"model": "virtio"}`.
+- UEFI variables and vTPM contents are not taken over. A guest that only boots through its own UEFI entry needs its fallback loader, and BitLocker asks for the recovery key.
+- Encrypted or split Hyper-V disks (differencing disks) and LZO-compressed backups are refused.
+
+The pool tests also run against block storage when `WHITER_TEST_POOLS` lists disposable pools, such as `zfs:tank/test,lvmthin:vg0/thin`.

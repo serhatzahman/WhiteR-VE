@@ -1,0 +1,22 @@
+# WhiteR VE
+
+[Türkçe](Ana-Sayfa.md)
+
+![Overview of a cluster in the desktop app](images/en/desktop-overview.webp)
+
+WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linux hosts. The server is written in Rust. It is managed with an app for Windows and Linux, an app for Android, or the command line, but not in a browser.
+
+| Page | What it is about |
+| --- | --- |
+| [Getting started](Getting-Started.md) | Trying it out, preparing a host, installing the service |
+| [Storage and imports](Storage-and-Imports.md) | Pools, templates, clones, catalog, moving from VMware, Proxmox VE, and Hyper-V |
+| [Containers and stacks](Containers-and-Stacks.md) | System containers and Compose files |
+| [Networks](Networks.md) | Bridges, VLAN, VXLAN, firewall, WireGuard, Tailscale, reverse proxy |
+| [Cluster](Cluster.md) | Several hosts, live migration, high availability, energy, updates, off-site copies |
+| [Backups](Backups.md) | Repositories, plans, instant and tested restores |
+| [Automation](Automation.md) | `whiterctl`, YAML descriptions, Terraform and OpenTofu, AI assistants |
+| [Desktop app](Desktop-App.md) | Windows and Linux |
+| [Android app](Android-App.md) | Phones and tablets |
+| [Development](Development.md) | Structure, rules, tests |
+
+Most pages end with the limits to know. WhiteR VE is young and has not been used in production yet.

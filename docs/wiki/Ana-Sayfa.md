@@ -1,0 +1,22 @@
+# WhiteR VE
+
+[English](Home.md)
+
+![Masaüstü uygulamasında bir kümenin genel görünümü](images/tr/desktop-overview.webp)
+
+WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stack'i çalıştırır. Sunucu tarafı Rust ile yazılmıştır. Yönetim tarayıcıdan değil; Windows ve Linux uygulamasından, Android uygulamasından veya komut satırından yapılır.
+
+| Sayfa | Konusu |
+| --- | --- |
+| [Başlangıç](Baslangic.md) | Deneme, sunucuyu hazırlama, servis olarak kurma |
+| [Depolama ve içe aktarma](Depolama-ve-Aktarma.md) | Havuzlar, şablonlar, kopyalar, katalog, VMware, Proxmox VE ve Hyper-V'den geçiş |
+| [Konteynerler ve stack'ler](Konteynerler-ve-Stackler.md) | Sistem konteynerleri ve Compose dosyaları |
+| [Ağlar](Aglar.md) | Köprü, VLAN, VXLAN, güvenlik duvarı, WireGuard, Tailscale, ters proxy |
+| [Küme](Kume.md) | Birden çok sunucu, canlı taşıma, yüksek erişilebilirlik, enerji, güncelleme, uzak kopya |
+| [Yedekleme](Yedekleme.md) | Yedek depoları, planlar, anında ve denenmiş geri yükleme |
+| [Otomasyon](Otomasyon.md) | `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu, yapay zekâ asistanları |
+| [Masaüstü uygulaması](Masaustu-Uygulamasi.md) | Windows ve Linux |
+| [Android uygulaması](Android-Uygulamasi.md) | Telefon ve tablet |
+| [Geliştirme](Gelistirme.md) | Kod düzeni, kurallar, testler |
+
+Çoğu sayfanın sonunda bilinmesi gereken sınırlar yazar. WhiteR VE yeni bir projedir ve henüz gerçek bir işletmede kullanılmamıştır.
