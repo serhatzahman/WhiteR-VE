@@ -11,7 +11,7 @@ The ISO turns an empty computer into a WhiteR VE host with Debian 13. It contain
 - **Secure Boot has to be off**, because it does not let Debian load ZFS
 - A USB stick with 2 GB
 
-Write the ISO to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.1.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
+[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.1.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
 
 ## The questions
 

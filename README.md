@@ -84,7 +84,7 @@ In a second window:
 cargo run --release -p whiter-desktop
 ```
 
-Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiterd/dev-admin-password.key`. To run real workloads, [install a host from the ISO](docs/wiki/Installation.md) or [prepare a Linux that you already have](docs/wiki/Getting-Started.md).
+Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiterd/dev-admin-password.key`. To run real workloads, [download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and [install a host from it](docs/wiki/Installation.md), or [prepare a Linux that you already have](docs/wiki/Getting-Started.md).
 
 ## Documentation
 
@@ -99,7 +99,7 @@ Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiter
 
 ## Status
 
-The server, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. There are no finished packages for download; the scripts in [`scripts`](scripts) build them.
+The server, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). There are no finished packages of the apps yet; the scripts in [`scripts`](scripts) build them.
 
 ## License
 

@@ -84,7 +84,7 @@ cargo run --release -p whiter-daemon --bin whiterd -- --dev
 cargo run --release -p whiter-desktop
 ```
 
-`http://127.0.0.1:8443` adresine `admin` kullanıcısı ve `data/whiterd/dev-admin-password.key` dosyasındaki parolayla girin. Gerçek makine çalıştırmak için [ISO ile sunucu kurun](docs/wiki/Kurulum.md) veya [elinizdeki Linux'u hazırlayın](docs/wiki/Baslangic.md).
+`http://127.0.0.1:8443` adresine `admin` kullanıcısı ve `data/whiterd/dev-admin-password.key` dosyasındaki parolayla girin. Gerçek makine çalıştırmak için [ISO'yu indirip](https://github.com/serhatzahman/WhiteR-VE/releases) [sunucuyu kurun](docs/wiki/Kurulum.md) veya [elinizdeki Linux'u hazırlayın](docs/wiki/Baslangic.md).
 
 ## Belgeler
 
@@ -99,7 +99,7 @@ cargo run --release -p whiter-desktop
 
 ## Durum
 
-Sunucu, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. İndirilecek hazır paket yoktur; paketleri [`scripts`](scripts) klasöründeki betikler oluşturur.
+Sunucu, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Uygulamaların hazır paketleri henüz yoktur; onları [`scripts`](scripts) klasöründeki betikler oluşturur.
 
 ## Lisans
 

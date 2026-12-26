@@ -11,7 +11,7 @@ ISO, boş bir bilgisayarı Debian 13 tabanlı bir WhiteR VE sunucusuna dönüşt
 - **Secure Boot kapalı olmalıdır**, açıkken Debian ZFS'i yükleyemez
 - 2 GB'lık bir USB bellek
 
-ISO'yu USB belleğe [Rufus](https://rufus.ie) (sorduğunda **DD görüntüsü** seçin) veya balenaEtcher ile yazın. Sonra bilgisayarı USB bellekten başlatın.
+[ISO'yu indirin](https://github.com/serhatzahman/WhiteR-VE/releases) ve USB belleğe [Rufus](https://rufus.ie) (sorduğunda **DD görüntüsü** seçin) veya balenaEtcher ile yazın. Sonra bilgisayarı USB bellekten başlatın.
 
 ## Sorular
 
