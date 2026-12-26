@@ -528,9 +528,13 @@ async fn wait_until_free(device: &Path) -> CoreResult<()> {
 /// Creates a directory whose content is protected individually, so that users of containers can
 /// reach their own part.
 pub fn create_passage(path: &Path) -> CoreResult<()> {
+    let missing: Vec<&Path> = path.ancestors().take_while(|dir| !dir.exists()).collect();
     std::fs::create_dir_all(path).map_err(io_error("create", path))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o711))
-        .map_err(io_error("protect", path))?;
+    // The umask of a service makes every new directory private.
+    for dir in std::iter::once(path).chain(missing) {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o711))
+            .map_err(io_error("protect", dir))?;
+    }
     for dir in path.ancestors() {
         let metadata = std::fs::metadata(dir).map_err(io_error("inspect", dir))?;
         if metadata.permissions().mode() & 0o001 == 0 {
@@ -692,6 +696,17 @@ mod tests {
         // Another process that has reused the id does not count.
         std::fs::write(runtime.pid_file(), std::process::id().to_string())?;
         assert!(runtime.device().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn new_directories_let_containers_through() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("a/b");
+        create_passage(&path)?;
+        for dir in [dir.path().join("a"), path] {
+            assert_eq!(std::fs::metadata(dir)?.permissions().mode() & 0o777, 0o711);
+        }
         Ok(())
     }
 }

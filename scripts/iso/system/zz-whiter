@@ -1,0 +1,11 @@
+#!/bin/sh
+# Gives the boot loader a kernel or an initial RAM disk that the package manager has changed.
+# Copies of the system get theirs from whiterd.
+set -e
+# The first system disk may have failed, which leaves the partitions of the others.
+set -- /boot/efi*/EFI/whiter
+[ -d "$1" ] || exit 0
+if systemd-detect-virt --quiet --container || systemd-detect-virt --quiet --chroot; then
+    exit 0
+fi
+exec /usr/local/bin/whiterd boot-files

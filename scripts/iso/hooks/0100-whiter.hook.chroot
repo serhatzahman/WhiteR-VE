@@ -1,0 +1,51 @@
+#!/bin/sh
+# Runs in the new system after its packages were installed.
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+
+# Tailscale has its own repository. Its key came with the image.
+echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian trixie main" \
+    > /etc/apt/sources.list.d/tailscale.list
+apt-get update
+apt-get install --assume-yes --no-install-recommends tailscale
+
+# ZFS exists only as source code. Without its module nothing would start.
+for dir in /lib/modules/*; do
+    version="${dir##*/}"
+    dkms autoinstall -k "${version}"
+    depmod "${version}"
+    grep -q '/zfs\.ko' "${dir}/modules.dep"
+done
+
+sed -i -E 's/^# *((en_US|tr_TR)\.UTF-8 UTF-8)$/\1/' /etc/locale.gen
+locale-gen
+sed -i -e 's/^CODESET=.*/CODESET="Lat15"/' -e 's/^CHARMAP=.*/CHARMAP="UTF-8"/' \
+    /etc/default/console-setup
+
+# User ids that whiterd (running as root) gives to containers: 4096 ranges of 65536.
+for file in /etc/subuid /etc/subgid; do
+    echo "root:1000000000:268435456" > "${file}"
+done
+# Every running container and stack occupies one network block device.
+echo "options nbd nbds_max=256" > /etc/modprobe.d/whiter-nbd.conf
+echo "nbd" > /etc/modules-load.d/whiter-nbd.conf
+
+# The installer turns on what the new host needs.
+for unit in ssh.service ssh.socket tailscaled.service systemd-networkd.service nftables.service \
+    lxc.service lxc-net.service podman.service podman.socket podman-auto-update.timer \
+    podman-restart.service iperf3.service whiterd.service whiter-boot-check.timer; do
+    systemctl disable "${unit}" 2> /dev/null || true
+done
+# It offers SSH to the hypervisor below and complains loudly if there is none.
+mkdir -p /etc/systemd/system-generators
+ln -s /dev/null /etc/systemd/system-generators/systemd-ssh-generator
+# NFS 4 does not need these, and rpcbind would be reachable from the network.
+systemctl mask rpcbind.service rpcbind.socket
+systemctl disable nfs-blkmap.service
+systemctl enable whiter-installer.service whiter-installer-serial.service
+systemctl set-default multi-user.target
+
+# Every host makes its own.
+rm -f /etc/ssh/ssh_host_* /etc/hostid /var/lib/dbus/machine-id
+: > /etc/machine-id
+apt-get clean

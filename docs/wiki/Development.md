@@ -11,6 +11,7 @@
 | `crates/whiter-storage`, `whiter-backup`, `whiter-migrate` | Storage pools, backups, imports, and the catalog |
 | `crates/whiter-net`, `whiter-proxy` | Networks, firewall, WireGuard, Tailscale, reverse proxy |
 | `crates/whiter-cluster`, `whiter-ha`, `whiter-host` | Cluster, high availability, updates and sensors of hosts |
+| `crates/whiter-installer`, `scripts/iso` | The installer and what else is on the installation ISO |
 | `crates/whiter-cli`, `whiter-iac`, `whiter-mcp` | `whiterctl`, the Terraform provider, the MCP server |
 | `crates/whiter-client`, `whiter-console`, `whiter-ffi` | What the apps share |
 | `apps/desktop`, `apps/android` | The apps |

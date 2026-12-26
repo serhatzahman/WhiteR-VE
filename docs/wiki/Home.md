@@ -8,7 +8,8 @@ WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linu
 
 | Page | What it is about |
 | --- | --- |
-| [Getting started](Getting-Started.md) | Trying it out, preparing a host, installing the service |
+| [Installing from the ISO](Installation.md) | Turning an empty computer into a host |
+| [Getting started](Getting-Started.md) | Trying it out, or using a Linux that is already installed |
 | [Storage and imports](Storage-and-Imports.md) | Pools, templates, clones, catalog, moving from VMware, Proxmox VE, and Hyper-V |
 | [Containers and stacks](Containers-and-Stacks.md) | System containers and Compose files |
 | [Networks](Networks.md) | Bridges, VLAN, VXLAN, firewall, WireGuard, Tailscale, reverse proxy |

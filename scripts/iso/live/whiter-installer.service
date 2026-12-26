@@ -1,0 +1,21 @@
+[Unit]
+Description=Installer of WhiteR VE
+After=systemd-user-sessions.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionKernelCommandLine=boot=live
+ConditionKernelCommandLine=!whiter.serial
+ConditionKernelCommandLine=!whiter.rescue
+
+[Service]
+Type=idle
+Environment=TERM=linux LANG=C.UTF-8
+ExecStart=/usr/local/sbin/whiter-installer
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=multi-user.target

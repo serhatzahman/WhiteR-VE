@@ -39,6 +39,7 @@ Resimlerde örnek veriler vardır. Daha fazlası [belgelerde](docs/wiki/Ana-Sayf
 
 ## Özellikler
 
+- **Kurulum**: boş bir bilgisayarı, bir veya birkaç diskte ZFS kullanan bir sunucuya dönüştüren ISO; sorarak veya sormadan kurar.
 - **İş yükleri**: UEFI, vTPM, cloud-init ve PCI aktarımı olan KVM makineleri; yetkisiz LXC konteynerleri; Podman ile Compose stack'leri.
 - **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler makine çalışırken aralarında taşınır.
 - **Geçiş**: VMware, Proxmox VE ve Hyper-V'den içe aktarma.
@@ -83,21 +84,22 @@ cargo run --release -p whiter-daemon --bin whiterd -- --dev
 cargo run --release -p whiter-desktop
 ```
 
-`http://127.0.0.1:8443` adresine `admin` kullanıcısı ve `data/whiterd/dev-admin-password.key` dosyasındaki parolayla girin. Linux sunucuda gerçek makine çalıştırmak [Başlangıç](docs/wiki/Baslangic.md) sayfasında anlatılır.
+`http://127.0.0.1:8443` adresine `admin` kullanıcısı ve `data/whiterd/dev-admin-password.key` dosyasındaki parolayla girin. Gerçek makine çalıştırmak için [ISO ile sunucu kurun](docs/wiki/Kurulum.md) veya [elinizdeki Linux'u hazırlayın](docs/wiki/Baslangic.md).
 
 ## Belgeler
 
 | | |
 | --- | --- |
-| [Başlangıç](docs/wiki/Baslangic.md) | [Yedekleme](docs/wiki/Yedekleme.md) |
-| [Depolama ve içe aktarma](docs/wiki/Depolama-ve-Aktarma.md) | [Otomasyon](docs/wiki/Otomasyon.md) |
-| [Konteynerler ve stack'ler](docs/wiki/Konteynerler-ve-Stackler.md) | [Masaüstü uygulaması](docs/wiki/Masaustu-Uygulamasi.md) |
-| [Ağlar](docs/wiki/Aglar.md) | [Android uygulaması](docs/wiki/Android-Uygulamasi.md) |
-| [Küme](docs/wiki/Kume.md) | [Geliştirme](docs/wiki/Gelistirme.md) |
+| [ISO'dan kurulum](docs/wiki/Kurulum.md) | [Yedekleme](docs/wiki/Yedekleme.md) |
+| [Başlangıç](docs/wiki/Baslangic.md) | [Otomasyon](docs/wiki/Otomasyon.md) |
+| [Depolama ve içe aktarma](docs/wiki/Depolama-ve-Aktarma.md) | [Masaüstü uygulaması](docs/wiki/Masaustu-Uygulamasi.md) |
+| [Konteynerler ve stack'ler](docs/wiki/Konteynerler-ve-Stackler.md) | [Android uygulaması](docs/wiki/Android-Uygulamasi.md) |
+| [Ağlar](docs/wiki/Aglar.md) | [Geliştirme](docs/wiki/Gelistirme.md) |
+| [Küme](docs/wiki/Kume.md) | [Ana sayfa](docs/wiki/Ana-Sayfa.md) |
 
 ## Durum
 
-Sunucu, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su planlandı, henüz yok. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. İndirilecek hazır paket yoktur; paketleri [`scripts`](scripts) klasöründeki betikler oluşturur.
+Sunucu, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. İndirilecek hazır paket yoktur; paketleri [`scripts`](scripts) klasöründeki betikler oluşturur.
 
 ## Lisans
 

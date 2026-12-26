@@ -29,6 +29,8 @@ cargo run --release -p whiter-cli --bin whiterctl -- status
 
 ## Sunucuyu hazırlama
 
+Boş bir bilgisayarda bunların hepsini [kurulum ISO'su](Kurulum.md) kendisi yapar. Sayfanın devamı, Linux'u zaten kurulu olan sunucular içindir.
+
 Gerçek makineler için cgroups v2 kullanan bir Linux ile VT-x veya AMD-V destekleyen bir işlemci gerekir. Betik Ubuntu 24.04 LTS içindir; QEMU, LXC, Podman, ZFS ve gereken öbür programları kurar:
 
 ```bash

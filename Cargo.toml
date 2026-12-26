@@ -24,6 +24,7 @@ members = [
     "crates/whiter-cli",
     "crates/whiter-mcp",
     "crates/whiter-iac",
+    "crates/whiter-installer",
     "apps/desktop",
 ]
 

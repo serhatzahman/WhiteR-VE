@@ -28,6 +28,9 @@ pub(crate) struct Podman {
     /// Emptied when the host restarts.
     pub(crate) runtime: PathBuf,
     pub(crate) networks: PathBuf,
+    /// Every user can pass through it, because Podman shows a new container its files below here.
+    /// The mounts are visible only to the container, so stacks can share the directory.
+    pub(crate) mounts: PathBuf,
 }
 
 /// What an image says about itself.
@@ -85,7 +88,7 @@ impl Podman {
     }
 
     pub(crate) async fn run(&self, args: &[&str]) -> CoreResult<String> {
-        self.run_with(args, None, TIMEOUT).await
+        self.run_with(args, None, TIMEOUT, &self.mounts).await
     }
 
     async fn run_with(
@@ -93,6 +96,7 @@ impl Podman {
         args: &[&str],
         input: Option<&str>,
         timeout: Duration,
+        temporary: &Path,
     ) -> CoreResult<String> {
         let mut command = Command::new(PROGRAM);
         command
@@ -100,7 +104,7 @@ impl Podman {
             .env("PATH", SEARCH_PATH)
             .env("HOME", "/root")
             .env("CONTAINERS_CONF", self.config_file())
-            .env("TMPDIR", self.downloads())
+            .env("TMPDIR", temporary)
             .args(["--root", path_text(&self.storage)?])
             .args(["--runroot", path_text(&self.runtime.join("root"))?])
             .args(args);
@@ -133,18 +137,24 @@ impl Podman {
     pub(crate) async fn pull(&self, reference: &str, logins: &Path) -> CoreResult<()> {
         let logins = format!("--authfile={}", path_text(logins)?);
         let args = ["pull", "--quiet", &logins, reference];
-        self.run_with(&args, None, PULL_TIMEOUT).await.map(|_| ())
+        self.fetch(&args).await
     }
 
     pub(crate) async fn load(&self, archive: &Path) -> CoreResult<()> {
         let input = format!("--input={}", path_text(archive)?);
         let args = ["load", "--quiet", &input];
-        self.run_with(&args, None, PULL_TIMEOUT).await.map(|_| ())
+        self.fetch(&args).await
+    }
+
+    async fn fetch(&self, args: &[&str]) -> CoreResult<()> {
+        self.run_with(args, None, PULL_TIMEOUT, &self.downloads())
+            .await
+            .map(|_| ())
     }
 
     pub(crate) async fn create_secret(&self, name: &str, content: &str) -> CoreResult<()> {
         let args = ["secret", "create", name, "-"];
-        self.run_with(&args, Some(content), TIMEOUT)
+        self.run_with(&args, Some(content), TIMEOUT, &self.mounts)
             .await
             .map(|_| ())
     }

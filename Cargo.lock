@@ -9079,6 +9079,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "whiter-installer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "futures-util",
+ "hex",
+ "rand 0.8.8",
+ "rcgen 0.13.2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "whiter-host",
+ "zeroize",
+]
+
+[[package]]
 name = "whiter-kvm"
 version = "0.1.0"
 dependencies = [

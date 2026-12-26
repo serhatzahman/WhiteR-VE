@@ -17,7 +17,7 @@ mod simulated;
 mod watchdog;
 
 pub use benchmark::NetworkBenchmark;
-pub use boot::{BootEnvironment, validate_boot_environment_name};
+pub use boot::{BootEnvironment, install_kernel, validate_boot_environment_name};
 pub use control::{HostControl, HostHealth, LinuxHost, LinuxHostConfig, PowerAction, PowerState};
 pub use media::validate_disk_id;
 pub use profile::{Deviation, HostProfile};

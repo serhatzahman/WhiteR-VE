@@ -1,0 +1,2 @@
+# Only for the start from the installation medium. The installer removes these again.
+live-boot live-boot-initramfs-tools live-tools squashfs-tools ifupdown dhcpcd-base

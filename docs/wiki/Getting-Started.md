@@ -29,6 +29,8 @@ cargo run --release -p whiter-cli --bin whiterctl -- status
 
 ## Preparing a host
 
+The [installation ISO](Installation.md) does all of this by itself on an empty computer. The rest of this page is for a Linux that is already installed.
+
 Real workloads need Linux with cgroups v2 and a processor with VT-x or AMD-V. The script is written for Ubuntu 24.04 LTS and installs QEMU, LXC, Podman, ZFS, and the other programs that `whiterd` uses:
 
 ```bash

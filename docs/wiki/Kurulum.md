@@ -1,0 +1,97 @@
+# ISO ile kurulum
+
+[English](Installation.md)
+
+ISO, boş bir bilgisayarı Debian 13 tabanlı bir WhiteR VE sunucusuna dönüştürür. Gereken her şey içindedir, kurulum sırasında internet gerekmez.
+
+## Gerekenler
+
+- UEFI'li, VT-x veya AMD-V destekleyen 64 bit bir bilgisayar, 4 GB bellek (8 GB ve üstü daha iyi) ve en az 16 GB'lık bir disk
+- Kablolu ağ kartı
+- **Secure Boot kapalı olmalıdır**, açıkken Debian ZFS'i yükleyemez
+- 2 GB'lık bir USB bellek
+
+ISO'yu USB belleğe [Rufus](https://rufus.ie) (sorduğunda **DD görüntüsü** seçin) veya balenaEtcher ile yazın. Sonra bilgisayarı USB bellekten başlatın.
+
+## Sorular
+
+1. Dil, klavye ve saat dilimi.
+2. **Sistem diskleri.** Seçilen disklerdeki her şey silinir. Birden çok disk; ayna, RAID 10, RAID-Z1 veya RAID-Z2 olabilir. O zaman bir disk bozulsa da sunucu açılır.
+3. Sunucunun adı, ağ kartı ve adresi. Uygulamalar sunucuyu bu adreste aradığı için sabit adres daha iyidir. Modemin o an verdiği adres önerilir. Modemin bu adresi başka bir cihaza vermediğinden emin olun.
+4. `root` parolası ve bu parolayla SSH girişine izin verilip verilmeyeceği.
+5. Tek yönetici olup olmadığınız. Birden çok yönetici varsa durdurma ve silme işlemlerini başka bir yönetici onaylar.
+6. Sunucu var olan bir kümeye katılacaksa o kümenin kasa parolası.
+7. Kullanıyorsanız Tailscale giriş anahtarı.
+
+Hiçbir şey silinmeden önce bir özet gösterilir ve onayınız istenir. Son ekranda adres, `admin` kullanıcısının ilk parolası, kasa parolası ve sertifikanın parmak izi yazar. `root` bunları `/root/whiter-first-login.txt` dosyasında da bulur.
+
+## İlk giriş
+
+[Masaüstü uygulamasını](Masaustu-Uygulamasi.md) veya [Android uygulamasını](Android-Uygulamasi.md) açın, `https://<adres>:8443` adresini ve `admin` kullanıcısını yazın, parmak izini karşılaştırın. İlk parolanın değiştirilmesi gerekir.
+
+Kasa parolasını başka bir yerde de saklayın. O olmadan kayıtlı gizli bilgiler okunamaz.
+
+## Ne nerede
+
+| | |
+| --- | --- |
+| `rpool/ROOT/initial` | Sistem. Aynı zamanda ilk [önyükleme ortamıdır](Kume.md#sunucu-güncellemeleri) |
+| `rpool/data` | `/var/lib/whiter`: veritabanı, imajlar |
+| `rpool/log` | `/var/log` |
+| `rpool/disks` | İş yüklerinin diskleri (`local` depolama havuzu) |
+| `vmbr0` | Ağ kartının bağlı olduğu köprü. İş yükleri buraya gelen her VLAN'ı kullanabilir |
+| `/etc/whiter/whiterd.env` | `whiterd` ayarları |
+
+Güncellemeleri sistemin bir kopyasına kurmak en güvenlisidir: masaüstü uygulamasında **Ayarlar > Sunucular > Önyükleme ortamları**. Sunucu kopyayı bir kez dener, çalışmazsa eskisine döner. `apt upgrade` de çalışır ama açık olan sistemi değiştirir.
+
+`whiterd` henüz paket olarak dağıtılmıyor. Güncellemek için `/usr/local/bin/whiterd` dosyasını değiştirip `systemctl restart whiterd` yazın. İş yükleri çalışmaya devam eder.
+
+## Soru sormadan kurulum
+
+Etiketi `WHITERSETUP` olan bir bellekteki `answers.toml` dosyası bütün soruları yanıtlar. **Bu bellek takılıyken kurulum 15 saniye sonra kendiliğinden başlar ve diskleri siler**, onu başka bir iş için kullanmayın.
+
+```toml
+language = "tr"
+keyboard = "trq"                # veya "trf"
+timezone = "Europe/Istanbul"
+hostname = "node-1"
+root_password = "..."
+only_administrator = true
+
+[disks]
+devices = ["/dev/nvme0n1"]
+layout = "single"               # single, mirror, raid10, raidz1, raidz2
+
+[network.fixed]                 # bu bölüm yoksa DHCP kullanılır
+address = "192.168.1.10/24"
+gateway = "192.168.1.1"
+dns = ["192.168.1.1"]
+```
+
+Bütün seçenekler [İngilizce sayfada](Installation.md#without-questions) yazılıdır. Bozulan sistem diskinin nasıl değiştirileceği de [oradadır](Installation.md#replacing-a-system-disk).
+
+## ISO'yu oluşturma
+
+Root yetkisi olan bir Debian veya Ubuntu, internet ve yaklaşık 12 GB boş yer gerekir. Programlar Ubuntu 24.04 veya Debian 13'te derlenmelidir.
+
+```bash
+sudo apt install debootstrap debian-archive-keyring curl binutils
+cargo build --release --locked -p whiter-daemon -p whiter-cli -p whiter-mcp -p whiter-installer
+sudo scripts/build-whiter-iso.sh          # target/packages: .iso ve .sha256
+```
+
+ISO, ZFS'i derlenmiş bir çekirdek modülü olarak içerir. ZFS (CDDL) ile Linux (GPL) lisanslarının birlikte dağıtıma izin vermediği görüşü yaygındır. ISO'yu herkese açık yayımlamadan önce hukuki görüş alın. Kendi bilgisayarlarınız için oluşturmanızda sorun yoktur.
+
+## Sorun çıkarsa
+
+- Kurulum sırasında Alt+F2 bir kabuk açar. Ne olduğu `/run/whiter-installer.log` dosyasında yazar.
+- ISO menüsündeki **Onarım kabuğu**, ZFS'li bir sistem başlatır. Kurulu sistemi `zpool import -R /mnt rpool` ile açtıysanız yeniden başlatmadan önce `zpool export rpool` yazın, yoksa sunucu açılmaz.
+- Ekran siyah kalırsa menüden **Basit grafikle kur** seçeneğini deneyin.
+
+## Bilinmesi gereken sınırlar
+
+- Eski BIOS kipinde ve Secure Boot açıkken kurulum yapılamaz.
+- Sistem diskleri şifrelenmez. İş yüklerinin diskleri şifrelenebilir.
+- Wi-Fi desteklenmez.
+- NFS yalnızca sürüm 4 ile bağlanır. Sürüm 3'ün istediği `rpcbind`, ağdan erişilebilir olacağı için kapalıdır.
+- Takas alanı (swap) yoktur. Sunucunun kendisi için biraz bellek bırakın.

@@ -5,7 +5,8 @@
 //! has proven that it works.
 //!
 //! Needs a root file system on ZFS and `systemd-boot`. The kernel and the initial RAM disk of
-//! every environment are kept in a directory of their own on the EFI system partition.
+//! every environment are kept in a directory of their own on the EFI system partition. Hosts with
+//! several system disks have such a partition on each of them, mounted as `/boot/efi-2` and so on.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -22,6 +23,8 @@ const QUICK: Duration = Duration::from_secs(60);
 /// Updates download packages and build kernel modules.
 const UPDATE: Duration = Duration::from_secs(2 * 3600);
 const ENTRY_PREFIX: &str = "whiter-";
+/// Where the installer mounts the partition of the first system disk.
+const USUAL_ESP: &str = "/boot/efi";
 const MOUNT_DIR: &str = "/run/whiter/boot-environment";
 /// Marks the variables of the boot loader.
 const LOADER_VENDOR: &str = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
@@ -71,8 +74,8 @@ pub(crate) struct BootEnvironments {
     /// Dataset that contains one dataset per environment.
     parent: String,
     running: String,
-    /// EFI system partition.
-    esp: PathBuf,
+    /// EFI system partitions. The first one is that of the running system.
+    esps: Vec<PathBuf>,
 }
 
 struct Entry {
@@ -99,13 +102,23 @@ impl BootEnvironments {
             .rsplit_once('/')
             .ok_or_else(|| unsupported("its root file system is a whole pool"))?;
         validate_boot_environment_name(running)?;
-        let esp = run("bootctl", &["--print-esp-path"], QUICK)
-            .await
-            .map_err(|_| unsupported("it does not start with systemd-boot"))?;
+        let esps = match run("bootctl", &["--print-esp-path"], QUICK).await {
+            Ok(esp) => {
+                let esp = PathBuf::from(esp.trim());
+                let mut esps = other_partitions(&esp);
+                esps.insert(0, esp);
+                esps
+            }
+            // The first system disk has failed.
+            Err(_) => other_partitions(Path::new(USUAL_ESP)),
+        };
+        if esps.is_empty() {
+            return Err(unsupported("it does not start with systemd-boot"));
+        }
         Ok(Self {
             parent: parent.to_owned(),
             running: running.to_owned(),
-            esp: PathBuf::from(esp.trim()),
+            esps,
         })
     }
 
@@ -113,18 +126,22 @@ impl BootEnvironments {
         format!("{}/{name}", self.parent)
     }
 
-    fn entry_file(&self, name: &str) -> PathBuf {
-        self.esp
-            .join("loader/entries")
-            .join(format!("{ENTRY_PREFIX}{name}.conf"))
+    async fn bootctl(&self, args: &[&str]) -> CoreResult<String> {
+        let esp = self.esps.first().ok_or_else(|| unexpected("bootctl"))?;
+        let esp = format!("--esp-path={}", path_text(esp)?);
+        let mut all = vec![esp.as_str()];
+        all.extend(args);
+        run("bootctl", &all, QUICK).await
     }
 
-    fn kernel_dir(&self, name: &str) -> PathBuf {
-        self.esp.join("EFI/whiter").join(name)
+    fn is_known_to_loader(&self, name: &str) -> bool {
+        let mut esps = self.esps.iter();
+        esps.next()
+            .is_some_and(|esp| entry_file(esp, name).exists())
     }
 
     async fn entries(&self) -> CoreResult<Vec<Entry>> {
-        let text = run("bootctl", &["--json=short", "list"], QUICK).await?;
+        let text = self.bootctl(&["--json=short", "list"]).await?;
         let list: Value = serde_json::from_str(&text).map_err(|_| unexpected("bootctl"))?;
         // The variable is only there while a single start is planned.
         let next = loader_variable("LoaderEntryOneShot").await;
@@ -250,47 +267,15 @@ impl BootEnvironments {
 
     /// Copies the newest kernel of a mounted environment to where the boot loader finds it.
     async fn install_kernel(&self, name: &str, root: &Path) -> CoreResult<()> {
-        let boot = root.join("boot");
-        let mut versions = Vec::new();
-        let mut files = tokio::fs::read_dir(&boot).await.map_err(io_failed(&boot))?;
-        while let Some(file) = files.next_entry().await.map_err(io_failed(&boot))? {
-            let file = file.file_name();
-            if let Some(version) = file.to_str().and_then(|name| name.strip_prefix("vmlinuz-"))
-                && boot.join(format!("initrd.img-{version}")).exists()
-            {
-                versions.push(version.to_owned());
-            }
-        }
-        versions.sort_by_key(|version| version_key(version));
-        let version = versions.pop().ok_or_else(|| {
-            CoreError::Hypervisor("the boot environment contains no kernel".to_owned())
-        })?;
-        let dir = self.kernel_dir(name);
-        tokio::fs::create_dir_all(&dir)
-            .await
-            .map_err(io_failed(&dir))?;
-        for (from, to) in [
-            (format!("vmlinuz-{version}"), "linux"),
-            (format!("initrd.img-{version}"), "initrd"),
-        ] {
-            let (from, to) = (boot.join(from), dir.join(to));
-            tokio::fs::copy(&from, &to).await.map_err(io_failed(&to))?;
-        }
         let command_line = tokio::fs::read_to_string("/proc/cmdline")
             .await
             .map_err(io_failed(Path::new("/proc/cmdline")))?;
-        let options = boot_options(&command_line, &self.dataset(name));
-        let entry = format!(
-            "title WhiteR VE ({name}, Linux {version})\nlinux /EFI/whiter/{name}/linux\n\
-             initrd /EFI/whiter/{name}/initrd\noptions {options}\n"
-        );
-        let file = self.entry_file(name);
-        tokio::fs::write(&file, entry)
-            .await
-            .map_err(io_failed(&file))?;
-        run("sync", &["--file-system", path_text(&self.esp)?], QUICK)
-            .await
-            .map(|_| ())
+        install_kernel(&self.esps, &self.dataset(name), root, &command_line).await
+    }
+
+    /// Has to happen after a kernel or its initial RAM disk was changed in the running system.
+    pub(crate) async fn refresh_running(&self) -> CoreResult<()> {
+        self.install_kernel(&self.running, Path::new("/")).await
     }
 
     /// Starts the environment next time, but only once.
@@ -301,7 +286,7 @@ impl BootEnvironments {
             )));
         }
         let id = format!("{ENTRY_PREFIX}{name}.conf");
-        if !self.entry_file(name).exists() {
+        if !self.is_known_to_loader(name) {
             return Err(CoreError::Conflict(format!(
                 "the boot loader does not know '{name}'"
             )));
@@ -320,19 +305,17 @@ impl BootEnvironments {
                 .map_err(io_failed(&file))
         })
         .await?;
-        run("bootctl", &["set-oneshot", &id], QUICK)
-            .await
-            .map(|_| ())
+        self.bootctl(&["set-oneshot", &id]).await.map(|_| ())
     }
 
     /// Makes the running environment the one that is started from now on.
     pub(crate) async fn keep_running(&self) -> CoreResult<()> {
-        if !self.entry_file(&self.running).exists() {
+        if !self.is_known_to_loader(&self.running) {
             // The very first system was installed in another way.
-            self.install_kernel(&self.running, Path::new("/")).await?;
+            self.refresh_running().await?;
         }
         let id = format!("{ENTRY_PREFIX}{}.conf", self.running);
-        run("bootctl", &["set-default", &id], QUICK).await?;
+        self.bootctl(&["set-default", &id]).await?;
         let trial = Path::new("/").join(TRIAL_FILE);
         match tokio::fs::remove_file(&trial).await {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(io_failed(&trial)(err)),
@@ -352,7 +335,8 @@ impl BootEnvironments {
 
     async fn remove(&self, name: &str) -> CoreResult<()> {
         let dataset = self.dataset(name);
-        for path in [self.entry_file(name), self.kernel_dir(name)] {
+        let files = |esp: &PathBuf| [entry_file(esp, name), kernel_dir(esp, name)];
+        for path in self.esps.iter().flat_map(files) {
             let removed = if path.is_dir() {
                 tokio::fs::remove_dir_all(&path).await
             } else {
@@ -401,6 +385,123 @@ impl BootEnvironments {
         }
         Ok(())
     }
+}
+
+fn entry_file(esp: &Path, name: &str) -> PathBuf {
+    esp.join("loader/entries")
+        .join(format!("{ENTRY_PREFIX}{name}.conf"))
+}
+
+fn kernel_dir(esp: &Path, name: &str) -> PathBuf {
+    esp.join("EFI/whiter").join(name)
+}
+
+/// Those of the other system disks. The directory of a disk that is missing is empty.
+fn other_partitions(esp: &Path) -> Vec<PathBuf> {
+    let (Some(parent), Some(name)) = (esp.parent(), esp.file_name().and_then(|n| n.to_str()))
+    else {
+        return Vec::new();
+    };
+    let prefix = format!("{name}-");
+    let mut found: Vec<_> = std::fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            name.is_some_and(|name| name.starts_with(&prefix)) && path.join("EFI/whiter").is_dir()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Newest kernel that has everything to start from ZFS. A module that could not be built for a
+/// new kernel must not make a host unusable.
+async fn newest_kernel(root: &Path) -> CoreResult<String> {
+    let boot = root.join("boot");
+    let mut versions = Vec::new();
+    let mut files = tokio::fs::read_dir(&boot).await.map_err(io_failed(&boot))?;
+    while let Some(file) = files.next_entry().await.map_err(io_failed(&boot))? {
+        let file = file.file_name();
+        let Some(version) = file.to_str().and_then(|name| name.strip_prefix("vmlinuz-")) else {
+            continue;
+        };
+        let modules = root.join("lib/modules").join(version).join("modules.dep");
+        let modules = tokio::fs::read_to_string(modules).await.unwrap_or_default();
+        if !modules.contains("/zfs.ko") {
+            warn!(version, "ignoring a kernel without a module for ZFS");
+        } else if boot.join(format!("initrd.img-{version}")).exists() {
+            versions.push(version.to_owned());
+        }
+    }
+    versions.sort_by_key(|version| version_key(version));
+    versions.pop().ok_or_else(|| {
+        CoreError::Hypervisor("the boot environment contains no kernel for ZFS".to_owned())
+    })
+}
+
+/// Copies the newest kernel of the system in `root` to EFI system partitions and describes it to
+/// the boot loader. `command_line` has the options of the kernel, and `dataset` replaces the root
+/// file system in them.
+pub async fn install_kernel(
+    esps: &[PathBuf],
+    dataset: &str,
+    root: &Path,
+    command_line: &str,
+) -> CoreResult<()> {
+    let name = dataset.rsplit('/').next().unwrap_or(dataset);
+    validate_boot_environment_name(name)?;
+    let version = newest_kernel(root).await?;
+    let options = boot_options(command_line, dataset);
+    let entry = format!(
+        "title WhiteR VE ({name}, Linux {version})\nlinux /EFI/whiter/{name}/linux\n\
+         initrd /EFI/whiter/{name}/initrd\noptions {options}\n"
+    );
+    for esp in esps {
+        let dir = kernel_dir(esp, name);
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(io_failed(&dir))?;
+        // Both are complete before one of them is replaced.
+        let files = [
+            (format!("vmlinuz-{version}"), "linux"),
+            (format!("initrd.img-{version}"), "initrd"),
+        ];
+        for (from, to) in &files {
+            let new = dir.join(format!("{to}.new"));
+            let copied = tokio::fs::copy(root.join("boot").join(from), &new).await;
+            if let Err(err) = copied {
+                let _ = tokio::fs::remove_file(&new).await;
+                return Err(io_failed(&new)(err));
+            }
+        }
+        sync(esp).await?;
+        for (_, to) in &files {
+            let file = dir.join(to);
+            tokio::fs::rename(dir.join(format!("{to}.new")), &file)
+                .await
+                .map_err(io_failed(&file))?;
+        }
+        let file = entry_file(esp, name);
+        if let Some(entries) = file.parent() {
+            tokio::fs::create_dir_all(entries)
+                .await
+                .map_err(io_failed(entries))?;
+        }
+        tokio::fs::write(&file, &entry)
+            .await
+            .map_err(io_failed(&file))?;
+        sync(esp).await?;
+    }
+    Ok(())
+}
+
+async fn sync(esp: &Path) -> CoreResult<()> {
+    if cfg!(unix) {
+        run("sync", &["--file-system", path_text(esp)?], QUICK).await?;
+    }
+    Ok(())
 }
 
 fn io_failed(path: &Path) -> impl FnOnce(std::io::Error) -> CoreError {
@@ -563,6 +664,52 @@ mod tests {
             parse_datasets(datasets, "rpool/ROOT"),
             [("a".to_owned(), 100, 5), ("b".to_owned(), 200, 6)]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn every_system_disk_gets_the_newest_kernel_that_can_start() -> CoreResult<()> {
+        let runtime = tokio::runtime::Runtime::new().map_err(io_failed(Path::new("tokio")))?;
+        let dir = tempfile::tempdir().map_err(io_failed(Path::new("temp")))?;
+        let write = |path: &str, text: &str| -> CoreResult<()> {
+            let path = dir.path().join(path);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(io_failed(parent))?;
+            }
+            std::fs::write(&path, text).map_err(io_failed(&path))
+        };
+        for (version, modules) in [
+            ("6.12.9-amd64", "updates/dkms/zfs.ko.xz: x\n"),
+            ("6.12.48-amd64", "updates/dkms/zfs.ko.xz: x\n"),
+            ("6.12.57-amd64", "kernel/fs/ext4/ext4.ko.xz:\n"),
+        ] {
+            write(&format!("root/boot/vmlinuz-{version}"), version)?;
+            write(&format!("root/boot/initrd.img-{version}"), "initrd")?;
+            write(&format!("root/lib/modules/{version}/modules.dep"), modules)?;
+        }
+        write("boot/efi/EFI/whiter/a/linux", "old")?;
+        write("boot/efi-2/EFI/whiter/a/linux", "old")?;
+        std::fs::create_dir_all(dir.path().join("boot/efi-3")).map_err(io_failed(dir.path()))?;
+
+        let first = dir.path().join("boot/efi");
+        let mut esps = other_partitions(&first);
+        assert_eq!(esps, [dir.path().join("boot/efi-2")]);
+        esps.insert(0, first);
+        let root = dir.path().join("root");
+        let install = |dataset, root| {
+            let work = install_kernel(&esps, dataset, root, "quiet root=ZFS=x");
+            runtime.block_on(work)
+        };
+        install("rpool/ROOT/a", &root)?;
+        for esp in &esps {
+            let read = |path: PathBuf| std::fs::read_to_string(&path).map_err(io_failed(&path));
+            assert_eq!(read(kernel_dir(esp, "a").join("linux"))?, "6.12.48-amd64");
+            assert!(!kernel_dir(esp, "a").join("linux.new").exists());
+            let entry = read(entry_file(esp, "a"))?;
+            assert!(entry.contains("title WhiteR VE (a, Linux 6.12.48-amd64)\n"));
+            assert!(entry.ends_with("options root=ZFS=rpool/ROOT/a boot=zfs quiet panic=30\n"));
+        }
+        assert!(install("rpool/ROOT/b", dir.path()).is_err());
         Ok(())
     }
 

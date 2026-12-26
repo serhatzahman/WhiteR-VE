@@ -1,0 +1,21 @@
+[Unit]
+Description=Installer of WhiteR VE on a serial console
+After=systemd-user-sessions.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionKernelCommandLine=boot=live
+ConditionKernelCommandLine=whiter.serial
+ConditionKernelCommandLine=!whiter.rescue
+
+[Service]
+Type=idle
+Environment=TERM=vt220 LANG=C.UTF-8
+ExecStart=/usr/local/sbin/whiter-installer
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=multi-user.target

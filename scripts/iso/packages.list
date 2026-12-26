@@ -1,0 +1,25 @@
+# Packages of the installed system, one or more per line. Nothing is installed only because
+# another package recommends it.
+
+# Kernel, start, and file systems
+linux-image-amd64 linux-headers-amd64 dkms zfs-dkms zfsutils-linux zfs-initramfs zfs-zed
+systemd-sysv systemd-boot-efi systemd-boot-tools efibootmgr dosfstools gdisk parted
+systemd-container systemd-resolved systemd-timesyncd dbus kmod zstd xz-utils
+intel-microcode amd64-microcode
+firmware-bnx2 firmware-bnx2x firmware-misc-nonfree firmware-qlogic firmware-realtek
+
+# Virtual machines
+qemu-system-x86 qemu-utils ipxe-qemu ovmf swtpm
+
+# Containers and stacks
+lxc lxcfs apparmor uidmap podman crun conmon netavark aardvark-dns catatonit
+
+# Networks and storage
+nftables iproute2 wireguard-tools openssh-server lvm2 thin-provisioning-tools nfs-common cifs-utils
+
+# Sensors, power, and measuring
+smartmontools ipmitool nvme-cli fio iperf3
+
+# For people at the screen
+bash-completion ca-certificates console-setup curl ethtool kbd keyboard-configuration less locales
+nano pciutils rsync tcpdump tzdata usbutils whiptail

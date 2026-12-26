@@ -11,6 +11,7 @@
 | `crates/whiter-storage`, `whiter-backup`, `whiter-migrate` | Depolama havuzları, yedekler, içe aktarma ve katalog |
 | `crates/whiter-net`, `whiter-proxy` | Ağlar, güvenlik duvarı, WireGuard, Tailscale, ters proxy |
 | `crates/whiter-cluster`, `whiter-ha`, `whiter-host` | Küme, yüksek erişilebilirlik, sunucu güncellemeleri ve algılayıcılar |
+| `crates/whiter-installer`, `scripts/iso` | Kurulum programı ve kurulum ISO'sundaki öbür parçalar |
 | `crates/whiter-cli`, `whiter-iac`, `whiter-mcp` | `whiterctl`, Terraform sağlayıcısı, MCP sunucusu |
 | `crates/whiter-client`, `whiter-console`, `whiter-ffi` | Uygulamaların ortak kodu |
 | `apps/desktop`, `apps/android` | Uygulamalar |

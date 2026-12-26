@@ -24,6 +24,9 @@ pub enum Command {
     /// Restart the host if it runs a new boot environment that nobody has kept. Meant for a timer
     /// that ends some minutes after the start.
     BootCheck,
+    /// Give the boot loader the newest kernel of the running system. Meant for the package manager,
+    /// which calls it after it has installed one.
+    BootFiles,
 }
 
 #[derive(Args)]
@@ -101,6 +104,7 @@ pub async fn run(args: &DaemonArgs, command: &Command) -> anyhow::Result<()> {
         }
         Command::Config(command) => settings::run(args, command),
         Command::BootCheck => check_boot_environment(args).await,
+        Command::BootFiles => Ok(open_host(args).1.refresh_boot_environment().await?),
     }
 }
 

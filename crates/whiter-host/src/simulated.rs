@@ -168,6 +168,11 @@ impl HostControl for SimulatedHost {
         Ok(())
     }
 
+    async fn refresh_boot_environment(&self) -> CoreResult<()> {
+        self.note("refresh_boot_environment".to_owned());
+        Ok(())
+    }
+
     async fn check_profile(&self, profile: &HostProfile) -> CoreResult<Vec<Deviation>> {
         profile.validate()?;
         Ok(Vec::new())

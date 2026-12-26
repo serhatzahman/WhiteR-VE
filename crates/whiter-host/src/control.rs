@@ -84,6 +84,8 @@ pub trait HostControl: Send + Sync {
     /// Stays with the running system.
     async fn keep_boot_environment(&self) -> CoreResult<()>;
     async fn delete_boot_environment(&self, name: &str) -> CoreResult<()>;
+    /// Gives the boot loader the newest kernel of the running system.
+    async fn refresh_boot_environment(&self) -> CoreResult<()>;
 
     // Settings.
 
@@ -219,6 +221,10 @@ impl HostControl for LinuxHost {
 
     async fn delete_boot_environment(&self, name: &str) -> CoreResult<()> {
         BootEnvironments::open().await?.delete(name).await
+    }
+
+    async fn refresh_boot_environment(&self) -> CoreResult<()> {
+        BootEnvironments::open().await?.refresh_running().await
     }
 
     async fn check_profile(&self, profile: &HostProfile) -> CoreResult<Vec<Deviation>> {

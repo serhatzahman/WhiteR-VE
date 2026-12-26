@@ -86,6 +86,10 @@ struct Current {
     stack: Stack,
 }
 
+fn mounts_dir(runtime_dir: &Path) -> PathBuf {
+    runtime_dir.join("mounts")
+}
+
 struct Container {
     vmid: u32,
     state: PathBuf,
@@ -120,6 +124,7 @@ impl Container {
             // Podman insists on a short path.
             runtime: config.runtime_dir.join(format!("p{}", spec.vmid)),
             networks: state.join("networks"),
+            mounts: mounts_dir(&config.runtime_dir),
         };
         Self {
             vmid: spec.vmid,
@@ -354,6 +359,7 @@ impl OciBackend {
         }
         create_private_dir(&config.state_dir)?;
         create_passage(&config.runtime_dir)?;
+        create_passage(&mounts_dir(&config.runtime_dir))?;
         firewall::load().await?;
         let has_apparmor = load_apparmor_profile().await?;
         info!(version = version.trim(), has_apparmor, "Podman ready");

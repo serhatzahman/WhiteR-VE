@@ -1,0 +1,16 @@
+[Unit]
+Description=Join the tailnet that was chosen during the installation
+Wants=network-online.target
+After=network-online.target tailscaled.service
+ConditionPathExists=/etc/whiter/tailscale-auth-key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tailscale up --auth-key=file:/etc/whiter/tailscale-auth-key --timeout=60s
+# It is of no use any more.
+ExecStartPost=/bin/rm -f /etc/whiter/tailscale-auth-key
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

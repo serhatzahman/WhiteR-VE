@@ -39,6 +39,7 @@ The pictures show sample data. More are in the [documentation](docs/wiki/Home.md
 
 ## Features
 
+- **Installation**: an ISO that turns an empty computer into a host with ZFS on one or several disks, with or without questions.
 - **Workloads**: KVM machines with UEFI, vTPM, cloud-init, and PCI passthrough; unprivileged LXC containers; Compose stacks with Podman.
 - **Storage**: directories, ZFS, LVM-thin, and Ceph RBD. Disks move between them while a VM runs.
 - **Moving in**: imports from VMware, Proxmox VE, and Hyper-V.
@@ -83,21 +84,22 @@ In a second window:
 cargo run --release -p whiter-desktop
 ```
 
-Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiterd/dev-admin-password.key`. [Getting started](docs/wiki/Getting-Started.md) explains how to run real workloads on a Linux host.
+Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiterd/dev-admin-password.key`. To run real workloads, [install a host from the ISO](docs/wiki/Installation.md) or [prepare a Linux that you already have](docs/wiki/Getting-Started.md).
 
 ## Documentation
 
 | | |
 | --- | --- |
-| [Getting started](docs/wiki/Getting-Started.md) | [Backups](docs/wiki/Backups.md) |
-| [Storage and imports](docs/wiki/Storage-and-Imports.md) | [Automation](docs/wiki/Automation.md) |
-| [Containers and stacks](docs/wiki/Containers-and-Stacks.md) | [Desktop app](docs/wiki/Desktop-App.md) |
-| [Networks](docs/wiki/Networks.md) | [Android app](docs/wiki/Android-App.md) |
-| [Cluster](docs/wiki/Cluster.md) | [Development](docs/wiki/Development.md) |
+| [Installing from the ISO](docs/wiki/Installation.md) | [Backups](docs/wiki/Backups.md) |
+| [Getting started](docs/wiki/Getting-Started.md) | [Automation](docs/wiki/Automation.md) |
+| [Storage and imports](docs/wiki/Storage-and-Imports.md) | [Desktop app](docs/wiki/Desktop-App.md) |
+| [Containers and stacks](docs/wiki/Containers-and-Stacks.md) | [Android app](docs/wiki/Android-App.md) |
+| [Networks](docs/wiki/Networks.md) | [Development](docs/wiki/Development.md) |
+| [Cluster](docs/wiki/Cluster.md) | [Home](docs/wiki/Home.md) |
 
 ## Status
 
-The server, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. An installation ISO based on Debian 13 is planned and does not exist yet. WhiteR VE is young and has not been used in production. There are no finished packages for download; the scripts in [`scripts`](scripts) build them.
+The server, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. There are no finished packages for download; the scripts in [`scripts`](scripts) build them.
 
 ## License
 

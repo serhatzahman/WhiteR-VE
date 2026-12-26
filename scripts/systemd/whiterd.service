@@ -21,7 +21,8 @@ LimitNOFILE=1048576
 LimitMEMLOCK=infinity
 TasksMax=infinity
 Delegate=yes
-UMask=0077
+# No strict UMask: LXC would create cgroups that containers cannot enter. whiterd protects its files
+# one by one.
 
 [Install]
 WantedBy=multi-user.target

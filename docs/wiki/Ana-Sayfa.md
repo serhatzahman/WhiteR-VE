@@ -8,7 +8,8 @@ WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stac
 
 | Sayfa | Konusu |
 | --- | --- |
-| [Başlangıç](Baslangic.md) | Deneme, sunucuyu hazırlama, servis olarak kurma |
+| [ISO'dan kurulum](Kurulum.md) | Boş bir bilgisayarı sunucuya dönüştürme |
+| [Başlangıç](Baslangic.md) | Deneme, kurulu bir Linux üzerinde kullanma |
 | [Depolama ve içe aktarma](Depolama-ve-Aktarma.md) | Havuzlar, şablonlar, kopyalar, katalog, VMware, Proxmox VE ve Hyper-V'den geçiş |
 | [Konteynerler ve stack'ler](Konteynerler-ve-Stackler.md) | Sistem konteynerleri ve Compose dosyaları |
 | [Ağlar](Aglar.md) | Köprü, VLAN, VXLAN, güvenlik duvarı, WireGuard, Tailscale, ters proxy |
