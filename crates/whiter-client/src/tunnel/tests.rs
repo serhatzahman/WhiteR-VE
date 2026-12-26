@@ -1,12 +1,16 @@
 //! The other side is made of the same library here. `whiter-net` tests the tunnels of hosts,
 //! which are those of the Linux kernel.
 
+use std::time::Instant;
+
 use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
+use smoltcp::iface::SocketHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UdpSocket;
 use whiter_core::{Tunnel as HostTunnel, TunnelPeer};
 
+use super::stack::{FAREWELL, Leaving};
 use super::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -167,6 +171,20 @@ fn lost_messages_are_sent_again() -> TestResult {
         let tunnel = Tunnel::open(&host.configuration).await?;
         echo(connect(Some(&tunnel), HOST, PORT).await?, 400_000).await
     })
+}
+
+/// Whoever closes a connection may have written more than a slow line gets rid of in a moment.
+#[test]
+fn closed_connections_stay_while_something_still_arrives() {
+    let began = Instant::now();
+    let mut connection = Leaving::new(SocketHandle::default(), 3000, began);
+    let mut now = began;
+    for unsent in [2000, 1000, 0] {
+        now += FAREWELL - Duration::from_secs(1);
+        assert!(!connection.is_stuck(unsent, now));
+    }
+    assert!(!connection.is_stuck(0, now + FAREWELL - Duration::from_secs(1)));
+    assert!(connection.is_stuck(0, now + FAREWELL));
 }
 
 #[test]

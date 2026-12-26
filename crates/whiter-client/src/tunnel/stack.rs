@@ -24,8 +24,8 @@ const RECEIVE_BUFFER: usize = 256 * 1024;
 const SEND_BUFFER: usize = 128 * 1024;
 /// How long the other side may leave something unanswered.
 const SILENCE: Duration = Duration::from_secs(60);
-/// How long a connection has to say goodbye.
-const FAREWELL: Duration = Duration::from_secs(10);
+/// How long a connection nobody uses any more may go on without getting rid of anything.
+pub(super) const FAREWELL: Duration = Duration::from_secs(10);
 const FIRST_PORT: u16 = 49152;
 
 #[derive(Default)]
@@ -75,14 +75,40 @@ impl Device for Queue {
     }
 }
 
+/// A connection nobody uses any more. What was written into it still has to arrive.
+pub(super) struct Leaving {
+    handle: SocketHandle,
+    unsent: usize,
+    until: Instant,
+}
+
+impl Leaving {
+    pub fn new(handle: SocketHandle, unsent: usize, now: Instant) -> Self {
+        Self {
+            handle,
+            unsent,
+            until: now + FAREWELL,
+        }
+    }
+
+    /// Whether it is stuck. On a slow line the rest may need far longer than [`FAREWELL`], so
+    /// the time begins anew whenever the other side has confirmed something.
+    pub fn is_stuck(&mut self, unsent: usize, now: Instant) -> bool {
+        if unsent < self.unsent {
+            self.unsent = unsent;
+            self.until = now + FAREWELL;
+        }
+        self.until <= now
+    }
+}
+
 struct Inner {
     interface: Interface,
     sockets: SocketSet<'static>,
     queue: Queue,
     began: Instant,
     next_port: u16,
-    /// Connections nobody uses any more, and until when they are kept.
-    leaving: Vec<(SocketHandle, Instant)>,
+    leaving: Vec<Leaving>,
 }
 
 impl Inner {
@@ -101,13 +127,14 @@ impl Inner {
         let Self {
             sockets, leaving, ..
         } = self;
-        leaving.retain(|(handle, until)| {
-            let socket = sockets.get_mut::<Socket>(*handle);
+        let now = Instant::now();
+        leaving.retain_mut(|connection| {
+            let socket = sockets.get_mut::<Socket>(connection.handle);
             if matches!(socket.state(), State::Closed | State::TimeWait) {
-                sockets.remove(*handle);
+                sockets.remove(connection.handle);
                 return false;
             }
-            if *until <= Instant::now() {
+            if connection.is_stuck(socket.send_queue(), now) {
                 // The next step tells the other side.
                 socket.abort();
             }
@@ -195,7 +222,7 @@ impl Stack {
         } = &mut *inner;
         interface.poll(now, queue, sockets);
         let next = interface.poll_delay(now, sockets).map(Duration::from);
-        let farewell = leaving.iter().map(|(_, until)| *until).min();
+        let farewell = leaving.iter().map(|connection| connection.until).min();
         let farewell = farewell.map(|until| until.saturating_duration_since(Instant::now()));
         Step {
             outgoing: std::mem::take(&mut queue.outgoing),
@@ -337,9 +364,10 @@ impl AsyncWrite for TunnelStream {
 impl Drop for TunnelStream {
     fn drop(&mut self) {
         let mut inner = self.stack.lock();
-        inner.sockets.get_mut::<Socket>(self.handle).close();
-        let until = Instant::now() + FAREWELL;
-        inner.leaving.push((self.handle, until));
+        let socket = inner.sockets.get_mut::<Socket>(self.handle);
+        socket.close();
+        let connection = Leaving::new(self.handle, socket.send_queue(), Instant::now());
+        inner.leaving.push(connection);
         drop(inner);
         self.stack.changed.notify_one();
     }
