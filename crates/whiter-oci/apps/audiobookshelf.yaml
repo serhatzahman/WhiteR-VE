@@ -1,0 +1,32 @@
+id: audiobookshelf
+name: Audiobookshelf
+category: media
+about:
+  en: "Audiobooks and podcasts that remember where you stopped listening."
+  tr: "Kaldığınız yeri hatırlayan sesli kitap ve podcast arşivi."
+website: https://www.audiobookshelf.org
+vcpus: 2
+memory_mib: 1024
+disk_gib: 50
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "13378"
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+after:
+  en: "Create a library for the folder /audiobooks, then upload your books in the browser."
+  tr: "/audiobooks klasörü için bir kitaplık oluşturun, sonra kitaplarınızı tarayıcıdan yükleyin."
+compose: |
+  services:
+    audiobookshelf:
+      image: ghcr.io/advplyr/audiobookshelf:latest
+      restart: unless-stopped
+      environment: { TZ: "${TZ}" }
+      ports: ["${PORT}:80"]
+      volumes: ["config:/config", "metadata:/metadata", "audiobooks:/audiobooks", "podcasts:/podcasts"]
+  volumes: { config: {}, metadata: {}, audiobooks: {}, podcasts: {} }

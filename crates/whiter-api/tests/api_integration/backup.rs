@@ -9,7 +9,7 @@ use tempfile::TempDir;
 use uuid::Uuid;
 use whiter_backup::HostConfig;
 use whiter_core::store::StateDump;
-use whiter_core::{HypervisorBackend, WorkloadStatus};
+use whiter_core::{HypervisorBackend, NoticeFeed, NoticeKind, WorkloadStatus};
 use whiter_host::{HostControl, SimulatedHost};
 
 use crate::support::{
@@ -38,7 +38,7 @@ impl Host {
             .await
     }
 
-    async fn add_vm(&self, vmid: u32, name: &str) -> Result<Uuid, TestError> {
+    pub(crate) async fn add_vm(&self, vmid: u32, name: &str) -> Result<Uuid, TestError> {
         let mut vm = vm_spec(vmid, "prod-core", name);
         if let Some(fields) = vm.as_object_mut() {
             let disk = json_obj([
@@ -55,19 +55,19 @@ impl Host {
     }
 
     /// Runs something that takes longer, and returns its result.
-    async fn run(&self, uri: &str, body: Value) -> Result<Value, TestError> {
+    pub(crate) async fn run(&self, uri: &str, body: Value) -> Result<Value, TestError> {
         let task = self.call(Method::POST, uri, Some(body)).await?;
         self.finish(&task).await
     }
 
-    async fn back_up(&self, vmid: u32, repository: &str) -> Result<String, TestError> {
+    pub(crate) async fn back_up(&self, vmid: u32, repository: &str) -> Result<String, TestError> {
         let uri = format!("/api/v1/workloads/{vmid}/backup");
         let body = json_obj([("repository", Value::from(repository))]);
         Ok(text(&self.run(&uri, body).await?, "point"))
     }
 
     /// The points of every workload in a repository, oldest first.
-    async fn points(&self, repository: &str) -> Result<Vec<String>, TestError> {
+    pub(crate) async fn points(&self, repository: &str) -> Result<Vec<String>, TestError> {
         let uri = format!("{REPOSITORIES}/{repository}/backups");
         let listed = self.call(Method::GET, &uri, None).await?;
         let replicas = listed.as_array().cloned().unwrap_or_default();
@@ -356,6 +356,28 @@ fn plans_back_up_what_they_select() -> TestResult {
             .call(Method::DELETE, &format!("{REPOSITORIES}/second"), None)
             .await;
         assert!(refused.is_err_and(|err| err.contains("nightly")));
+
+        // Nobody watches a plan, so people are told if it does not work.
+        assert!(NoticeFeed::load(&*home.app.state.store)?.notices.is_empty());
+        std::fs::remove_dir_all(dir.path().join("b"))?;
+        home.call(Method::POST, &format!("{uri}/run"), None).await?;
+        home.app.state.back_up_due().await?;
+        for _ in 0..600 {
+            if NoticeFeed::load(&*home.app.state.store)?.last >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let feed = NoticeFeed::load(&*home.app.state.store)?;
+        let mut names: Vec<&str> = Vec::new();
+        for notice in &feed.notices {
+            if let NoticeKind::CopyFailed { name, plan, .. } = &notice.what {
+                assert_eq!(plan, "nightly");
+                names.push(name);
+            }
+        }
+        names.sort_unstable();
+        assert_eq!(names, ["db", "web"], "{feed:?}");
         home.call(Method::DELETE, &uri, None).await?;
         home.call(Method::DELETE, &format!("{REPOSITORIES}/second"), None)
             .await?;

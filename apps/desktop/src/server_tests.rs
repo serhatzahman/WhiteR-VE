@@ -292,6 +292,42 @@ fn networks_and_backups_are_accepted() -> TestResult {
             made.get("recovery_key").and_then(Value::as_str).is_some(),
             "{made}"
         );
+        // Nobody answers there, but the server has understood everything.
+        let cloud = [
+            ("name", "cloud"),
+            ("place", "s3"),
+            ("endpoint", "http://127.0.0.1:1"),
+            ("bucket", "backups"),
+            ("access", "k"),
+            ("secret", "s"),
+        ];
+        desk.send(Dialog::Repository, &cloud).await?;
+        let nas = [
+            ("name", "nas-02"),
+            ("place", "sftp"),
+            ("server", "127.0.0.1"),
+            ("port", "1"),
+            ("user", "u"),
+            ("directory", "backups"),
+            ("password", "p"),
+        ];
+        desk.send(Dialog::Repository, &nas).await?;
+        let place = [("host", "127.0.0.1"), ("user", "u"), ("directory", "b")];
+        let place = place.map(|(name, value)| (name, Value::from(value)));
+        let kind = [("kind", Value::from("sftp")), ("port", Value::from(1u16))];
+        let settings = Value::from_iter([
+            ("remote", place.into_iter().chain(kind).collect()),
+            ("access", Value::from_iter([("password", "p")])),
+            ("retention", Value::from_iter([("last", 1)])),
+        ]);
+        let trust = Dialog::TrustHost("nas-02".to_owned(), settings, "SHA256:x".to_owned());
+        desk.send(trust, &[]).await?;
+        assert_eq!(desk.unavailable.len(), 3, "{:#?}", desk.unavailable);
+        assert!(
+            desk.unavailable
+                .drain(..)
+                .all(|reason| reason.contains("cannot be reached"))
+        );
         let path = directory.path().join("usb").display().to_string();
         desk.send(
             Dialog::Repository,
@@ -446,6 +482,33 @@ fn workloads_are_created_and_changed() -> TestResult {
         let is_expected =
             |what: &String| what.starts_with("Route") || what.starts_with("BootEnvironment");
         assert!(unavailable.all(is_expected), "{:#?}", desk.unavailable);
+        Ok(())
+    })
+}
+
+#[test]
+fn applications_are_installed_and_updated() -> TestResult {
+    run(async {
+        let mut desk = Desk::new().await?;
+        assert!(desk.app.data.apps.all().len() > 10);
+        for offer in desk.app.data.apps.all().to_vec() {
+            // Every question fits into the dialog.
+            let dialog = Dialog::InstallApp(offer.id.clone());
+            assert!(dialogs::build(&desk.app, &dialog).is_some(), "{}", offer.id);
+            let asked = offer.settings.iter().filter(|one| one.label.is_some());
+            assert!(asked.count() <= dialogs::apps::SLOTS.len(), "{}", offer.id);
+        }
+        let refused = desk.send(Dialog::InstallApp("minecraft".to_owned()), &[]);
+        assert!(refused.await.is_err());
+        let values = [("name", "films"), ("project", "web"), ("disk", "20")];
+        let install = Dialog::InstallApp("jellyfin".to_owned());
+        let password = [("app-2", "a-long-password")];
+        let values: Vec<_> = values.into_iter().chain(password).collect();
+        desk.send(install, &values).await?;
+        let vmid = desk.vmid("films")?;
+        let known = desk.app.data.installed.all();
+        assert!(known.iter().any(|known| known.vmid == vmid));
+        desk.send(Dialog::UpdateStack(vmid), &[]).await?;
         Ok(())
     })
 }

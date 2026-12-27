@@ -4,7 +4,7 @@
 
 ![Repositories, plans, and restore points](images/en/desktop-backup.webp)
 
-A repository is a directory on a disk, a network share, or a removable disk. Backups in it are encrypted, compressed, and contain only what the ones before do not have yet.
+A repository is a directory on a disk, a network share, a removable disk, a bucket in the cloud, or a folder on any server with SSH. Backups in it are encrypted, compressed, and contain only what the ones before do not have yet.
 
 1. `PUT /backup/repositories/vault` with `{"path": "/srv/backup", "retention": {"last": 7, "weekly": 4}, "protect_days": 14}` creates it. The answer contains the **recovery key**. It is shown only once, and without it nobody can read the backups if the cluster is lost.
 2. `whiterctl backup run 120 vault` makes a backup now. Running VMs go on, and the guest agent freezes their file systems for a moment. Containers and stacks must be stopped.
@@ -17,6 +17,26 @@ A repository is a directory on a disk, a network share, or a removable disk. Bac
 - **Taking it away**: `"removable": "UUID"` names a disk that is only connected sometimes, `copy_to` in a plan fills it, and `whiterctl backup eject` lets go of it. Where nobody has the old cluster any more, the same `PUT` with `recovery_key` opens the repository.
 - **Settings of the host**: `whiterctl config-backup host.wrc` writes an encrypted archive. `whiterd config show --archive host.wrc` shows what is in it, and `whiterd config restore` goes on with it on a new host.
 - **Measuring**: `whiterctl benchmark disk local` uses `fio`, and `whiterctl benchmark network node-2` uses `iperf3`.
+
+## In the cloud or on another server
+
+Everything is encrypted on the host before it leaves, so the provider only sees names of files without a meaning, their sizes, and when they come. The desktop app has a form for it. The same with `whiterctl`:
+
+```bash
+# Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, Hetzner Object Storage, MinIO, ...
+whiterctl backup add cloud --s3 https://s3.eu-central-003.backblazeb2.com --bucket my-backups \
+  --access-key 003abc --last 7 --weekly 4        # asks for the secret key
+
+# A NAS, a Hetzner Storage Box, or any other server with SSH
+whiterctl backup add box --sftp u123@u123.your-storagebox.de:whiter --port 23 --key-file ~/.ssh/backup
+```
+
+- With SFTP the key of the server is shown first, and you compare it with what the provider names. It is remembered, and a server with another key is refused.
+- Keep a repository at home and let a plan bring the backups out: `"repository": "vault", "copy_to": "cloud"`. Restoring at home stays fast, and a fire does not take both.
+- All hosts of the cluster use the repository with the login stored in the vault of the cluster. Give that login access to this bucket or this folder only.
+- If the bucket keeps old versions, as B2 does without being asked, set its lifecycle rule to "keep only the last version", or deleted backups go on costing money. Object Lock works too: what is deleted then only disappears when its lock has run out.
+- Starting a VM directly from a far repository works, but every block comes through your internet connection. Restore it normally if the machine is large.
+- After a disaster, a new cluster opens the repository with `whiterctl backup add` and `--recovery-key-file`.
 
 ## Limits to know
 

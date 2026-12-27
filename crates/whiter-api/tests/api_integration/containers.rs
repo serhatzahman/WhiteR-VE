@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use uuid::Uuid;
-use whiter_api::AppState;
+use whiter_api::{AppCatalog, AppState};
 use whiter_core::{
     ContainerUsage, CoreError, CoreResult, GuestProvisioning, HypervisorBackend,
     HypervisorCapabilities, ServiceStatus, StackConfig, StackSecrets, StopMode,
@@ -126,6 +126,9 @@ impl HypervisorBackend for Containers {
         for password in secrets.registry_passwords.values() {
             entry += &format!(" password={}", **password);
         }
+        if secrets.refresh_images {
+            entry += " with new images";
+        }
         self.record(entry);
         Ok(())
     }
@@ -206,6 +209,7 @@ impl Lab {
         let backend = Arc::new(Containers::default());
         let mut state = AppState::bootstrap_in_memory(&test_config(require_jit), &ADMIN)?;
         state.hypervisor = backend.clone();
+        state.apps = Some(Arc::new(AppCatalog::open(None)?));
         let app = TestApp::with_state(state).await?;
         Ok(Self { app, backend })
     }
@@ -447,6 +451,111 @@ fn stacks_are_deployed_with_secrets_of_their_project() -> TestResult {
         let path = "/workloads/300/logs?service=web&lines=7";
         let (_, body) = lab.call(Method::GET, path, "").await?;
         assert_eq!(text(&body, "log"), "Some(\"web\") 7");
+        Ok(())
+    })
+}
+
+#[test]
+fn applications_are_installed_and_updated() -> TestResult {
+    run_async(async {
+        let lab = Lab::new(false).await?;
+        lab.app.add_project("team-a").await?;
+        let viewer = lab.app.user("viewer", "read_only", "prod-core").await?;
+        let stranger = lab.app.user("other", "operator", "team-a").await?;
+        let install = "/apps/grafana/install";
+        let body = r#"{"project_id": "prod-core", "pool": "local", "disk_gib": 7,
+            "values": {"admin_password": "correct horse"}}"#;
+        for (token, expected) in [
+            (&viewer, StatusCode::FORBIDDEN),
+            (&stranger, StatusCode::FORBIDDEN),
+        ] {
+            let (status, _) = lab.call_as(token, Method::POST, install, body).await?;
+            assert_eq!(status, expected);
+        }
+        for (path, body) in [
+            (install, r#"{"project_id": "prod-core", "pool": "local"}"#),
+            (
+                install,
+                r#"{"project_id": "prod-core", "pool": "local", "values": {"admin_password": "short"}}"#,
+            ),
+        ] {
+            let (status, answer) = lab.call(Method::POST, path, body).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(
+                text(&answer, "error").contains("admin_password"),
+                "{answer}"
+            );
+        }
+        let (status, _) = lab
+            .call(Method::POST, "/apps/nothing/install", body)
+            .await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let port = async || -> Result<Option<Value>, TestError> {
+            let (_, offers) = lab.call_as(&viewer, Method::GET, "/apps", "").await?;
+            let offers = offers.as_array().ok_or("no list")?;
+            let grafana = offers.iter().find(|app| text(app, "id") == "grafana");
+            Ok(grafana.and_then(|app| app.pointer("/settings/0/default").cloned()))
+        };
+        assert_eq!(port().await?, Some("3000".into()));
+        let (status, task) = lab.call(Method::POST, install, body).await?;
+        assert_eq!(status, StatusCode::ACCEPTED, "{task}");
+        let (state, created) = lab.finish(&task).await?;
+        assert_eq!(state, "completed", "{created}");
+        assert_eq!(text(&created, "status"), "running");
+        assert!(!created.to_string().contains("correct horse"));
+        let deployed = lab.backend.seen().join("");
+        assert!(deployed.ends_with(" admin_password=correct horse"));
+        let vmid = created
+            .get("vmid")
+            .and_then(Value::as_u64)
+            .ok_or("no vmid")?;
+        let stored = lab.app.workload(u32::try_from(vmid)?)?;
+        assert_eq!(stored.name, "grafana");
+        let uri = format!("/workloads/{vmid}/policy");
+        let (_, policy) = lab.call(Method::GET, &uri, "").await?;
+        for expected in ["autostart", "wanted"] {
+            assert_eq!(policy.get(expected), Some(&true.into()), "{policy}");
+        }
+        assert_eq!(stored.stack.map(|stack| stack.disk.size_gib), Some(7));
+        assert_eq!(lab.app.state.store.list_secrets(None)?.len(), 1);
+        // The next one gets another port.
+        assert_eq!(port().await?, Some("3001".into()));
+
+        let (_, installed) = lab.call(Method::GET, "/apps/installed", "").await?;
+        assert_eq!(installed.pointer("/0/app"), Some(&"grafana".into()));
+        assert_eq!(installed.pointer("/0/links/0/port"), Some(&3000.into()));
+        let (_, others) = lab
+            .call_as(&stranger, Method::GET, "/apps/installed", "")
+            .await?;
+        assert_eq!(others.as_array().map(Vec::len), Some(0));
+
+        let update = format!("/workloads/{vmid}/update");
+        let (status, _) = lab.call_as(&viewer, Method::POST, &update, "").await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (_, task) = lab.call(Method::POST, &update, "").await?;
+        assert_eq!(lab.finish(&task).await?.0, "completed");
+        assert!(lab.backend.seen().join("").ends_with(" with new images"));
+
+        // Secrets of a failed installation do not stay in the vault.
+        let body = body.replace("\"pool\"", &format!("\"vmid\": {vmid}, \"pool\""));
+        let (_, task) = lab.call(Method::POST, install, &body).await?;
+        assert_eq!(lab.finish(&task).await?.0, "failed");
+        assert_eq!(lab.app.state.store.list_secrets(None)?.len(), 1);
+
+        // Two at once get different numbers.
+        let mut tasks = Vec::new();
+        for port in ["3100", "3101"] {
+            let body = format!(
+                r#"{{"project_id": "prod-core", "pool": "local",
+                    "values": {{"admin_password": "correct horse", "PORT": "{port}"}}}}"#
+            );
+            tasks.push(lab.call(Method::POST, install, &body).await?.1);
+        }
+        for task in &tasks {
+            let (state, created) = lab.finish(task).await?;
+            assert_eq!(state, "completed", "{created}");
+        }
         Ok(())
     })
 }

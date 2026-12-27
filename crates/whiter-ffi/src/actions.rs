@@ -1,5 +1,6 @@
 //! What changes something. Some of it takes long, and some of it needs the approval of someone.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -172,6 +173,21 @@ pub enum Action {
     },
     RevokeToken {
         id: String,
+    },
+    InstallApp {
+        app: String,
+        name: String,
+        project: String,
+        /// Without it, the cluster chooses one.
+        host: Option<String>,
+        pool: String,
+        disk_gib: u32,
+        /// Answers to the questions of the application by their names.
+        values: HashMap<String, String>,
+    },
+    /// Starts the services of a stack again with the newest images.
+    UpdateStack {
+        vmid: u32,
     },
 }
 
@@ -459,6 +475,26 @@ impl Cluster {
             Action::DeleteAlert { id } => {
                 Call::Plain(ApiRequest::new(Method::DELETE, &["alerts", &id]))
             }
+            Action::InstallApp {
+                app,
+                name,
+                project,
+                host,
+                pool,
+                disk_gib,
+                values,
+            } => {
+                let body = object([
+                    ("name", name.into()),
+                    ("project_id", project.into()),
+                    ("node", host.into()),
+                    ("pool", pool.into()),
+                    ("disk_gib", disk_gib.into()),
+                    ("values", Value::from_iter(values)),
+                ]);
+                Call::Plain(ApiRequest::new(Method::POST, &["apps", &app, "install"]).body(body))
+            }
+            Action::UpdateStack { vmid } => Call::Plain(on_workload(vmid, Method::POST, "update")),
             Action::RevokeToken { id } => {
                 Call::Plain(ApiRequest::new(Method::DELETE, &["auth", "tokens", &id]))
             }

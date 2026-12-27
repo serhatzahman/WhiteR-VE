@@ -607,6 +607,15 @@ fn view_actions<'a>(
                 ask(Dialog::BackUp(vmid)),
             ));
     }
+    if workload.stack.is_some() {
+        let update = ask(Dialog::UpdateStack(vmid));
+        first = first.push(button(
+            Icon::RefreshCw,
+            say!(ui, "app-update"),
+            is_running,
+            update,
+        ));
+    }
     if is_vm && !is_template {
         let is_isolated = workload.status == WorkloadStatus::Isolated;
         first = first.push(if is_isolated {

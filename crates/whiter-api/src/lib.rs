@@ -14,6 +14,7 @@ mod handlers;
 mod metrics;
 mod migration;
 mod network;
+mod notices;
 mod orchestrator;
 mod replication;
 pub mod request;
@@ -46,16 +47,17 @@ use whiter_core::{
 };
 use whiter_host::HostControl;
 use whiter_migrate::{Catalog, Library};
+pub use whiter_oci::apps::AppCatalog;
 use whiter_proxy::Proxy;
 use zeroize::Zeroizing;
 
 use crate::auth::JwtConfig;
-use crate::backup::{config as host_config, plans, points, recovery};
+use crate::backup::{config as host_config, place, plans, points, recovery};
 pub use crate::duties::Pace;
 use crate::error::ApiError;
 use crate::handlers::{
-    accounts, automation, cluster as cluster_handlers, containers, guest, hardware, history, host,
-    imports, jit, library, network as network_handlers, proxy, resources, snapshots,
+    accounts, apps, automation, cluster as cluster_handlers, containers, guest, hardware, history,
+    host, imports, jit, library, network as network_handlers, proxy, resources, snapshots,
     tasks as task_handlers, templates, workloads,
 };
 use crate::metrics::prometheus_metrics;
@@ -107,6 +109,8 @@ pub struct AppState {
     pub library: Option<Arc<Library>>,
     /// Set after [`AppState::new`], like `library`.
     pub catalog: Option<Arc<Catalog>>,
+    /// Set after [`AppState::new`], like `library`.
+    pub apps: Option<Arc<AppCatalog>>,
     /// Set after [`AppState::new`], like `library`.
     pub network: Option<Arc<dyn NetworkBackend>>,
     /// Set after [`AppState::new`], like `library`.
@@ -174,6 +178,7 @@ impl AppState {
             webhooks,
             library: None,
             catalog: None,
+            apps: None,
             network: None,
             proxy: None,
             host: None,
@@ -466,6 +471,7 @@ pub fn build_router(state: AppState) -> Router {
             get(guest::interfaces),
         )
         .route("/api/v1/workloads/{vmid}/stack", put(containers::deploy))
+        .route("/api/v1/workloads/{vmid}/update", post(containers::update))
         .route(
             "/api/v1/workloads/{vmid}/limits",
             put(containers::set_limits),
@@ -521,6 +527,9 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/library/{kind}/{*name}",
             put(library::upload).delete(library::delete),
         )
+        .route("/api/v1/apps", get(apps::list))
+        .route("/api/v1/apps/installed", get(apps::list_installed))
+        .route("/api/v1/apps/{id}/install", post(apps::install))
         .route("/api/v1/catalog", get(library::list_catalog))
         .route("/api/v1/catalog/{id}/download", post(library::download))
         .route("/api/v1/imports", post(imports::import))
@@ -561,6 +570,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/alerts/evaluate", post(resources::evaluate_alerts))
         .route("/api/v1/alerts/{id}", delete(resources::delete_alert_rule))
+        .route("/api/v1/notices", get(notices::list))
         .route("/api/v1/jit/requests", get(jit::list).post(jit::create))
         .route("/api/v1/jit/requests/{id}/approve", post(jit::approve))
         .route("/api/v1/jit/requests/{id}/deny", post(jit::deny))
@@ -745,6 +755,7 @@ fn backup_routes() -> Router<AppState> {
             &format!("{repository}/configs/{{node}}/{{taken}}"),
             get(host_config::read),
         )
+        .route("/api/v1/backup/host-key", post(place::host_key))
         .route("/api/v1/backup/plans", get(plans::list_plans))
         .route(plan, put(plans::put_plan).delete(plans::delete_plan))
         .route(&format!("{plan}/run"), post(plans::run_plan))

@@ -71,6 +71,7 @@ fn target(arguments: &Map<String, Value>) -> Option<String> {
         Some(format!("{name}:{text}"))
     };
     let names = [
+        "app",
         "vmid",
         "vmids",
         "repository",
@@ -193,6 +194,32 @@ async fn run(
             client.call(&get(path)).await?
         }
         Action::ListTasks => client.call(&get(&["tasks"])).await?,
+        Action::ListApps => list_apps(client, arguments).await?,
+        Action::InstallApp => {
+            let mut body = Map::new();
+            for (name, field) in [
+                ("project", "project_id"),
+                ("pool", "pool"),
+                ("settings", "values"),
+                ("vmid", "vmid"),
+                ("name", "name"),
+                ("disk_gib", "disk_gib"),
+            ] {
+                if let Some(value) = arguments.get(name) {
+                    body.insert(field.to_owned(), value.clone());
+                }
+            }
+            let path = ["apps", arguments.need_text("app")?, "install"];
+            let request = ApiRequest::new(Method::POST, &path).body(Value::Object(body));
+            let created: Workload = serde_json::from_value(context.run(&request).await?)
+                .map_err(|err| Failure(format!("unexpected answer: {err}")))?;
+            in_short(&created)
+        }
+        Action::UpdateStack => {
+            let vmid = arguments.vmid()?;
+            context.run(&on(vmid, Method::POST, &["update"])).await?;
+            done(format!("Workload {vmid} has the newest images."))
+        }
         Action::NetworkFlows => {
             let limit = arguments.number("limit").unwrap_or(50);
             let mut request = get(&["network", "flows"]).query("limit", limit.to_string());
@@ -421,6 +448,21 @@ fn in_lines(view: HistoryView) -> String {
         text.push('\n');
     }
     text
+}
+
+/// The applications without their Compose files, which would only take up space.
+async fn list_apps(client: &WhiteRClient, arguments: Arguments<'_>) -> Result<Value, Failure> {
+    let mut answer = client.call(&ApiRequest::get(&["apps"])).await?;
+    if let Some(apps) = answer.as_array_mut() {
+        if let Some(wanted) = arguments.text("app") {
+            apps.retain(|app| app.get("id").and_then(Value::as_str) == Some(wanted));
+        }
+        for app in apps.iter_mut().filter_map(Value::as_object_mut) {
+            app.remove("compose");
+            app.remove("links");
+        }
+    }
+    Ok(answer)
 }
 
 async fn status(client: &WhiteRClient) -> Result<Value, Failure> {

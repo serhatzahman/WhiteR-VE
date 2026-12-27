@@ -7,14 +7,14 @@ use whiter_client::{
     ApiRequest, ClientError, ClusterOverview, LiveEvent, ObservedFlow, WhiteRClient,
 };
 use whiter_core::{
-    AlertEvent, AlertRule, ClusterNode, JitApproval, JitApprovalStatus, ProjectQuota, SecretEntry,
+    AlertRule, ClusterNode, JitApproval, JitApprovalStatus, NoticeKind, ProjectQuota, SecretEntry,
     StoragePoolStatus, TailnetStatus, Workload, WorkloadStatus, WorkloadUsage,
 };
 
 pub use whiter_client::{
-    AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, Energy, HostHealth,
-    LibraryItem, NetworkState, Plan, Policy, Recovery, Repository, RouteState, Schedule,
-    ServerTask, TokenState, TunnelState,
+    AppOffer, AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, Energy,
+    HostHealth, InstalledApp, LibraryItem, NetworkState, Notices, Plan, Policy, Recovery,
+    Repository, RouteState, Schedule, ServerTask, TokenState, TunnelState,
 };
 
 /// Points of the graph, one for every snapshot.
@@ -128,6 +128,7 @@ topics! {
     health Health: HostHealth = ["host", "health"] host;
     energy Energy: Energy = ["cluster", "energy"];
     alerts Alerts: Vec<AlertRule> = ["alerts"];
+    notices Notices: Notices = ["notices"];
     secrets Secrets: Vec<SecretEntry> = ["vault"];
     approvals Approvals: Vec<JitApproval> = ["jit", "requests"];
     audit Audit: AuditPage = ["audit"];
@@ -144,6 +145,8 @@ topics! {
     environments Environments: Vec<BootEnvironment> = ["host", "boot-environments"] host;
     library Library: Vec<LibraryItem> = ["library"] host;
     catalog Catalog: Vec<CatalogItem> = ["catalog"];
+    apps Apps: Vec<AppOffer> = ["apps"];
+    installed Installed: Vec<InstalledApp> = ["apps", "installed"];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,7 +163,8 @@ pub struct Live {
     pub usage: HashMap<u32, WorkloadUsage>,
     pub history: VecDeque<Sample>,
     pub flows: VecDeque<ObservedFlow>,
-    pub alerts: Vec<AlertEvent>,
+    /// How many notices have arrived since someone has looked at them.
+    pub unheard: usize,
 }
 
 /// What has to be loaded again after an event.
@@ -248,10 +252,12 @@ impl Data {
                 Topic::Cluster,
                 Topic::Pools,
             ],
-            LiveEvent::AlertTriggered { event } => {
-                self.live.alerts.insert(0, event);
-                self.live.alerts.truncate(50);
-                &[]
+            LiveEvent::NoticeAdded { notice } => {
+                // Approvals are counted on their own, for as long as they are open.
+                if !matches!(notice.what, NoticeKind::ApprovalWaiting { .. }) {
+                    self.live.unheard += 1;
+                }
+                &[Topic::Notices]
             }
             LiveEvent::FlowObserved { flow } => {
                 self.live.flows.push_front(flow);
@@ -262,7 +268,8 @@ impl Data {
                 &[Topic::Approvals, Topic::Audit]
             }
             LiveEvent::AuditAppended { .. } => &[Topic::Audit],
-            LiveEvent::Unknown => &[],
+            // There is a notice for every alert, too.
+            LiveEvent::AlertTriggered { .. } | LiveEvent::Unknown => &[],
         }
     }
 
@@ -276,7 +283,7 @@ impl Data {
 
 #[cfg(test)]
 mod tests {
-    use whiter_core::Traffic;
+    use whiter_core::{Notice, Traffic};
 
     use super::*;
 
@@ -310,6 +317,23 @@ mod tests {
             data.live.usage.get(&100).map(|usage| usage.memory_mib),
             Some(7)
         );
+
+        let lost = NoticeKind::HostLost {
+            node: "b".to_owned(),
+        };
+        let notice = Notice {
+            id: 1,
+            time_utc: String::new(),
+            severity: lost.severity(),
+            project_id: "*".to_owned(),
+            what: lost,
+        };
+        let notice = Box::new(notice);
+        assert_eq!(
+            data.note(LiveEvent::NoticeAdded { notice }),
+            [Topic::Notices]
+        );
+        assert_eq!(data.live.unheard, 1);
 
         data.workloads.put(Ok(crate::sample::workloads()));
         let changed = data.note(LiveEvent::WorkloadStateChanged {

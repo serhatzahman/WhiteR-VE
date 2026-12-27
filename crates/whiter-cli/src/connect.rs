@@ -41,7 +41,7 @@ pub enum ClustersCommand {
     Remove { name: String },
 }
 
-fn read_password(prompt: &str, from_stdin: bool) -> Result<Zeroizing<String>> {
+pub(crate) fn read_password(prompt: &str, from_stdin: bool) -> Result<Zeroizing<String>> {
     if !from_stdin {
         return Ok(Zeroizing::new(rpassword::prompt_password(prompt)?));
     }

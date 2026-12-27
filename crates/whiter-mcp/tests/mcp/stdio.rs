@@ -236,6 +236,36 @@ fn a_model_creates_a_workload_and_needs_a_person_to_delete_it() -> TestResult {
 }
 
 #[test]
+fn a_model_installs_an_application() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let mut program = Program::start(&server, &["--mode", "operator"])?;
+        let one = program.call("list_apps", r#"{"app":"grafana"}"#).await??;
+        assert!(one.contains("admin_password") && !one.contains("compose"));
+        assert!(!one.contains("jellyfin"), "{one}");
+
+        // The user has to choose the password.
+        let place = r#""app":"grafana","project":"web","pool":"local""#;
+        let failure = program
+            .call("install_app", &format!("{{{place}}}"))
+            .await?
+            .err()
+            .ok_or("it works without a password")?;
+        assert!(failure.contains("'admin_password' is missing"), "{failure}");
+        let settings = r#""settings":{"admin_password":"correct horse"}"#;
+        let created = program
+            .call("install_app", &format!("{{{place},{settings}}}"))
+            .await??;
+        assert!(created.contains(r#""vmid":100"#), "{created}");
+        assert!(!created.contains("correct horse"));
+        program.call("update_stack", r#"{"vmid":100}"#).await??;
+        let seen = audited(&server).await?;
+        assert!(seen.iter().all(|(_, target)| !target.contains("horse")));
+        Ok(())
+    })
+}
+
+#[test]
 fn a_denied_operation_does_not_happen() -> TestResult {
     run(async {
         let server = Server::start(true).await?;

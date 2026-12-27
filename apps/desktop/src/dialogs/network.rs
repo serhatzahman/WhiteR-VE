@@ -236,6 +236,7 @@ impl Maker<'_> {
             choice("read_only", say!(ui, "role-read-only")),
             choice("operator", say!(ui, "role-operator")),
             choice("admin", say!(ui, "role-admin")),
+            choice("notices", say!(ui, "scope-notices")),
         ];
         let projects = Input::Many(self.projects(), BTreeSet::new());
         let fields = vec![

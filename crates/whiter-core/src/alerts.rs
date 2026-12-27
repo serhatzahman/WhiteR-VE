@@ -15,6 +15,16 @@ pub struct NodeMetricsSample {
     pub nvme_temp_c: f32,
 }
 
+impl NodeMetricsSample {
+    pub fn value(&self, metric: AlertMetric) -> f32 {
+        match metric {
+            AlertMetric::CpuPct => self.cpu_pct,
+            AlertMetric::ZfsCapacityPct => self.zfs_capacity_pct,
+            AlertMetric::NvmeTempC => self.nvme_temp_c,
+        }
+    }
+}
+
 /// Emitted event when an enabled `AlertRule` threshold is met or exceeded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertEvent {
@@ -74,10 +84,11 @@ pub fn evaluate_alert_rules(rules: &[AlertRule], sample: &NodeMetricsSample) -> 
         if !rule.enabled {
             continue;
         }
-        let (observed, label, unit) = match rule.metric {
-            AlertMetric::CpuPct => (sample.cpu_pct, "CPU usage", "%"),
-            AlertMetric::ZfsCapacityPct => (sample.zfs_capacity_pct, "ZFS capacity", "%"),
-            AlertMetric::NvmeTempC => (sample.nvme_temp_c, "NVMe temperature", "C"),
+        let observed = sample.value(rule.metric);
+        let (label, unit) = match rule.metric {
+            AlertMetric::CpuPct => ("CPU usage", "%"),
+            AlertMetric::ZfsCapacityPct => ("ZFS capacity", "%"),
+            AlertMetric::NvmeTempC => ("NVMe temperature", "C"),
         };
         if observed.is_finite() && observed >= rule.threshold {
             events.push(AlertEvent {

@@ -13,6 +13,7 @@ whiter-cluster = { path = "../whiter-cluster" }
 whiter-ha = { path = "../whiter-ha" }
 whiter-host = { path = "../whiter-host" }
 whiter-migrate = { path = "../whiter-migrate" }
+whiter-oci = { path = "../whiter-oci" }
 whiter-proxy = { path = "../whiter-proxy" }
 async-trait.workspace = true
 axum.workspace = true

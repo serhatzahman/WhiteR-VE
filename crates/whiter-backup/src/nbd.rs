@@ -416,10 +416,10 @@ impl Server {
     pub fn start(socket: &std::path::Path, exports: Exports) -> whiter_core::CoreResult<Self> {
         match std::fs::remove_file(socket) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            result => result.map_err(crate::store::failed("remove", socket))?,
+            result => result.map_err(crate::folder::failed("remove", socket))?,
         }
         let listener = tokio::net::UnixListener::bind(socket)
-            .map_err(crate::store::failed("listen on", socket))?;
+            .map_err(crate::folder::failed("listen on", socket))?;
         let task = tokio::spawn(async move {
             loop {
                 match listener.accept().await {

@@ -25,6 +25,9 @@ pub enum Action {
     ReadLogs,
     ListResources,
     ListTasks,
+    ListApps,
+    InstallApp,
+    UpdateStack,
     NetworkFlows,
     ReadAuditLog,
     ListBackups,
@@ -116,7 +119,7 @@ const SNAPSHOT: Param = need("snapshot", Kind::Text, "Name of the snapshot");
 const DESCRIPTION: Param = need("description", Kind::Text, "YAML or JSON");
 
 /// Kinds of `list_resources` and where they are.
-pub const RESOURCES: [(&str, &[&str]); 16] = [
+pub const RESOURCES: [(&str, &[&str]); 17] = [
     ("alert_rules", &["alerts"]),
     ("approval_requests", &["jit", "requests"]),
     ("backup_plans", &["backup", "plans"]),
@@ -125,6 +128,7 @@ pub const RESOURCES: [(&str, &[&str]); 16] = [
     ("images", &["library"]),
     ("instant_recoveries", &["backup", "recoveries"]),
     ("networks", &["networks"]),
+    ("notices", &["notices"]),
     ("pci_devices", &["host", "pci-devices"]),
     (
         "placement_recommendations",
@@ -262,6 +266,56 @@ pub const TOOLS: &[Tool] = &[
         effect: Effect::Reads,
         action: Action::ListTasks,
         params: &[NODE],
+    },
+    Tool {
+        name: "list_apps",
+        title: "List applications",
+        about: "Lists applications that install_app can set up, such as Nextcloud or Jellyfin, \
+                with their settings. With `app` it shows only that one.",
+        effect: Effect::Reads,
+        action: Action::ListApps,
+        params: &[may("app", Kind::Text, "Id of the application")],
+    },
+    Tool {
+        name: "install_app",
+        title: "Install an application",
+        about: "Installs an application of list_apps as a stack and starts it. Its images are \
+                downloaded first, which can take minutes. Settings of the kind password have to \
+                be chosen by the user, and an agreement may only be accepted by the user. Never \
+                make up either of them: ask, or point the user to the page Apps of the desktop \
+                app.",
+        effect: Effect::Changes,
+        action: Action::InstallApp,
+        params: &[
+            need("app", Kind::Text, "Id of the application"),
+            need("project", Kind::Text, "Project it will belong to"),
+            need("pool", Kind::Text, "Storage pool for its data"),
+            may(
+                "settings",
+                Kind::Names,
+                "Settings that differ from the usual ones",
+            ),
+            may(
+                "vmid",
+                Kind::Number,
+                "The next free number if it is left out",
+            ),
+            may("name", Kind::Text, "Name of the stack"),
+            may(
+                "disk_gib",
+                Kind::Number,
+                "Size of the disk, which cannot be changed later",
+            ),
+        ],
+    },
+    Tool {
+        name: "update_stack",
+        title: "Update a stack",
+        about: "Gets the newest images of a stack, such as an installed application, and restarts \
+                the services that have a new one. Make a backup first if its data matters.",
+        effect: Effect::Changes,
+        action: Action::UpdateStack,
+        params: &[VMID],
     },
     Tool {
         name: "network_flows",

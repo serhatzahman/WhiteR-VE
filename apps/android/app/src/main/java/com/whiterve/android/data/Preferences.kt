@@ -17,6 +17,9 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }
 
 enum class Accent { PLATINUM, SILVER, ICE_BLUE, EMERALD, VIOLET, AMBER, CRIMSON }
 
+/** How the phone hears about problems while the app is closed. */
+enum class NoticeMode { OFF, SOMETIMES, ALWAYS }
+
 /** What is known about a cluster without being connected. Tokens are in the [TokenVault]. */
 data class SavedCluster(
     val name: String,
@@ -51,6 +54,7 @@ data class Preferences(
     val clusters: List<SavedCluster> = emptyList(),
     val current: String? = null,
     val desktops: List<SavedDesktop> = emptyList(),
+    val notices: Map<String, NoticeMode> = emptyMap(),
 ) {
     val cluster get() = clusters.find { it.name == current }
 
@@ -61,12 +65,15 @@ data class Preferences(
 
     fun with(desktop: SavedDesktop) = copy(desktops = desktops.filter { it.workload != desktop.workload } + desktop)
 
+    fun notices(cluster: String) = notices[cluster] ?: NoticeMode.OFF
+
     /** Each address has only one certificate, whoever uses it. */
     fun certificate(host: String, port: Int) = desktops.find { it.host == host && it.port == port }?.certificate
 
     fun without(cluster: String) = copy(
         clusters = clusters.filter { it.name != cluster },
         current = current.takeIf { it != cluster },
+        notices = notices - cluster,
     )
 
     fun toJson(): String = JSONObject()
@@ -93,6 +100,7 @@ data class Preferences(
                 .put("domain", desktop.domain)
                 .put("certificate", desktop.certificate)
         }))
+        .put("notices", JSONObject(notices.mapValues { it.value.name }))
         .toString()
 
     companion object {
@@ -125,6 +133,9 @@ data class Preferences(
                         certificate = desktop.text("certificate"),
                     )
                 },
+                notices = json.optJSONObject("notices")?.run {
+                    keys().asSequence().associateWith { choice(optString(it), NoticeMode.OFF) }
+                }.orEmpty(),
             )
         } catch (_: JSONException) {
             Preferences()

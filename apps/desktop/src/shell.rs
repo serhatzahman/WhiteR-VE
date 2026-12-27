@@ -44,6 +44,7 @@ pub fn view(app: &App) -> View<'_> {
             Page::Consoles => pages::consoles::view(app),
             Page::Backup => pages::backup::view(app),
             Page::Network => pages::network::view(app),
+            Page::Apps => pages::apps::view(app),
             Page::Settings => pages::settings::view(app),
         };
         let page = container(page)
@@ -119,7 +120,7 @@ fn view_header(app: &App) -> View<'_> {
         Message::Project(name.cloned())
     });
 
-    let alerts = live.alerts.len() + app.data.open_approvals().count();
+    let alerts = live.unheard + app.data.open_approvals().count();
     let bell = ui.icon_button(
         Icon::Bell,
         say!(ui, "alerts"),
@@ -196,6 +197,7 @@ pub fn page_name(ui: Ui<'_>, page: Page) -> (Icon, String) {
         Page::Consoles => (Icon::Monitor, "IronRDP".to_owned()),
         Page::Backup => (Icon::ArchiveRestore, say!(ui, "tab-backup")),
         Page::Network => (Icon::Network, say!(ui, "tab-network")),
+        Page::Apps => (Icon::Store, say!(ui, "tab-apps")),
         Page::Settings => (Icon::Settings, say!(ui, "tab-settings")),
     }
 }
@@ -610,11 +612,14 @@ fn view_alerts(app: &App) -> View<'_> {
             .open_approvals()
             .map(|ticket| approval(app, ticket)),
     );
-    for alert in app.data.live.alerts.iter().take(12) {
-        let title = format!("{}: {}", alert.node_name, alert.message);
-        let time = crate::ui::local_time(&alert.triggered_utc);
-        entries.push(ui.entry(Icon::Bell, Tone::Err, title, time, vec![]));
-    }
+    let notices = app.data.notices.value.iter();
+    let notices = notices.flat_map(|feed| feed.notices.iter().rev());
+    entries.extend(
+        notices
+            .filter(|notice| crate::notices::is_shown(notice))
+            .take(30)
+            .map(|notice| crate::notices::entry(ui, notice)),
+    );
     if entries.is_empty() {
         return ui.empty(Icon::Bell, say!(ui, "alerts-none"));
     }
@@ -623,12 +628,35 @@ fn view_alerts(app: &App) -> View<'_> {
         .into()
 }
 
+/// What someone else has to approve. Newer servers may ask for more.
+fn asked_action(ui: Ui<'_>, action: &str) -> String {
+    match action {
+        "workload.delete" => say!(ui, "asks-workload-delete"),
+        "workload.stop" => say!(ui, "asks-workload-stop"),
+        "workload.isolate" => say!(ui, "asks-workload-isolate"),
+        "workload.exec" => say!(ui, "asks-workload-exec"),
+        "workload.detach" => say!(ui, "asks-workload-detach"),
+        "workload.restore_snapshot" => say!(ui, "asks-workload-restore"),
+        "workload.delete_snapshot" => say!(ui, "asks-snapshot-delete"),
+        "vapp.stop" => say!(ui, "asks-vapp-stop"),
+        "schedule.create" => say!(ui, "asks-schedule-create"),
+        "node.power_off" => say!(ui, "asks-node-power-off"),
+        "node.remove" => say!(ui, "asks-node-remove"),
+        "node.confirm_down" => say!(ui, "asks-node-confirm-down"),
+        "replica.delete" => say!(ui, "asks-replica-delete"),
+        "backup.delete" => say!(ui, "asks-backup-delete"),
+        "backup.forget_repository" => say!(ui, "asks-backup-forget"),
+        _ => action.to_owned(),
+    }
+}
+
 /// Someone wants to do something dangerous.
 pub fn approval<'a>(app: &'a App, ticket: &'a whiter_core::JitApproval) -> View<'a> {
     use crate::work::{Call, Operation};
     use whiter_client::{ApiRequest, Method};
     let ui = app.ui();
-    let title = format!("{}: {}", ticket.requested_by, ticket.action);
+    let action = asked_action(ui, &ticket.action);
+    let title = format!("{}: {action}", ticket.requested_by);
     let detail = format!(
         "{} - {}",
         app.describe_target(&ticket.target),
@@ -647,10 +675,10 @@ pub fn approval<'a>(app: &'a App, ticket: &'a whiter_core::JitApproval) -> View<
         .is_some_and(|session| session.user.username == ticket.requested_by);
     if app.is_admin() && !is_own {
         let approve = say!(ui, "approve");
-        let message = answer("approve", format!("{approve}: {}", ticket.action));
+        let message = answer("approve", format!("{approve}: {action}"));
         right.push(ui.primary(Icon::Check, approve, message));
         let deny = say!(ui, "deny");
-        let message = answer("deny", format!("{deny}: {}", ticket.action));
+        let message = answer("deny", format!("{deny}: {action}"));
         right.push(ui.danger(Icon::Ban, deny, message));
     }
     ui.entry(Icon::ShieldAlert, Tone::Warn, title, detail, right)

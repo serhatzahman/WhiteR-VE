@@ -5,6 +5,8 @@ use whiter_client::{ApiRequest, ClientError, Guarded, Method, WhiteRClient};
 
 /// Host that a repository belongs to, if not all of them see it.
 const NODE: &str = "node";
+/// Login for the place of a repository.
+const ACCESS: &str = "access";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SettingKind {
@@ -79,6 +81,8 @@ impl SettingKind {
             Self::HostProfile => &["toml"],
             Self::BackupRepository => &[
                 "path",
+                "remote",
+                ACCESS,
                 "shared",
                 "retention",
                 "protect_days",
@@ -210,12 +214,13 @@ pub(crate) enum Deletion {
 }
 
 /// Whether an entry of the server is as wanted. The recovery key of a repository only matters
-/// when it is taken over, and is never told by the server.
+/// when it is taken over. Neither the key nor the login is ever told by the server.
 pub(crate) fn is_settled(wanted: &Value, current: &Value) -> bool {
     let Value::Object(wanted) = wanted else {
         return false;
     };
-    let mut wanted = wanted.iter().filter(|(name, _)| *name != "recovery_key");
+    let is_told = |name: &str| name != "recovery_key" && name != ACCESS;
+    let mut wanted = wanted.iter().filter(|(name, _)| is_told(name));
     wanted.all(|(name, wanted)| is_met(wanted, current.get(name).unwrap_or(&Value::Null)))
 }
 
@@ -233,5 +238,28 @@ pub(crate) fn is_met(wanted: &Value, current: &Value) -> bool {
             wanted == current || wanted.as_f64() == current.as_f64()
         }
         _ => wanted == current,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secrets_that_the_server_never_tells_are_no_difference() -> Result<(), serde_json::Error> {
+        let wanted: Value = serde_json::from_str(
+            r#"{"remote": {"kind": "s3", "endpoint": "https://s3.example.com", "bucket": "b"},
+                "access": {"access_key": "k", "secret_key": "s"}, "recovery_key": "r"}"#,
+        )?;
+        let current = |bucket: &str| {
+            serde_json::from_str::<Value>(&format!(
+                r#"{{"name": "cloud", "path": null, "remote": {{"kind": "s3", "prefix": "",
+                    "endpoint": "https://s3.example.com", "bucket": "{bucket}"}}}}"#
+            ))
+        };
+        assert!(SettingKind::BackupRepository.validate(&wanted).is_ok());
+        assert!(is_settled(&wanted, &current("b")?));
+        assert!(!is_settled(&wanted, &current("other")?));
+        Ok(())
     }
 }

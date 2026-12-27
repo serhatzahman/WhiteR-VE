@@ -406,6 +406,7 @@ fn view_assistants(app: &App) -> View<'_> {
         let scope = match token.scope.as_str() {
             "admin" => say!(ui, "role-admin"),
             "operator" => say!(ui, "role-operator"),
+            "notices" => say!(ui, "scope-notices"),
             _ => say!(ui, "role-read-only"),
         };
         let mut right = vec![ui.badge(scope, Tone::Neutral)];

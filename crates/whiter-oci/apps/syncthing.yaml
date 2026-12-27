@@ -1,0 +1,33 @@
+id: syncthing
+name: Syncthing
+category: files
+about:
+  en: "Keeps folders on your computers and phones the same, without a cloud in between."
+  tr: "Bilgisayar ve telefonlarınızdaki klasörleri arada bulut olmadan aynı tutar."
+website: https://syncthing.net
+vcpus: 2
+memory_mib: 1024
+disk_gib: 100
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8384"
+  - name: SYNC_PORT
+    label: { en: Port for the other devices, tr: Diğer cihazların bağlandığı port }
+    kind: port
+    default: "22000"
+after:
+  en: "It has no password at first. Set one under Actions, Settings, GUI right away."
+  tr: "Başta parolası yoktur. Hemen Eylemler, Ayarlar, Arayüz bölümünden bir parola koyun."
+compose: |
+  services:
+    syncthing:
+      image: docker.io/syncthing/syncthing:2
+      restart: unless-stopped
+      hostname: whiter
+      ports: ["${PORT}:8384", "${SYNC_PORT}:22000/tcp", "${SYNC_PORT}:22000/udp"]
+      volumes: ["data:/var/syncthing"]
+  volumes: { data: {} }

@@ -65,9 +65,11 @@ fun SettingsTab(model: AppModel, session: Session) = Refreshed(session, topics) 
     item(key = "appearance") { AppearanceCard(model) }
     item(key = "security-heading") { Heading(stringResource(R.string.security), R.drawable.ic_shield_check) }
     item(key = "security") { SecurityCard(model, session) }
+    item(key = "notices-heading") { Heading(stringResource(R.string.notices), R.drawable.ic_bell) }
+    item(key = "notices") { NoticesCard(model, session) }
     item(key = "keyboard-heading") { Heading(stringResource(R.string.guest_keyboard), R.drawable.ic_keyboard) }
     item(key = "keyboard") { KeyboardCard(model) }
-    item(key = "alerts-heading") { Heading(stringResource(R.string.alert_rules), R.drawable.ic_bell) }
+    item(key = "alerts-heading") { Heading(stringResource(R.string.alert_rules), R.drawable.ic_activity) }
     item(key = "alerts") { AlertsCard(model, session) }
     if (session.isAdmin) {
         item(key = "config-heading") { Heading(stringResource(R.string.config_backup), R.drawable.ic_download) }

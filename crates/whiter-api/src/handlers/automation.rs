@@ -74,7 +74,10 @@ impl AppState {
             .ok_or_else(|| not_found(vmid))
     }
 
-    fn policy_or_default(&self, workload: &Workload) -> Result<WorkloadPolicy, ApiError> {
+    pub(super) fn policy_or_default(
+        &self,
+        workload: &Workload,
+    ) -> Result<WorkloadPolicy, ApiError> {
         let stored = self.store.record(&workload.id.to_string())?;
         Ok(stored.unwrap_or_else(|| WorkloadPolicy {
             workload: workload.id,

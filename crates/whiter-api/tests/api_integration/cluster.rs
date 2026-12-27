@@ -16,8 +16,9 @@ use whiter_api::{AppState, Pace, build_router, seed_default_state};
 use whiter_audit::RedbAuditSink;
 use whiter_cluster::{Cluster, ClusterConfig, Identity, JoinToken, LeaseConfig, join};
 use whiter_core::{
-    CoreResult, History, HistoryPoint, HypervisorBackend, LocalHostOsAdapter, RedbStateStore,
-    SelfFencing, StubHypervisorBackend, VaultArgon2Params, VaultCipher, Workload, WorkloadStatus,
+    CoreResult, History, HistoryPoint, HypervisorBackend, LocalHostOsAdapter, NoticeFeed,
+    NoticeKind, RedbStateStore, SelfFencing, StubHypervisorBackend, VaultArgon2Params, VaultCipher,
+    Workload, WorkloadStatus,
 };
 use whiter_host::SimulatedHost;
 
@@ -600,6 +601,25 @@ fn someone_has_to_confirm_a_failure_that_nothing_else_proves() -> TestResult {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert!(!cluster.host("alpha")?.runs(200) && !cluster.host("beta")?.runs(200));
+        // People are told, whichever host they are connected to.
+        eventually("the notices", || {
+            ["alpha", "beta"].into_iter().all(|host| {
+                let feed = cluster
+                    .host(host)
+                    .map(|host| NoticeFeed::load(&*host.state.store));
+                let Ok(Ok(feed)) = feed else { return false };
+                let has = |known: fn(&NoticeKind) -> bool| {
+                    feed.notices
+                        .iter()
+                        .filter(|notice| known(&notice.what))
+                        .count()
+                        == 1
+                };
+                has(|what| matches!(what, NoticeKind::HostLost { node } if node == "gamma"))
+                    && has(|what| matches!(what, NoticeKind::Attention { .. }))
+            })
+        })
+        .await?;
 
         // Another administrator has to approve it.
         let id: Uuid = text(&ticket, "id").parse()?;

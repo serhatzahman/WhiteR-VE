@@ -1,0 +1,32 @@
+id: home-assistant
+name: Home Assistant
+category: home
+about:
+  en: "One place for the lights, sensors, and other smart devices of your home."
+  tr: "Evinizdeki ışıklar, sensörler ve diğer akıllı cihazlar tek yerde."
+website: https://www.home-assistant.io
+vcpus: 2
+memory_mib: 2048
+disk_gib: 32
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8123"
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+after:
+  en: "Devices are not found by themselves here, enter their addresses. For automatic discovery or a USB stick, install Home Assistant OS as a virtual machine."
+  tr: "Cihazlar burada kendiliğinden bulunmaz, adreslerini yazın. Otomatik bulma veya USB çubuk için Home Assistant OS'u sanal makine olarak kurun."
+compose: |
+  services:
+    home-assistant:
+      image: ghcr.io/home-assistant/home-assistant:stable
+      restart: unless-stopped
+      environment: { TZ: "${TZ}" }
+      ports: ["${PORT}:8123"]
+      volumes: ["config:/config"]
+  volumes: { config: {} }

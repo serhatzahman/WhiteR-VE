@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -107,8 +108,9 @@ fun ApprovalCard(model: AppModel, session: Session, approval: Approval) {
     val confirm = rememberConfirmation()
     var problem by remember { mutableStateOf<String?>(null) }
     Card(border = WhiteR.colors.warn.copy(alpha = 0.5f)) {
+        val action = LocalResources.current.askedAction(approval.action)
         val target = session.workloads.value.orEmpty().find { it.id in approval.target }?.label ?: approval.target
-        Number(approval.action, bold = true)
+        Text(action, style = MaterialTheme.typography.titleSmall)
         Text(target, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Muted(stringResource(R.string.approval_by, approval.requestedBy, approval.project))
         Trouble(problem)
@@ -117,7 +119,7 @@ fun ApprovalCard(model: AppModel, session: Session, approval: Approval) {
                 model.answer(session, approval.id, false) { problem = it }
             }
             Primary(stringResource(R.string.approve), Modifier.weight(1f), R.drawable.ic_shield_check) {
-                confirm("${approval.action}: $target") { model.answer(session, approval.id, true) { problem = it } }
+                confirm("$action: $target") { model.answer(session, approval.id, true) { problem = it } }
             }
         }
     }

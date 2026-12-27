@@ -13,6 +13,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Opens the notices of a cluster, and nothing else. */
+data class SavedAccess(val id: String, val token: String)
+
 /**
  * Logins and the keys of WireGuard, encrypted with keys of the Android Keystore that never leave the phone. The key for
  * locked logins only works right after someone has shown a fingerprint or face.
@@ -90,12 +93,18 @@ class TokenVault(context: Context) {
      */
     fun tunnel(cluster: String): String? = readOpen(TUNNEL + cluster)
 
-    fun saveTunnel(cluster: String, configuration: String?) {
-        if (configuration == null) {
-            forget(TUNNEL + cluster)
-        } else {
-            save(TUNNEL + cluster, configuration, cipherToSave(false), false)
-        }
+    fun saveTunnel(cluster: String, configuration: String?) = saveOpen(TUNNEL + cluster, configuration)
+
+    /** Nobody has to be recognized for it, because the phone uses it while nobody is looking. */
+    fun access(cluster: String): SavedAccess? {
+        val parts = readOpen(NOTICES + cluster)?.split(' ')?.takeIf { it.size == 2 } ?: return null
+        return SavedAccess(parts[0], parts[1])
+    }
+
+    fun saveAccess(cluster: String, access: SavedAccess?) = saveOpen(NOTICES + cluster, access?.run { "$id $token" })
+
+    private fun saveOpen(name: String, content: String?) {
+        if (content == null) forget(name) else save(name, content, cipherToSave(false), false)
     }
 
     private fun keys() = KeyStore.getInstance(PROVIDER).apply { load(null) }
@@ -129,5 +138,6 @@ class TokenVault(context: Context) {
         const val LOCKED = "locked"
         const val OPEN = "open"
         const val TUNNEL = "tunnel/"
+        const val NOTICES = "notices/"
     }
 }

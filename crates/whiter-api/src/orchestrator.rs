@@ -495,6 +495,23 @@ impl AppState {
         if is_due {
             log("balance", self.balance(&views).await);
         }
+        log("notices", self.note_views(&views).map_err(ApiError::from));
+    }
+
+    /// Tells people which hosts do not answer, and what the cluster cannot solve.
+    fn note_views(&self, views: &[NodeView]) -> CoreResult<()> {
+        for view in views {
+            let settings = self.node_settings(&view.name)?;
+            let is_meant =
+                settings.standby.is_some() || settings.maintenance.is_some() || settings.left;
+            if view.online {
+                self.note_host(&view.name, true)?;
+            } else if view.lease_expired && !is_meant {
+                self.note_host(&view.name, false)?;
+            }
+        }
+        let problems = lock(&self.orchestrator().problems).clone();
+        self.note_problems(&problems)
     }
 
     /// Does what is due without waiting for the next time.
@@ -1003,12 +1020,12 @@ impl AppState {
                         WorkloadStatus::Stopped | WorkloadStatus::Error
                     )
             };
-            if workload.is_some_and(|workload| is_down(&workload)) {
-                waiting.push(policy);
+            if let Some(workload) = workload.filter(is_down) {
+                waiting.push((policy, workload));
             }
         }
-        waiting.sort_by_key(|policy| (std::cmp::Reverse(policy.priority), policy.vmid));
-        for policy in waiting {
+        waiting.sort_by_key(|(policy, _)| (std::cmp::Reverse(policy.priority), policy.vmid));
+        for (policy, workload) in waiting {
             if self.runtime.is_busy(policy.vmid) {
                 continue;
             }
@@ -1020,6 +1037,8 @@ impl AppState {
                         "a workload keeps ending right after its start and is left alone now"
                     );
                 }
+            } else if self.orchestrator().has_given_up(policy.workload) {
+                self.note_down(&workload);
             }
         }
         Ok(())

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
 use rand::rngs::OsRng;
@@ -36,6 +36,8 @@ const MAX_NAME_CHARS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TokenScope {
+    /// Only hears about what happens. For phones, which can get lost.
+    Notices,
     ReadOnly,
     Operator,
     Admin,
@@ -110,6 +112,21 @@ impl AppState {
 }
 
 impl AccessToken {
+    /// Whether the token can be used for the request at all.
+    fn allows(&self, method: &Method, path: &str) -> bool {
+        if self.scope != TokenScope::Notices {
+            return true;
+        }
+        let own = |id: &str| id.parse() == Ok(self.id);
+        match path.strip_prefix("/api/v1/") {
+            Some("notices") => *method == Method::GET,
+            Some(rest) => {
+                *method == Method::DELETE && rest.strip_prefix("auth/tokens/").is_some_and(own)
+            }
+            None => false,
+        }
+    }
+
     pub(crate) fn session(&self) -> Session {
         Session {
             username: self.username.clone(),
@@ -333,10 +350,17 @@ pub(crate) async fn note_tool_call(
 pub(crate) fn authenticate(
     state: &AppState,
     text: &str,
+    (method, path): (&Method, &str),
     via_mcp: bool,
     request: RequestMeta,
 ) -> Result<(AuthContext, bool), ApiError> {
-    let session = state.check_token(text)?.session();
+    let token = state.check_token(text)?;
+    if !token.allows(method, path) {
+        return Err(ApiError::Forbidden(
+            "this access token can only be used to hear about what happens".to_owned(),
+        ));
+    }
+    let session = token.session();
     AuthContext::from_session(state, session, via_mcp, request)
 }
 
@@ -353,6 +377,7 @@ mod tests {
             (TokenScope::Operator, Admin, Operator),
             (TokenScope::Operator, ReadOnly, ReadOnly),
             (TokenScope::ReadOnly, Admin, ReadOnly),
+            (TokenScope::Notices, Admin, ReadOnly),
         ] {
             assert_eq!(scope.limit(role), expected);
         }

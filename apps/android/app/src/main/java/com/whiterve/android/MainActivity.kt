@@ -1,5 +1,6 @@
 package com.whiterve.android
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
@@ -26,6 +27,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        follow(intent)
         setContent {
             val preferences by model.preferences.collectAsStateWithLifecycle()
             val isDark = isDark(preferences.theme)
@@ -41,9 +43,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    /** Someone has tapped on a notification, which may be about another cluster. */
+    private fun follow(intent: Intent) {
+        intent.getStringExtra(CLUSTER)?.let(model::show)
+        intent.removeExtra(CLUSTER)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as WhiteRApplication).listening.apply()
+    }
+
     override fun onStop() {
         super.onStop()
         model.saveSnapshot()
         lifecycleScope.launch { OverviewWidget.refresh(applicationContext) }
+    }
+
+    companion object {
+        const val CLUSTER = "cluster"
     }
 }

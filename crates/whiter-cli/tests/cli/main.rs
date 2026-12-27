@@ -199,6 +199,7 @@ fn a_login_is_remembered_until_the_logout() -> TestResult {
             audit.starts_with("TIME (UTC)") && audit.contains("admin"),
             "{audit}"
         );
+        assert_eq!(desk.run(&["notices"]).await?, "Nothing.\n");
         // The old login ends with the old password.
         let passwords = format!("{PASSWORD}another-secret-password\n");
         let output = desk
@@ -300,6 +301,46 @@ fn a_workload_goes_back_to_a_snapshot() -> TestResult {
 }
 
 #[test]
+fn an_application_is_installed_with_a_password() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        let list = desk.run(&["apps", "list"]).await?;
+        assert!(
+            list.contains("jellyfin") && list.contains("media"),
+            "{list}"
+        );
+        let shown = desk.run(&["apps", "show", "grafana"]).await?;
+        assert!(shown.contains("PORT=3000") && shown.contains("asked for"));
+        assert!(!shown.contains("database_password"));
+        assert_eq!(desk.run(&["apps", "installed"]).await?.trim(), "Nothing.");
+
+        let place = ["--project", "web", "--pool", "local"];
+        let install = [&["apps", "install", "grafana"], &place[..]].concat();
+        let own = ["--set", "PORT=3456", "--disk-gib", "3", "--passwords-stdin"];
+        let install = [&install[..], &own].concat();
+        let short = desk.try_run(&install, "short\n").await?;
+        assert!(!short.success && short.notes.contains("10 characters"));
+        let output = desk.try_run(&install, "correct horse\n").await?;
+        assert!(output.success, "{}", output.notes);
+        assert!(output.text.contains("Grafana runs as workload 100."));
+        assert!(output.notes.contains("http://127.0.0.1:3456"));
+        let installed = desk.run(&["apps", "installed"]).await?;
+        assert!(installed.contains("http://127.0.0.1:3456"), "{installed}");
+        let updated = desk.run(&["apps", "update", "100"]).await?;
+        assert!(updated.contains("up to date"));
+
+        // Nobody accepts a licence by accident.
+        let game = [&["apps", "install", "minecraft"], &place[..]].concat();
+        assert!(desk.fail(&game).await?.contains("--accept"));
+        desk.run(&[&game[..], &["--accept"]].concat()).await?;
+        assert!(!desk.fail(&["apps", "show", "nothing"]).await?.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
 fn a_workload_comes_back_from_its_backup() -> TestResult {
     run(async {
         let server = Server::start(false).await?;
@@ -318,6 +359,34 @@ fn a_workload_comes_back_from_its_backup() -> TestResult {
         let output = desk.try_run(&apply, "").await?;
         assert!(
             output.success && output.notes.contains("recovery key"),
+            "{}",
+            output.notes
+        );
+
+        let second = desk.path("second").to_string_lossy().into_owned();
+        let add = ["backup", "add", "second", "--path", &second, "--last", "1"];
+        let output = desk.try_run(&add, "").await?;
+        assert!(
+            output.success && output.notes.contains("recovery key"),
+            "{}",
+            output.notes
+        );
+        let cloud = [
+            "backup",
+            "add",
+            "cloud",
+            "--s3",
+            "http://127.0.0.1:1",
+            "--bucket",
+            "backups",
+            "--access-key",
+            "k",
+            "--secret-stdin",
+        ];
+        // The server asks the storage, and nobody answers there.
+        let output = desk.try_run(&cloud, "secret\n").await?;
+        assert!(
+            !output.success && output.notes.contains("cannot be reached"),
             "{}",
             output.notes
         );

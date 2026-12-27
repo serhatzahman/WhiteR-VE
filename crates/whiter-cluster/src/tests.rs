@@ -509,6 +509,26 @@ fn hosts_exchange_requests_tunnels_and_reports() -> TestResult {
     run(conversation())
 }
 
+/// A host is not missing just because the leader has been waiting for longer than it exists.
+async fn arrival() -> TestResult {
+    let first = Host::first("alpha")?;
+    let cluster = first.cluster()?;
+    cluster.heartbeat(status("alpha")).await?;
+    tokio::time::sleep(lease().duration + lease().grace + Duration::from_millis(200)).await;
+    let _second = Host::joining("beta", &cluster.invite()?).await?;
+    cluster.heartbeat(status("alpha")).await?;
+    let nodes = cluster.nodes();
+    let new = nodes.iter().find(|node| node.name == "beta");
+    let new = new.ok_or("the new host is not listed")?;
+    assert!(!new.online && !new.lease_expired);
+    Ok(())
+}
+
+#[test]
+fn new_hosts_have_time_to_report() -> TestResult {
+    run(arrival())
+}
+
 /// The cluster can do without a host that is about to be switched off.
 async fn retirement() -> TestResult {
     let mut hosts = three_hosts().await?;

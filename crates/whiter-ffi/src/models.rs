@@ -1,9 +1,9 @@
 //! What the phone shows, without the parts that only matter elsewhere.
 
 use whiter_client::{
-    BackupPoint, ClusterOverview, Details, Energy, HostHealth, NetworkState, NodeOverview,
-    Recovery, Repository, ServerTask, StoredBackups, TaskState, TokenState, TunnelState,
-    UserPublicView, UserRole,
+    AppOffer, AppSetting, AppSettingKind, BackupPoint, ClusterOverview, Details, Energy,
+    HostHealth, InstalledApp, NetworkState, NodeOverview, Recovery, Repository, ServerTask,
+    StoredBackups, TaskState, TokenState, TunnelState, UserPublicView, UserRole, Words,
 };
 use whiter_core::{
     AlertMetric, AlertRule, ClusterNode, HistoryRange, HistoryView, JitApproval, Segment, Snapshot,
@@ -364,6 +364,135 @@ impl From<whiter_client::AuditRecord> for AuditEntry {
             target: record.target,
             outcome: record.outcome,
             via_mcp: record.via_mcp,
+        }
+    }
+}
+
+/// The same in both languages.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Wording {
+    pub en: String,
+    pub tr: String,
+}
+
+impl From<Words> for Wording {
+    fn from(words: Words) -> Self {
+        Self {
+            en: words.en,
+            tr: words.tr,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum QuestionKind {
+    Text,
+    Address,
+    Port,
+    Timezone,
+    Choice,
+    /// Has to be accepted.
+    Agreement,
+    Password,
+}
+
+/// What someone has to say before an application is installed.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StoreQuestion {
+    pub name: String,
+    pub label: Wording,
+    pub kind: QuestionKind,
+    pub proposal: Option<String>,
+    pub options: Vec<String>,
+    /// What has to be accepted.
+    pub url: Option<String>,
+}
+
+impl StoreQuestion {
+    /// `None` if nobody is asked.
+    fn new(setting: AppSetting) -> Option<Self> {
+        let kind = match setting.kind {
+            AppSettingKind::Text => QuestionKind::Text,
+            AppSettingKind::Address => QuestionKind::Address,
+            AppSettingKind::Port => QuestionKind::Port,
+            AppSettingKind::Timezone => QuestionKind::Timezone,
+            AppSettingKind::Choice => QuestionKind::Choice,
+            AppSettingKind::Agreement => QuestionKind::Agreement,
+            AppSettingKind::Password => QuestionKind::Password,
+            AppSettingKind::Generated => return None,
+        };
+        Some(Self {
+            name: setting.name,
+            label: setting.label?.into(),
+            kind,
+            proposal: setting.default,
+            options: setting.options,
+            url: setting.url,
+        })
+    }
+}
+
+/// Application that can be installed with a few answers.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StoreApp {
+    pub id: String,
+    pub name: String,
+    /// Such as `media`.
+    pub category: String,
+    pub about: Wording,
+    pub website: String,
+    pub memory: u64,
+    pub disk_gib: u32,
+    pub questions: Vec<StoreQuestion>,
+    /// What to do after the installation.
+    pub after: Option<Wording>,
+}
+
+impl From<AppOffer> for StoreApp {
+    fn from(offer: AppOffer) -> Self {
+        let questions = offer.settings.into_iter().filter_map(StoreQuestion::new);
+        Self {
+            questions: questions.collect(),
+            id: offer.id,
+            name: offer.name,
+            category: offer.category,
+            about: offer.about.into(),
+            website: offer.website,
+            memory: offer.memory_mib * MIB,
+            disk_gib: offer.disk_gib,
+            after: offer.after.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StoreLink {
+    /// Only if there are several.
+    pub name: Option<Wording>,
+    pub address: String,
+    /// Whether a browser can open it.
+    pub is_page: bool,
+}
+
+/// Stack that was made from an application.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StoreInstallation {
+    pub vmid: u32,
+    pub app: String,
+    pub links: Vec<StoreLink>,
+}
+
+impl StoreInstallation {
+    pub(crate) fn new(app: InstalledApp, endpoint: &str) -> Self {
+        let links = app.links.iter().map(|link| StoreLink {
+            name: link.name.clone().map(Into::into),
+            address: app.address(link, endpoint),
+            is_page: link.is_page(),
+        });
+        Self {
+            vmid: app.vmid,
+            links: links.collect(),
+            app: app.app,
         }
     }
 }

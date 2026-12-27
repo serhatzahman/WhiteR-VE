@@ -55,6 +55,7 @@ import com.whiterve.android.ui.theme.WhiteR
 enum class Tab(@param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     OVERVIEW(R.string.tab_overview, R.drawable.ic_layout_dashboard),
     WORKLOADS(R.string.tab_workloads, R.drawable.ic_monitor),
+    APPS(R.string.tab_apps, R.drawable.ic_store),
     NETWORK(R.string.tab_network, R.drawable.ic_waypoints),
     SETTINGS(R.string.tab_settings, R.drawable.ic_settings),
 }
@@ -91,6 +92,10 @@ private fun Main(model: AppModel, session: Session) {
         is Page.Create -> {
             BackHandler { model.page = null }
             CreatePage(model, session)
+        }
+        is Page.Install -> {
+            BackHandler { model.page = null }
+            InstallPage(model, session, page.app)
         }
         null -> Tabs(model, session)
     }
@@ -144,6 +149,7 @@ private fun Tabs(model: AppModel, session: Session) {
             when (tab) {
                 Tab.OVERVIEW -> OverviewTab(model, session)
                 Tab.WORKLOADS -> WorkloadsTab(model, session)
+                Tab.APPS -> AppsTab(model, session)
                 Tab.NETWORK -> NetworkTab(model, session)
                 Tab.SETTINGS -> SettingsTab(model, session)
             }

@@ -77,6 +77,7 @@ fn every_page_is_drawn_in_the_dark() -> TestResult {
         "dark-3-consoles",
         "dark-4-backup",
         "dark-5-network",
+        "dark-apps",
         "dark-6-settings",
     ];
     let pages = names.into_iter().zip(Page::ALL.map(Message::Go));
@@ -96,6 +97,7 @@ fn every_page_is_drawn_in_the_light_and_in_english() -> TestResult {
         "light-3-consoles",
         "light-4-backup",
         "light-5-network",
+        "light-apps",
         "light-6-settings",
     ];
     let pages = names.into_iter().zip(Page::ALL.map(Message::Go));
@@ -185,6 +187,10 @@ fn everything_on_top_of_a_page_is_drawn() -> TestResult {
         ("dark-9b-create-ct", opened(Dialog::Create(New::Container))),
         ("dark-9c-create-stack", opened(Dialog::Create(New::Stack))),
         ("dark-9d-migrate", opened(migrate)),
+        (
+            "dark-9e-install-app",
+            opened(Dialog::InstallApp("minecraft".to_owned())),
+        ),
     ];
     let mut app = sample::app();
     draw(&mut app, steps)?;

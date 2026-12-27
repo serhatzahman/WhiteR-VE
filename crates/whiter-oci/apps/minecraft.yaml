@@ -1,0 +1,43 @@
+id: minecraft
+name: Minecraft
+category: games
+about:
+  en: "A world of your own for friends, for the Java Edition of the game."
+  tr: "Arkadaşlarınız için kendi dünyanız; oyunun Java sürümü içindir."
+website: https://docker-minecraft-server.readthedocs.io
+vcpus: 2
+memory_mib: 4096
+disk_gib: 20
+links:
+  - { port: PORT, scheme: minecraft }
+settings:
+  - name: PORT
+    label: { en: Port of the game, tr: Oyunun portu }
+    kind: port
+    default: "25565"
+  - name: MOTD
+    label: { en: Name in the list of servers, tr: Sunucu listesindeki adı }
+    kind: text
+    default: WhiteR VE
+  - name: EULA
+    label: { en: I accept the licence of Minecraft, tr: Minecraft lisansını kabul ediyorum }
+    kind: agreement
+    url: https://www.minecraft.net/eula
+after:
+  en: "Enter the address in the game under Multiplayer."
+  tr: "Adresi oyunda Çok Oyunculu bölümüne yazın."
+compose: |
+  services:
+    minecraft:
+      image: docker.io/itzg/minecraft-server:stable
+      restart: unless-stopped
+      tty: true
+      stdin_open: true
+      stop_grace_period: 1m
+      environment:
+        EULA: "${EULA}"
+        MOTD: "${MOTD}"
+        MEMORY: 2560M
+      ports: ["${PORT}:25565"]
+      volumes: ["data:/data"]
+  volumes: { data: {} }

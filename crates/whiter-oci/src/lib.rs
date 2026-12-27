@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod apps;
 pub mod compose;
 pub mod image;
 mod interpolate;

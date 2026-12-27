@@ -4,11 +4,20 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use uuid::Uuid;
 use whiter_core::{
-    Network, ProxyRoute, ServiceStatus, Snapshot, Tunnel, TunnelPeerStatus, Workload,
+    Network, Notice, ProxyRoute, ServiceStatus, Snapshot, Tunnel, TunnelPeerStatus, Workload,
     WorkloadSnapshots, WorkloadStatus,
 };
 
 use crate::{ApiRequest, StoredBackups, TaskState, WhiteRClient};
+
+/// What people should hear about.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Notices {
+    /// To ask for what comes next.
+    pub last: u64,
+    /// The oldest one first.
+    pub notices: Vec<Notice>,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct HostHealth {
@@ -134,13 +143,26 @@ pub struct TokenState {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Repository {
     pub name: String,
+    /// Directory, or address of a far place.
     pub path: String,
     pub node: Option<String>,
+    /// Set if it is not a directory of a host.
+    #[serde(default)]
+    pub remote: Option<RemotePlace>,
+    /// File system of a disk that is only connected at times.
+    #[serde(default)]
+    pub removable: Option<String>,
     pub immutable: bool,
     pub protect_days: u16,
     pub available: Option<bool>,
     pub total_bytes: Option<u64>,
     pub free_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RemotePlace {
+    /// `s3` or `sftp`
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -203,6 +225,106 @@ pub struct CatalogItem {
     pub sha256: String,
     pub size_bytes: u64,
     pub in_library: bool,
+}
+
+/// Text in both languages of the apps.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Words {
+    pub en: String,
+    pub tr: String,
+}
+
+/// Application that can be installed as a stack.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AppOffer {
+    pub id: String,
+    pub name: String,
+    /// Such as `media`.
+    pub category: String,
+    pub about: Words,
+    pub website: String,
+    pub vcpus: u16,
+    pub memory_mib: u64,
+    pub disk_gib: u32,
+    pub settings: Vec<AppSetting>,
+    /// What to do after the installation.
+    pub after: Option<Words>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AppSetting {
+    pub name: String,
+    pub label: Option<Words>,
+    pub kind: AppSettingKind,
+    pub default: Option<String>,
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// What has to be accepted.
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppSettingKind {
+    Address,
+    Port,
+    Timezone,
+    Choice,
+    Agreement,
+    Password,
+    /// Nobody is asked.
+    Generated,
+    /// Also anything that is newer than this client.
+    #[serde(other)]
+    Text,
+}
+
+/// Stack that was made from an application.
+#[derive(Debug, Clone, Deserialize)]
+pub struct InstalledApp {
+    pub vmid: u32,
+    pub project_id: String,
+    pub app: String,
+    /// Address of its host, unless that is where the client is connected.
+    pub host: Option<String>,
+    pub links: Vec<InstalledLink>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InstalledLink {
+    pub name: Option<Words>,
+    pub scheme: String,
+    pub port: u16,
+    pub path: String,
+}
+
+impl InstalledApp {
+    /// Where to reach `link` for somebody who is connected with `endpoint`.
+    pub fn address(&self, link: &InstalledLink, endpoint: &str) -> String {
+        let own = || {
+            let (_, rest) = endpoint.split_once("://")?;
+            let authority = rest.split('/').next()?;
+            match authority.rsplit_once(':') {
+                // The colons of an IPv6 address are inside of the brackets.
+                Some((host, port)) if !port.contains(']') => Some(host.to_owned()),
+                _ => Some(authority.to_owned()),
+            }
+        };
+        let host = self.host.clone().or_else(own).unwrap_or_default();
+        let (port, path) = (link.port, &link.path);
+        if link.is_page() {
+            format!("{}://{host}:{port}{path}", link.scheme)
+        } else {
+            format!("{host}:{port}")
+        }
+    }
+}
+
+impl InstalledLink {
+    /// Whether a browser can open it.
+    pub fn is_page(&self) -> bool {
+        matches!(self.scheme.as_str(), "http" | "https")
+    }
 }
 
 /// About a single workload, loaded when it is selected.
@@ -281,5 +403,38 @@ impl Details {
         details.audit = audit.map(|page| page.records).unwrap_or_default();
         details.audit.retain(|record| record.target.contains(&id));
         details
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn applications_are_reached_where_the_client_is_connected() {
+        let link = |scheme: &str| InstalledLink {
+            name: None,
+            scheme: scheme.to_owned(),
+            port: 8080,
+            path: "/ui".to_owned(),
+        };
+        let mut app = InstalledApp {
+            vmid: 100,
+            project_id: "p".to_owned(),
+            app: "a".to_owned(),
+            host: None,
+            links: Vec::new(),
+        };
+        for (endpoint, expected) in [
+            ("https://10.0.0.5:8006", "http://10.0.0.5:8080/ui"),
+            ("https://ve.example.com/", "http://ve.example.com:8080/ui"),
+            ("https://[fd00::1]:8006", "http://[fd00::1]:8080/ui"),
+            ("https://[fd00::1]", "http://[fd00::1]:8080/ui"),
+        ] {
+            assert_eq!(app.address(&link("http"), endpoint), expected);
+        }
+        app.host = Some("10.0.0.9".to_owned());
+        let game = app.address(&link("minecraft"), "https://10.0.0.5:8006");
+        assert_eq!(game, "10.0.0.9:8080");
     }
 }

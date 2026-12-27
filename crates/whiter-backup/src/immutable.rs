@@ -22,7 +22,7 @@ pub(crate) fn set(path: &Path, immutable: bool) -> CoreResult<()> {
         }
         Ok(())
     };
-    change().map_err(crate::store::failed("protect", path))
+    change().map_err(crate::folder::failed("protect", path))
 }
 
 #[cfg(not(target_os = "linux"))]

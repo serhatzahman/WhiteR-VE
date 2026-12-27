@@ -35,6 +35,8 @@ Every container and every stack has its own disk in one of the storage pools, op
 
 ![Creating a stack from a Compose file](images/en/desktop-create-stack.webp)
 
+Well-known software does not need a file: it is in the [app store](Apps.md).
+
 A stack takes a Compose file and runs it with Podman. Creating and changing stacks answers with a task.
 
 ```json

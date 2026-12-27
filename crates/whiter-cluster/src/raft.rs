@@ -94,7 +94,7 @@ struct Report {
 struct Reports {
     /// Term in which this host has been collecting them as the leader.
     term: u64,
-    since: Option<Instant>,
+    /// All members. One that has not reported yet is waited for since it was first seen here.
     by_node: HashMap<NodeId, Report>,
 }
 
@@ -383,10 +383,9 @@ impl Inner {
         }
         let reports = lock(&self.reports);
         // A new host has nothing to report before it knows the state, so silence is fine for it.
-        reports
-            .by_node
-            .get(&id)
-            .is_none_or(|report| report.at.elapsed() < self.lease.duration)
+        reports.by_node.get(&id).is_none_or(|report| {
+            report.status.is_none() || report.at.elapsed() < self.lease.duration
+        })
     }
 
     /// Takes the vote of a host that is about to be switched off. Runs on the leader only.
@@ -601,10 +600,9 @@ impl Inner {
         let metrics = self.metrics();
         let now = Instant::now();
         let mut reports = lock(&self.reports);
-        if reports.term != metrics.current_term || reports.since.is_none() {
+        if reports.term != metrics.current_term {
             *reports = Reports {
                 term: metrics.current_term,
-                since: Some(now),
                 by_node: HashMap::new(),
             };
         }
@@ -615,19 +613,25 @@ impl Inner {
                 status: Some(request.status),
             },
         );
-        let since = reports.since.unwrap_or(now);
+        let members = metrics.membership_config.membership();
+        reports
+            .by_node
+            .retain(|id, _| members.get_node(id).is_some());
         let voters: Vec<NodeId> = metrics.membership_config.voter_ids().collect();
         let nodes = metrics.membership_config.nodes().map(|(id, node)| {
-            let report = reports.by_node.get(id);
-            let silent = now.duration_since(report.map_or(since, |report| report.at));
+            let report = reports.by_node.entry(*id).or_insert(Report {
+                at: now,
+                status: None,
+            });
+            let silent = now.duration_since(report.at);
             NodeView {
                 id: *id,
                 name: node.name.clone(),
                 address: node.address.clone(),
                 voter: voters.contains(id),
-                online: report.is_some() && silent < self.lease.duration / 2,
+                online: report.status.is_some() && silent < self.lease.duration / 2,
                 lease_expired: silent > self.lease.duration + self.lease.grace,
-                status: report.and_then(|report| report.status.clone()),
+                status: report.status.clone(),
             }
         });
         Ok(nodes.collect())

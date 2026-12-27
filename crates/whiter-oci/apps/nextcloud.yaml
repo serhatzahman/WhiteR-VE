@@ -1,0 +1,87 @@
+id: nextcloud
+name: Nextcloud
+category: files
+about:
+  en: "Files, calendars, and contacts of your own instead of Google Drive or OneDrive."
+  tr: "Google Drive veya OneDrive yerine kendi dosya, takvim ve kişi alanınız."
+website: https://nextcloud.com
+vcpus: 2
+memory_mib: 4096
+disk_gib: 100
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8080"
+  - name: ADMIN_USER
+    label: { en: Name of the first account, tr: İlk hesabın adı }
+    kind: text
+    default: admin
+  - name: admin_password
+    label: { en: Password of the first account, tr: İlk hesabın parolası }
+    kind: password
+  - name: database_password
+    kind: generated
+after:
+  en: "The first start takes a few minutes."
+  tr: "İlk açılış birkaç dakika sürer."
+compose: |
+  services:
+    nextcloud: &nextcloud
+      image: docker.io/library/nextcloud:35-apache
+      restart: unless-stopped
+      depends_on:
+        database: { condition: service_healthy }
+        cache: { condition: service_healthy }
+      environment:
+        POSTGRES_HOST: database
+        POSTGRES_DB: nextcloud
+        POSTGRES_USER: nextcloud
+        POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+        NEXTCLOUD_ADMIN_USER: "${ADMIN_USER}"
+        NEXTCLOUD_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+        REDIS_HOST: cache
+        # Reached by many names: the address of the host, its name in the tailnet, or a domain.
+        NEXTCLOUD_TRUSTED_DOMAINS: "*"
+        # The reverse proxy of the host.
+        TRUSTED_PROXIES: 10.128.0.0/12
+        PHP_MEMORY_LIMIT: 1G
+        PHP_UPLOAD_LIMIT: 16G
+      ports: ["${PORT}:80"]
+      volumes: ["data:/var/www/html"]
+      secrets: [database_password, admin_password]
+    cron:
+      <<: *nextcloud
+      entrypoint: ["/cron.sh"]
+      environment: {}
+      ports: []
+      secrets: []
+      depends_on:
+        nextcloud: { condition: service_started }
+    database:
+      image: docker.io/library/postgres:18-alpine
+      restart: unless-stopped
+      environment:
+        POSTGRES_DB: nextcloud
+        POSTGRES_USER: nextcloud
+        POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+      volumes: ["database:/var/lib/postgresql"]
+      secrets: [database_password]
+      shm_size: 128m
+      healthcheck:
+        test: ["CMD", "pg_isready", "--username=nextcloud"]
+        interval: 10s
+        start_period: 60s
+    cache:
+      image: docker.io/valkey/valkey:9-alpine
+      restart: unless-stopped
+      volumes: ["cache:/data"]
+      healthcheck:
+        test: ["CMD", "valkey-cli", "ping"]
+        interval: 10s
+  volumes: { data: {}, database: {}, cache: {} }
+  secrets:
+    database_password: { external: true }
+    admin_password: { external: true }

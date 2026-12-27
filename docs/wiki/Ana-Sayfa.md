@@ -12,10 +12,12 @@ WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stac
 | [Başlangıç](Baslangic.md) | Deneme, kurulu bir Linux üzerinde kullanma |
 | [Depolama ve içe aktarma](Depolama-ve-Aktarma.md) | Havuzlar, şablonlar, kopyalar, katalog, VMware, Proxmox VE ve Hyper-V'den geçiş |
 | [Konteynerler ve stack'ler](Konteynerler-ve-Stackler.md) | Sistem konteynerleri ve Compose dosyaları |
+| [Uygulama mağazası](Uygulamalar.md) | Nextcloud, Jellyfin, Home Assistant ve diğerleri birkaç soruyla |
 | [Ağlar](Aglar.md) | Köprü, VLAN, VXLAN, güvenlik duvarı, WireGuard, Tailscale, ters proxy |
 | [Küme](Kume.md) | Birden çok sunucu, canlı taşıma, yüksek erişilebilirlik, enerji, güncelleme, uzak kopya |
 | [Yedekleme](Yedekleme.md) | Yedek depoları, planlar, anında ve denenmiş geri yükleme |
 | [Anlık görüntüler ve grafikler](Anlik-Goruntu-ve-Grafikler.md) | Eski bir ana dönme ve geçmişteki kullanım |
+| [Bildirimler](Bildirimler.md) | Sorunlardan haberdar olma, telefonda da |
 | [Otomasyon](Otomasyon.md) | `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu, yapay zekâ asistanları |
 | [Masaüstü uygulaması](Masaustu-Uygulamasi.md) | Windows ve Linux |
 | [Android uygulaması](Android-Uygulamasi.md) | Telefon ve tablet |

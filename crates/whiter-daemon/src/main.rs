@@ -13,7 +13,7 @@ mod tls;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use axum::Router;
@@ -25,7 +25,7 @@ use rand::rngs::OsRng;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tracing::{error, info, warn};
-use whiter_api::telemetry::{TelemetryEvent, build_cluster_snapshot};
+use whiter_api::telemetry::build_cluster_snapshot;
 use whiter_api::{
     ApiConfig, AppState, BootstrapAdmin, Pace, build_router, seed_default_state,
     seed_dev_sample_workload,
@@ -36,7 +36,7 @@ use whiter_cluster::{Cluster, ClusterConfig, Identity, LeaseConfig};
 use whiter_core::{
     CoreError, CoreResult, History, HostOsAdapter, HypervisorBackend, LocalHostOsAdapter,
     NetworkBackend, NodeMetricsSample, RedbStateStore, SelfFencing, StateStore, StoragePoolStatus,
-    StubHypervisorBackend, StubNetworkBackend, evaluate_alert_rules,
+    StubHypervisorBackend, StubNetworkBackend,
 };
 use whiter_host::{HostControl, SimulatedHost};
 use whiter_proxy::Proxy;
@@ -261,10 +261,11 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
         require_jit_for_destructive: args.jit_required(),
         allow_self_approve_breakglass: args.allow_self_approve_breakglass,
         metrics_bearer_token: args.metrics_token.clone().map(Into::into),
-        webhook_targets: Vec::new(),
+        webhook_targets: args.read_webhooks()?,
     };
     let library = args.open_library()?;
     let catalog = args.open_catalog()?;
+    let apps = args.open_apps()?;
     let (hypervisor, network) = open_backends(args, &store).await?;
     let proxy = Proxy::start(args.proxy_config()?, Arc::clone(&store))
         .await
@@ -273,6 +274,7 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
         .map_err(|err| anyhow!("failed to build API state: {err}"))?;
     state.library = Some(Arc::new(library));
     state.catalog = Some(Arc::new(catalog));
+    state.apps = Some(Arc::new(apps));
     state.network = network;
     state.proxy = Some(Arc::new(proxy));
     state.host = Some(host);
@@ -556,6 +558,9 @@ async fn run_health_loop(state: &AppState, hottest_disk: watch::Sender<Option<i3
     loop {
         match host.health().await {
             Ok(health) => {
+                if let Err(err) = state.check_disks(&health) {
+                    warn!(error = %err, "nobody was told about the disks of this host");
+                }
                 let _ = hottest_disk.send(health.hottest_disk());
             }
             Err(err) => warn!(error = %err, "failed to read the sensors of this host"),
@@ -656,7 +661,9 @@ async fn run_telemetry_loop(
             () = &mut shutdown => break,
             _ = ticker.tick() => {
                 let (storage_pct, disk) = (fullest_pct(&pools.borrow()), *hottest_disk.borrow());
-                if let Err(err) = raise_alerts(&state, storage_pct, disk) {
+                let checked = check_alerts(&state, storage_pct, disk, Instant::now());
+                let offline = pools.borrow().clone();
+                if let Err(err) = checked.and_then(|()| state.check_pools(&offline)) {
                     warn!(error = %err, "failed to record node telemetry");
                 }
                 match build_cluster_snapshot(&state) {
@@ -670,8 +677,13 @@ async fn run_telemetry_loop(
     }
 }
 
-/// Raises the alerts that the current state of this host triggers.
-fn raise_alerts(state: &AppState, storage_pct: f32, hottest_disk: Option<i32>) -> CoreResult<()> {
+/// Compares the current state of this host with the alert rules.
+fn check_alerts(
+    state: &AppState,
+    storage_pct: f32,
+    hottest_disk: Option<i32>,
+    now: Instant,
+) -> CoreResult<()> {
     let node = state.host_os.sample_local_node()?;
     let sample = NodeMetricsSample {
         node_name: state.node.clone(),
@@ -680,14 +692,7 @@ fn raise_alerts(state: &AppState, storage_pct: f32, hottest_disk: Option<i32>) -
         // Without a sensor nothing is too hot.
         nvme_temp_c: hottest_disk.map_or(0.0, |celsius| celsius as f32),
     };
-    let rules = state.store.list_alert_rules(None)?;
-    for event in evaluate_alert_rules(&rules, &sample) {
-        state.webhooks.dispatch_alert(&event);
-        let _ = state
-            .telemetry_tx
-            .send(TelemetryEvent::AlertTriggered { event });
-    }
-    Ok(())
+    state.check_alerts(&sample, now)
 }
 
 /// Completes on Ctrl-C and, on Unix, on SIGTERM as sent by systemd.
@@ -722,7 +727,8 @@ async fn wait_for_signal() {
 
 #[cfg(test)]
 mod tests {
-    use whiter_core::{AlertMetric, AlertRule, StorageKind};
+    use whiter_api::telemetry::TelemetryEvent;
+    use whiter_core::{AlertMetric, AlertRule, NoticeKind, StorageKind};
 
     use super::*;
 
@@ -772,15 +778,37 @@ mod tests {
             enabled: true,
         })?;
         let mut events = state.telemetry_tx.subscribe();
-        for disk in [None, Some(60)] {
-            raise_alerts(&state, 10.0, disk)?;
-            assert!(events.try_recv().is_err());
-        }
-        raise_alerts(&state, 10.0, Some(80))?;
-        assert!(matches!(
-            events.try_recv()?,
-            TelemetryEvent::AlertTriggered { .. }
-        ));
+        let begin = Instant::now();
+        let mut check = |second: u64, disk| -> anyhow::Result<Vec<&'static str>> {
+            let now = begin + Duration::from_secs(second);
+            check_alerts(&state, 10.0, disk, now)?;
+            let mut told = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                told.push(match event {
+                    TelemetryEvent::AlertTriggered { .. } => "alert",
+                    TelemetryEvent::NoticeAdded { notice } => match notice.what {
+                        NoticeKind::Alert { .. } => "notice",
+                        NoticeKind::AlertOver { .. } => "over",
+                        _ => "something else",
+                    },
+                    _ => "something else",
+                });
+            }
+            Ok(told)
+        };
+        let nothing: Vec<&str> = Vec::new();
+        assert_eq!(check(0, None)?, nothing);
+        assert_eq!(check(90, Some(60))?, nothing);
+        // Only after a minute, and only once.
+        assert_eq!(check(100, Some(80))?, nothing);
+        assert_eq!(check(130, Some(60))?, nothing);
+        assert_eq!(check(140, Some(80))?, nothing);
+        assert_eq!(check(199, Some(80))?, nothing);
+        assert_eq!(check(200, Some(80))?, ["notice", "alert"]);
+        assert_eq!(check(260, Some(85))?, nothing);
+        assert_eq!(check(270, Some(50))?, nothing);
+        assert_eq!(check(330, Some(50))?, ["over"]);
+        assert_eq!(check(400, Some(50))?, nothing);
         Ok(())
     }
 }

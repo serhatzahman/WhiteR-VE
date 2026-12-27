@@ -12,8 +12,9 @@ use whiter_client::{ApiRequest, Method};
 
 use common::{Server, TestResult, approve_everything, run};
 use whiter_ffi::{
-    Action, ActionWatcher, BridgeError, Change, Kind, Metric, NewWorkload, PastRange, Profile,
-    Role, SnapshotPhase, SourceFile, Status, WorkloadSource, check_tunnel, log_in, resume,
+    Action, ActionWatcher, BridgeError, Change, Happening, Kind, Metric, NewWorkload, PastRange,
+    Profile, QuestionKind, Role, SnapshotPhase, SourceFile, Status, Urgency, WorkloadSource,
+    check_tunnel, log_in, resume,
 };
 
 #[derive(Default)]
@@ -272,6 +273,13 @@ fn requests_of_others_are_answered() -> TestResult {
         let cluster = resume(profile(&server), server.token.clone()).await?;
         let empty = machine(100, WorkloadSource::Empty);
         cluster.create(empty, Arc::new(Watcher::default())).await?;
+        let access = cluster.listen("Phone\n".to_owned()).await?;
+        let phone = resume(profile(&server), access.token).await?;
+        assert_eq!(phone.notices(0, 0).await?.last, 0);
+        assert!(matches!(
+            phone.workloads().await,
+            Err(BridgeError::Refused { status: 403, .. })
+        ));
 
         let colleague = server.colleague().await?;
         let workload = colleague.workload(100).await?;
@@ -283,6 +291,13 @@ fn requests_of_others_are_answered() -> TestResult {
             let stop = whiter_client::Guarded::delete(&workload);
             colleague.call_guarded(&stop, consent, |_| {}).await
         });
+        let news = phone.notices(0, 20).await?;
+        let heard = news.notices.first().ok_or("nothing was heard")?;
+        assert_eq!((news.last, heard.urgency), (1, Urgency::Warning));
+        assert!(
+            matches!(&heard.what, Happening::ApprovalWaiting { action, .. } if action == "workload.delete"),
+            "{heard:?}"
+        );
         let ticket = loop {
             if let Some(ticket) = cluster.approvals().await?.pop() {
                 break ticket;
@@ -297,6 +312,10 @@ fn requests_of_others_are_answered() -> TestResult {
         assert!(wanted.await?.is_err());
         assert!(cluster.approvals().await?.is_empty());
         assert_eq!(cluster.workloads().await?.len(), 1);
+
+        phone.stop_listening(access.id).await?;
+        let ended = phone.notices(0, 0).await;
+        assert!(matches!(ended, Err(BridgeError::LoggedOut)), "{ended:?}");
         Ok(())
     })
 }
@@ -334,6 +353,42 @@ fn settings_are_changed() -> TestResult {
             .await?;
         let ended = cluster.workloads().await;
         assert!(matches!(ended, Err(BridgeError::LoggedOut)), "{ended:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn applications_are_installed() -> TestResult {
+    run(async {
+        let server = Server::start(true).await?;
+        let cluster = resume(profile(&server), server.token.clone()).await?;
+        let apps = cluster.apps().await?;
+        let app = apps.iter().find(|app| app.id == "jellyfin");
+        let app = app.ok_or("there is no jellyfin")?;
+        let answers = app.questions.iter().map(|question| {
+            let answer = match question.kind {
+                QuestionKind::Password => Some("a-long-password".to_owned()),
+                QuestionKind::Timezone => Some("Europe/Istanbul".to_owned()),
+                _ => question.proposal.clone(),
+            };
+            (question.name.clone(), answer.unwrap_or_default())
+        });
+        let install = Action::InstallApp {
+            app: app.id.clone(),
+            name: "films".to_owned(),
+            project: "web".to_owned(),
+            host: None,
+            pool: "local".to_owned(),
+            disk_gib: 20,
+            values: answers.collect(),
+        };
+        cluster.run(install, Arc::new(Watcher::default())).await?;
+        let installed = cluster.installed_apps().await?;
+        let known = installed.first().ok_or("nothing is installed")?;
+        assert_eq!(known.app, "jellyfin");
+        assert!(known.links.iter().all(|link| link.is_page));
+        let update = Action::UpdateStack { vmid: known.vmid };
+        cluster.run(update, Arc::new(Watcher::default())).await?;
         Ok(())
     })
 }

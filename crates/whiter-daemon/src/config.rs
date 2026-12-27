@@ -11,7 +11,9 @@ use anyhow::{Context, bail};
 use clap::{ArgAction, Parser, ValueEnum};
 use rand::RngCore;
 use rand::rngs::OsRng;
+use whiter_api::AppCatalog;
 use whiter_api::auth::MIN_JWT_SECRET_BYTES;
+use whiter_api::webhook::WebhookTarget;
 use whiter_core::{CoreError, validate_pool_name};
 use whiter_migrate::{Catalog, Library, LibraryDirs, Mirror};
 use whiter_proxy::{AcmeConfig, LETS_ENCRYPT, ProxyConfig};
@@ -197,6 +199,13 @@ pub struct DaemonArgs {
     /// JSON file with own catalog entries, which are added to the built-in ones.
     #[arg(long, env = "WHITER_CATALOG")]
     pub catalog: Option<PathBuf>,
+    /// YAML file with own applications for the app store, which are added to the built-in ones.
+    #[arg(long, env = "WHITER_APPS")]
+    pub apps: Option<PathBuf>,
+    /// JSON file with services such as Telegram or ntfy that get every notice. Only its owner may
+    /// read it, because the addresses often contain a password.
+    #[arg(long, env = "WHITER_WEBHOOKS")]
+    pub webhooks: Option<PathBuf>,
     /// Directory or HTTP address with the files of the catalog, used instead of the internet.
     #[arg(long, env = "WHITER_CATALOG_MIRROR")]
     pub catalog_mirror: Option<Mirror>,
@@ -340,6 +349,22 @@ impl DaemonArgs {
         let mirror = self.catalog_mirror.clone();
         Catalog::open(self.catalog.as_deref(), mirror, self.air_gapped)
             .context("failed to open the catalog")
+    }
+
+    pub fn read_webhooks(&self) -> anyhow::Result<Vec<WebhookTarget>> {
+        let Some(path) = &self.webhooks else {
+            return Ok(Vec::new());
+        };
+        ensure_private(path)?;
+        let text = std::fs::read(path)
+            .map(Zeroizing::new)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        serde_json::from_slice(&text)
+            .with_context(|| format!("failed to understand {}", path.display()))
+    }
+
+    pub fn open_apps(&self) -> anyhow::Result<AppCatalog> {
+        AppCatalog::open(self.apps.as_deref()).context("failed to open the applications")
     }
 
     pub fn proxy_config(&self) -> anyhow::Result<ProxyConfig> {
@@ -668,6 +693,29 @@ mod tests {
     }
 
     #[test]
+    fn webhooks_come_from_a_private_file() -> anyhow::Result<()> {
+        assert!(parse(&[])?.read_webhooks()?.is_empty());
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("webhooks.json");
+        let text =
+            r#"[{"name": "me", "kind": "ntfy", "url": "https://ntfy.sh", "ntfy_topic": "t"}]"#;
+        std::fs::write(&path, text)?;
+        let args = parse(&["--webhooks", &path.to_string_lossy()])?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+            assert!(args.read_webhooks().is_err());
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let targets = args.read_webhooks()?;
+        assert!(matches!(&targets[..], [target] if target.name == "me"));
+        std::fs::write(&path, "[{}]")?;
+        assert!(args.read_webhooks().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn jit_is_required_unless_disabled() -> anyhow::Result<()> {
         assert!(parse(&[])?.jit_required());
         assert!(parse(&["--dev"])?.jit_required());
@@ -781,6 +829,8 @@ mod tests {
         let args = parse(&["--air-gapped", "--catalog-mirror", "https://mirror.lan/iso"])?;
         args.open_catalog()?.ensure_reachable()?;
         assert!(parse(&["--catalog-mirror", "ftp://mirror.lan/"]).is_err());
+        assert!(parse(&["--apps", "missing.yaml"])?.open_apps().is_err());
+        assert!(!args.open_apps()?.apps().is_empty());
         assert!(
             parse(&["--catalog", "missing.json"])?
                 .open_catalog()

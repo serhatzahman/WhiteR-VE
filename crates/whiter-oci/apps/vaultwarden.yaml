@@ -1,0 +1,42 @@
+id: vaultwarden
+name: Vaultwarden
+category: security
+about:
+  en: "Passwords of the family in one safe place, for all apps of Bitwarden."
+  tr: "Ailenin parolaları tek güvenli yerde; tüm Bitwarden uygulamalarıyla çalışır."
+website: https://github.com/dani-garcia/vaultwarden
+vcpus: 1
+memory_mib: 512
+disk_gib: 5
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8222"
+  - name: DOMAIN
+    label: { en: "Address with https://", tr: "https:// ile başlayan adres" }
+    kind: address
+    default: https://vault.example.com
+  - name: admin_password
+    label: { en: Password of the page /admin, tr: /admin sayfasının parolası }
+    kind: password
+after:
+  en: "It only works with https, so add a route for the address in the reverse proxy. Forbid new accounts on the page /admin once everybody has one."
+  tr: "Yalnızca https ile çalışır; ters proxy sayfasında adres için bir yol ekleyin. Herkes hesabını açınca /admin sayfasından yeni hesapları kapatın."
+compose: |
+  services:
+    vaultwarden:
+      image: docker.io/vaultwarden/server:latest
+      restart: unless-stopped
+      environment:
+        DOMAIN: "${DOMAIN}"
+        ADMIN_TOKEN_FILE: /run/secrets/admin_password
+        IP_HEADER: X-Forwarded-For
+      ports: ["${PORT}:80"]
+      volumes: ["data:/data"]
+      secrets: [admin_password]
+  volumes: { data: {} }
+  secrets:
+    admin_password: { external: true }

@@ -13,15 +13,17 @@ The app in `apps/android` manages a cluster from a phone or tablet with Android 
 
 - **Overview**: load of the cluster, what needs attention, open approvals, consoles, and **Panic isolation**. The slider cuts a guest off from every network at once.
 - **VM / CT**: start, stop, graphs, [snapshots](Snapshots-and-Graphs.md), backups, audit log, and consoles of every workload. New machines and containers are created with the **VM/CT** button at the top.
+- **Apps**: the [app store](Apps.md), and the pages of what is installed.
 - **Net & DR**: Tailscale and Headscale, WireGuard, networks with the addresses they have given out, backups, rescue boot, the approvals of AI assistants, storage, energy, and hosts with their graphs.
-- **Settings**: account, clusters, alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
+- **Settings**: account, clusters, [notifications](Notifications.md#on-the-phone), alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
 - A widget for the home screen shows the workloads, the load, and the open approvals.
 - Logins and tunnels are encrypted with a key of the Android Keystore. With **Lock with fingerprint or face** nobody can read the login before that check. Whatever could do harm asks for the fingerprint, face, or screen lock again.
 
 <table><tr>
-<td width="33%" align="center"><img src="images/en/phone-approval.webp" alt="An approval is waiting"><br><sub>An approval is waiting</sub></td>
-<td width="33%" align="center"><img src="images/en/phone-workload.webp" alt="A virtual machine"><br><sub>A virtual machine</sub></td>
-<td width="33%" align="center"><img src="images/en/phone-light.webp" alt="Light theme"><br><sub>Light theme</sub></td>
+<td width="25%" align="center"><img src="images/en/phone-approval.webp" alt="An approval is waiting"><br><sub>An approval is waiting</sub></td>
+<td width="25%" align="center"><img src="images/en/phone-workload.webp" alt="A virtual machine"><br><sub>A virtual machine</sub></td>
+<td width="25%" align="center"><img src="images/en/phone-light.webp" alt="Light theme"><br><sub>Light theme</sub></td>
+<td width="25%" align="center"><img src="images/en/phone-apps.webp" alt="App store"><br><sub>App store</sub></td>
 </tr></table>
 
 ## Consoles
@@ -53,7 +55,7 @@ scripts/package-android.sh                                       # target/packag
 
 ## Limits to know
 
-- Stacks are created on the desktop or with `whiterctl`. The app operates the ones that exist.
+- Stacks from a Compose file of your own are created on the desktop or with `whiterctl`. The app operates the ones that exist.
 - Backup repositories and backup plans are set up on the desktop.
 - Air-gapped mode is an option of `whiterd` (`--air-gapped`) and cannot be switched from a client.
 - Remote desktop connects from the phone itself, so the phone has to reach the guest, directly or through the tunnel.

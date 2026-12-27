@@ -6,9 +6,9 @@ use std::sync::{Arc, PoisonError, RwLock};
 use futures_util::future::{join, join3, join4};
 use serde_json::Value;
 use whiter_client::{
-    ApiRequest, CatalogItem, ClientError, ClusterOverview, ClusterProfile, Details, Energy,
-    HostHealth, LibraryItem, Method, NetworkState, Recovery, Repository, ServerTask, TokenState,
-    Tunnel, TunnelConfig, TunnelState, WhiteRClient, fingerprint,
+    ApiRequest, AppOffer, CatalogItem, ClientError, ClusterOverview, ClusterProfile, Details,
+    Energy, HostHealth, InstalledApp, LibraryItem, Method, NetworkState, Recovery, Repository,
+    ServerTask, TokenState, Tunnel, TunnelConfig, TunnelState, WhiteRClient, fingerprint,
 };
 use whiter_core::{
     AlertRule, JitApproval, JitApprovalStatus, ProjectQuota, SecretEntry, SecretKind,
@@ -248,6 +248,21 @@ impl Cluster {
 
     pub async fn deny(&self, id: String) -> Result<(), BridgeError> {
         self.answer(&id, "deny").await
+    }
+
+    /// Applications that can be installed.
+    pub async fn apps(&self) -> Result<Vec<StoreApp>, BridgeError> {
+        let offers: Vec<AppOffer> = self.read(&["apps"]).await?;
+        Ok(all(offers))
+    }
+
+    pub async fn installed_apps(&self) -> Result<Vec<StoreInstallation>, BridgeError> {
+        let installed: Vec<InstalledApp> = self.read(&["apps", "installed"]).await?;
+        let endpoint = self.address();
+        Ok(installed
+            .into_iter()
+            .map(|app| StoreInstallation::new(app, &endpoint))
+            .collect())
     }
 
     pub async fn tasks(&self) -> Result<Vec<TaskItem>, BridgeError> {

@@ -74,12 +74,12 @@ fn fill(app: &mut App) {
     app.data.put(Loaded::Workloads(Ok(workloads())));
     load!(app:
         Cluster = "cluster", Quotas = "quotas", Pools = "pools", Health = "health",
-        Energy = "energy", Alerts = "alerts", Secrets = "secrets", Approvals = "approvals",
+        Energy = "energy", Alerts = "alerts", Notices = "notices", Secrets = "secrets", Approvals = "approvals",
         Audit = "audit", Tasks = "tasks", Networks = "networks", Tunnels = "tunnels",
         Tailnet = "tailnet", Routes = "routes", Tokens = "tokens",
         Repositories = "repositories", Plans = "plans", Recoveries = "recoveries",
         Schedules = "schedules", Environments = "environments", Library = "library",
-        Catalog = "catalog",
+        Catalog = "catalog", Apps = "apps", Installed = "installed",
     );
     for step in 0..crate::data::HISTORY {
         let wave = (step as f32 / 9.0).sin();

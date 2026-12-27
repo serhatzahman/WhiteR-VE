@@ -1,0 +1,29 @@
+id: freshrss
+name: FreshRSS
+category: news
+about:
+  en: "News of all your favourite websites in one list, without anybody watching."
+  tr: "Sevdiğiniz sitelerin haberleri tek listede, kimse izlemeden."
+website: https://freshrss.org
+vcpus: 1
+memory_mib: 512
+disk_gib: 10
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8083"
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+compose: |
+  services:
+    freshrss:
+      image: docker.io/freshrss/freshrss:1
+      restart: unless-stopped
+      environment: { TZ: "${TZ}", CRON_MIN: "13,43" }
+      ports: ["${PORT}:80"]
+      volumes: ["data:/var/www/FreshRSS/data", "extensions:/var/www/FreshRSS/extensions"]
+  volumes: { data: {}, extensions: {} }

@@ -1,0 +1,54 @@
+id: jellyfin
+name: Jellyfin
+category: media
+about:
+  en: "Your own films, series, and music on the television, the phone, and in the browser."
+  tr: "Kendi film, dizi ve müzikleriniz televizyonda, telefonda ve tarayıcıda."
+website: https://jellyfin.org
+vcpus: 4
+memory_mib: 4096
+disk_gib: 200
+links:
+  - { port: PORT }
+  - { port: FILES_PORT, name: { en: Files, tr: Dosyalar } }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8096"
+  - name: FILES_PORT
+    label: { en: Port for uploading files, tr: Dosya yükleme portu }
+    kind: port
+    default: "8097"
+  - name: files_password
+    label: { en: Password for uploading files, tr: Dosya yükleme parolası }
+    kind: password
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+after:
+  en: "Copy your files into the page for files, where the account is called admin. They appear in Jellyfin below /media."
+  tr: "Dosyalarınızı dosya sayfasına yükleyin; oradaki hesabın adı admindir. Jellyfin onları /media altında görür."
+compose: |
+  services:
+    jellyfin:
+      image: docker.io/jellyfin/jellyfin:12
+      restart: unless-stopped
+      environment: { TZ: "${TZ}" }
+      ports: ["${PORT}:8096"]
+      volumes: ["config:/config", "cache:/cache", "media:/media"]
+    files:
+      image: docker.io/gtstef/filebrowser:stable-slim
+      restart: unless-stopped
+      user: "0:0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - FILEBROWSER_ADMIN_PASSWORD="$$(cat /run/secrets/files_password)" exec ./filebrowser
+      environment: { TZ: "${TZ}" }
+      ports: ["${FILES_PORT}:80"]
+      volumes: ["media:/srv", "files:/home/filebrowser/data"]
+      secrets: [files_password]
+  volumes: { config: {}, cache: {}, media: {}, files: {} }
+  secrets:
+    files_password: { external: true }

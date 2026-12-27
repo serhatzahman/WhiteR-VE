@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tracing::warn;
-use whiter_core::AlertEvent;
+use whiter_core::{NoticeKind, Severity};
 
 use crate::error::ApiError;
 
@@ -89,13 +89,37 @@ impl WebhookTarget {
     }
 }
 
-/// Formats a provider-specific JSON payload for an emitted `AlertEvent` (strict zero-emoji text).
-pub fn format_webhook_payload(target: &WebhookTarget, event: &AlertEvent) -> Value {
-    let title = format!(
-        "WhiteR VE Alert [{}]: {}",
-        event.project_id, event.node_name
-    );
-    let body = &event.message;
+/// What is delivered, without emojis.
+#[derive(Debug, Clone)]
+pub struct WebhookMessage {
+    pub title: String,
+    pub body: String,
+    pub severity: Severity,
+}
+
+impl WebhookMessage {
+    fn new(cluster: &str, what: &NoticeKind) -> Self {
+        Self {
+            title: format!("WhiteR VE: {cluster}"),
+            body: what.to_string(),
+            severity: what.severity(),
+        }
+    }
+}
+
+/// Formats a provider-specific JSON payload.
+pub fn format_webhook_payload(target: &WebhookTarget, message: &WebhookMessage) -> Value {
+    let WebhookMessage {
+        title,
+        body,
+        severity,
+    } = message;
+    // Of ntfy, where 3 is normal, and Gotify, where phones make a sound from 4 on.
+    let (ntfy, gotify) = match severity {
+        Severity::Good => (3, 4),
+        Severity::Warning => (4, 7),
+        Severity::Critical => (5, 9),
+    };
     let mut map = Map::new();
     let mut set = |key: &str, value: Value| {
         map.insert(key.to_owned(), value);
@@ -118,24 +142,24 @@ pub fn format_webhook_payload(target: &WebhookTarget, event: &AlertEvent) -> Val
         }
         WebhookChannelKind::Ntfy => {
             set("topic", Value::from(target.ntfy_topic.clone()));
-            set("title", Value::from(title));
+            set("title", Value::from(title.as_str()));
             set("message", Value::from(body.as_str()));
-            set("priority", Value::from(4));
+            set("priority", Value::from(ntfy));
             set("tags", Value::from(vec!["whiter-ve", "alert"]));
         }
         WebhookChannelKind::Gotify => {
-            set("title", Value::from(title));
+            set("title", Value::from(title.as_str()));
             set("message", Value::from(body.as_str()));
-            set("priority", Value::from(7));
+            set("priority", Value::from(gotify));
         }
     }
     Value::Object(map)
 }
 
-/// Queues alerts for a background task that delivers them to all configured targets.
+/// Queues messages for a background task that delivers them to all configured targets.
 pub struct WebhookDispatcher {
     /// `None` when no targets are configured.
-    queue: Option<mpsc::Sender<AlertEvent>>,
+    queue: Option<mpsc::Sender<WebhookMessage>>,
     failures: Arc<AtomicU64>,
 }
 
@@ -167,22 +191,27 @@ impl WebhookDispatcher {
         let runtime = tokio::runtime::Handle::try_current().map_err(|err| {
             ApiError::Internal(format!("webhook delivery needs a Tokio runtime: {err}"))
         })?;
-        let (queue, events) = mpsc::channel(QUEUE_CAPACITY);
-        runtime.spawn(deliver_queued(http, targets, events, Arc::clone(&failures)));
+        let (queue, messages) = mpsc::channel(QUEUE_CAPACITY);
+        runtime.spawn(deliver_queued(
+            http,
+            targets,
+            messages,
+            Arc::clone(&failures),
+        ));
         Ok(Self {
             queue: Some(queue),
             failures,
         })
     }
 
-    /// Queues an alert without waiting. If delivery cannot keep up, the alert is dropped and
-    /// counted as a failure.
-    pub fn dispatch_alert(&self, event: &AlertEvent) {
+    /// Queues a message without waiting. If delivery cannot keep up, it is dropped and counted
+    /// as a failure.
+    pub fn dispatch(&self, cluster: &str, what: &NoticeKind) {
         if let Some(queue) = &self.queue
-            && queue.try_send(event.clone()).is_err()
+            && queue.try_send(WebhookMessage::new(cluster, what)).is_err()
         {
             self.failures.fetch_add(1, Ordering::Relaxed);
-            warn!(rule_id = %event.rule_id, "webhook queue is full, alert dropped");
+            warn!(%what, "webhook queue is full, message dropped");
         }
     }
 
@@ -195,18 +224,18 @@ impl WebhookDispatcher {
 async fn deliver_queued(
     http: reqwest::Client,
     targets: Vec<WebhookTarget>,
-    mut events: mpsc::Receiver<AlertEvent>,
+    mut messages: mpsc::Receiver<WebhookMessage>,
     failures: Arc<AtomicU64>,
 ) {
-    while let Some(event) = events.recv().await {
+    while let Some(message) = messages.recv().await {
         for target in &targets {
-            if let Err(err) = deliver(&http, target, &event).await {
+            if let Err(err) = deliver(&http, target, &message).await {
                 failures.fetch_add(1, Ordering::Relaxed);
                 warn!(
                     webhook = %target.name,
                     // The URL may contain a credential.
                     error = %err.without_url(),
-                    "failed to deliver alert webhook"
+                    "failed to deliver a webhook"
                 );
             }
         }
@@ -216,11 +245,11 @@ async fn deliver_queued(
 async fn deliver(
     http: &reqwest::Client,
     target: &WebhookTarget,
-    event: &AlertEvent,
+    message: &WebhookMessage,
 ) -> Result<(), reqwest::Error> {
     let mut request = http
         .post(&target.url)
-        .json(&format_webhook_payload(target, event));
+        .json(&format_webhook_payload(target, message));
     if let Some(token) = &target.bearer_token {
         request = request.bearer_auth(token);
     }
@@ -278,22 +307,16 @@ fn is_public_ipv4(ip: Ipv4Addr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
     use whiter_core::AlertMetric;
 
     use super::*;
 
-    fn event() -> AlertEvent {
-        AlertEvent {
-            id: Uuid::new_v4(),
-            rule_id: Uuid::new_v4(),
-            project_id: "prod-core".to_owned(),
-            node_name: "pve-01".to_owned(),
+    fn notice() -> NoticeKind {
+        NoticeKind::Alert {
+            node: "pve-01".to_owned(),
             metric: AlertMetric::CpuPct,
-            observed_value: 92.5,
+            value: 92.5,
             threshold: 85.0,
-            triggered_utc: "2026-12-24T00:00:00Z".to_owned(),
-            message: "Node pve-01 CPU usage reached 92.5% (threshold 85.0%)".to_owned(),
         }
     }
 
@@ -310,7 +333,8 @@ mod tests {
 
     #[test]
     fn formats_all_webhook_channel_payloads() {
-        let payload = |kind| format_webhook_payload(&target(kind, "https://example.com"), &event());
+        let message = WebhookMessage::new("home", &notice());
+        let payload = |kind| format_webhook_payload(&target(kind, "https://example.com"), &message);
 
         let tg = payload(WebhookChannelKind::Telegram);
         assert!(tg.get("text").is_some());
@@ -410,7 +434,7 @@ mod tests {
                 WebhookChannelKind::Slack,
                 "https://localhost:9/x",
             )])?;
-            dispatcher.dispatch_alert(&event());
+            dispatcher.dispatch("home", &notice());
             for _ in 0..200 {
                 if dispatcher.failure_count() > 0 {
                     break;

@@ -17,7 +17,8 @@ use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use whiter_core::{
-    AlertEvent, BoxedStream, ClusterNode, FlowEvent, Workload, WorkloadStatus, WorkloadUsage,
+    AlertEvent, BoxedStream, ClusterNode, FlowEvent, Notice, Workload, WorkloadStatus,
+    WorkloadUsage,
 };
 
 use crate::pinning::{is_pin_mismatch, public_tls_config};
@@ -66,6 +67,10 @@ pub enum LiveEvent {
         action: String,
         target: String,
         outcome: String,
+    },
+    /// People should hear about this.
+    NoticeAdded {
+        notice: Box<Notice>,
     },
     /// Of a newer server.
     #[serde(other)]

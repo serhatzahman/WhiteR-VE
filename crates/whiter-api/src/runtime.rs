@@ -16,11 +16,13 @@ use whiter_core::{
 use zeroize::Zeroizing;
 
 use crate::auth::Session;
+use crate::backup::place::FarRepositories;
 use crate::backup::recovery::Recoveries;
 use crate::copies::Copies;
 use crate::error::ApiError;
 use crate::migration::Migrations;
 use crate::network::NetworkRuntime;
+use crate::notices::NoticeRuntime;
 use crate::orchestrator::Orchestrator;
 use crate::tasks::Tasks;
 
@@ -52,6 +54,8 @@ pub(crate) struct RuntimeState {
     pub(crate) orchestrator: Orchestrator,
     pub(crate) copies: Copies,
     pub(crate) recoveries: Recoveries,
+    pub(crate) far_repositories: FarRepositories,
+    pub(crate) notices: NoticeRuntime,
     pub(crate) started: Instant,
     last_status: Mutex<Option<NodeStatus>>,
     /// What each workload had used when it was last looked at.
@@ -82,6 +86,8 @@ impl RuntimeState {
             orchestrator: Orchestrator::default(),
             copies: Copies::default(),
             recoveries: Recoveries::default(),
+            far_repositories: FarRepositories::default(),
+            notices: NoticeRuntime::default(),
             started: Instant::now(),
             last_status: Mutex::default(),
             last_usages: Mutex::default(),

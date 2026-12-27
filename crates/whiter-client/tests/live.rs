@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use whiter_client::{ApiRequest, ClientError, Consent, Guarded, LiveEvent, Method, WhiteRClient};
-use whiter_core::Workload;
+use whiter_core::{NoticeKind, Workload};
 
 use common::{Server, TestResult, approve_everything, profile, run};
 
@@ -88,7 +88,7 @@ fn consoles_need_an_approval_and_carry_bytes_both_ways() -> TestResult {
         ));
 
         let colleague = server.colleague().await?;
-        let approver = tokio::spawn(approve_everything(colleague, 2));
+        let approver = tokio::spawn(approve_everything(colleague.clone(), 2));
         let consent = Consent {
             wait: Duration::from_secs(30),
             always: false,
@@ -97,6 +97,15 @@ fn consoles_need_an_approval_and_carry_bytes_both_ways() -> TestResult {
             .client
             .call_guarded(&Guarded::display(&vm), consent, |_| {})
             .await?;
+        // The colleague hears about the request, whoever has asked does not have to.
+        let news = colleague.notices(0, Duration::from_secs(20)).await?;
+        let kinds: Vec<_> = news.notices.iter().map(|notice| &notice.what).collect();
+        assert!(
+            matches!(kinds[..], [NoticeKind::ApprovalWaiting { action, .. }] if action == "workload.exec"),
+            "{news:?}"
+        );
+        let own = server.client.notices(0, Duration::ZERO).await?;
+        assert!(own.last == news.last && own.notices.is_empty(), "{own:?}");
         // Whoever has the ticket may use it, once.
         let display = server.client.open_display(&permission).await?;
         assert!(server.client.open_display(&permission).await.is_err());

@@ -14,9 +14,10 @@ cargo run --release -p whiter-desktop
 - Seçilen iş yükünün sekmeleri: donanım, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Sunucular kartı yükü canlı veya son saat, gün, hafta, ay, yıl için gösterir.
 - **Topoloji**: sunucular, ağlar ve iş yükleri. Çalışan makine başka sunucuya sürüklenince oraya taşınır.
 - **Oluştur**: hazır imajdan, ISO'dan veya boş diskten sanal makine; sistem konteyneri; Compose stack'i.
+- **Uygulamalar**: [uygulama mağazası](Uygulamalar.md).
 - **Yedekleme**, **Ağ ve MCP**, **Ayarlar**: yedek depoları, planlar, ağlar, WireGuard, Tailscale, ters proxy, erişim anahtarları, kullanıcılar, kotalar, uyarılar, takvim, imajlar ve önyükleme ortamları.
 - `Ctrl+K` her iş yükünü ve her komutu bulur.
-- Onay gereken işler arka planda bekler. Başkalarının istekleri zil simgesindedir.
+- Onay gereken işler arka planda bekler. Başkalarının istekleri ve [bildirimler](Bildirimler.md) zil simgesindedir.
 - Giriş, istenirse işletim sisteminin kimlik deposunda saklanır.
 
 <table><tr>

@@ -20,12 +20,15 @@ use tokio::sync::broadcast::error::RecvError;
 use tracing::debug;
 use uuid::Uuid;
 use whiter_audit::AuditOutcome;
-use whiter_core::{AlertEvent, ClusterNode, UserRole, Workload, WorkloadStatus, WorkloadUsage};
+use whiter_core::{
+    AlertEvent, ClusterNode, Notice, UserRole, Workload, WorkloadStatus, WorkloadUsage,
+};
 
 use crate::AppState;
 use crate::auth::{AuthContext, Session, is_via_mcp, reject_pending_password_change};
 use crate::error::ApiError;
 use crate::network::Flow;
+use crate::notices;
 use crate::request::RequestMeta;
 use crate::runtime::WS_TICKET_TTL;
 
@@ -63,6 +66,10 @@ pub enum TelemetryEvent {
     },
     AlertTriggered {
         event: AlertEvent,
+    },
+    /// Something that people should hear about.
+    NoticeAdded {
+        notice: Notice,
     },
     /// Only sent to clients that connect with `?flows=true`.
     FlowObserved {
@@ -354,6 +361,7 @@ fn event_visible_to(event: &TelemetryEvent, auth: &AuthContext) -> bool {
         | TelemetryEvent::WorkloadDeleted { project_id, .. } => auth.can_access_project(project_id),
         TelemetryEvent::FlowObserved { flow } => auth.can_access_project(&flow.project_id),
         TelemetryEvent::AlertTriggered { event } => auth.can_access_project(&event.project_id),
+        TelemetryEvent::NoticeAdded { notice } => notices::is_for(notice, auth),
         TelemetryEvent::AuditAppended { .. } => auth.role == UserRole::Admin,
     }
 }

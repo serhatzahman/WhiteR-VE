@@ -1,11 +1,13 @@
 //! Everything that is asked before something changes.
 
+pub mod apps;
 mod backup;
 mod create;
 mod network;
 mod settings;
 mod workload;
 
+use serde_json::Value;
 use uuid::Uuid;
 use whiter_client::{ApiRequest, BackupRef, Method};
 use whiter_core::{SecretKind, Workload};
@@ -29,6 +31,9 @@ pub enum New {
 #[derive(Debug, Clone)]
 pub enum Dialog {
     Create(New),
+    /// By the id of the application.
+    InstallApp(String),
+    UpdateStack(u32),
     Stop(u32),
     Isolate(u32),
     Rescue(u32),
@@ -58,6 +63,8 @@ pub enum Dialog {
     ConfirmSecondFactor,
 
     Repository,
+    /// Name and settings of a repository on an SSH server, and the key of the server.
+    TrustHost(String, Value, String),
     ForgetRepository(String),
     CopyRepository(String),
     Plan,
@@ -105,6 +112,7 @@ impl Dialog {
                 Topic::Pools,
                 Topic::Networks,
             ],
+            Self::InstallApp(_) => &[Topic::Apps, Topic::Pools],
             Self::Rescue(_) => &[Topic::Library, Topic::Catalog],
             Self::Attach(_) => &[Topic::Pools, Topic::Networks],
             Self::MoveDisk(..) | Self::Benchmark(_) => &[Topic::Pools],
@@ -124,6 +132,8 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
     };
     match dialog {
         Dialog::Create(new) => Some(maker.create(*new)),
+        Dialog::InstallApp(id) => maker.install_app(id),
+        Dialog::UpdateStack(vmid) => maker.update_stack(*vmid),
         Dialog::Stop(vmid) => maker.stop(*vmid),
         Dialog::Isolate(vmid) => maker.isolate(*vmid),
         Dialog::Rescue(vmid) => maker.rescue(*vmid),
@@ -150,6 +160,7 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
         Dialog::ConfirmSecondFactor => Some(maker.confirm_second_factor()),
 
         Dialog::Repository => Some(maker.repository()),
+        Dialog::TrustHost(name, settings, key) => Some(maker.trust_host(name, settings, key)),
         Dialog::ForgetRepository(name) => Some(maker.forget_repository(name)),
         Dialog::CopyRepository(name) => Some(maker.copy_repository(name)),
         Dialog::Plan => Some(maker.plan()),

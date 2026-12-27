@@ -14,6 +14,8 @@ whiterctl history 120 --range week  # ne kadar kaynak kullandığı
 whiterctl networks --addresses      # hangi adresin kimde olduğu
 whiterctl approvals list            # başkalarının onay bekleyen istekleri
 whiterctl approvals approve 3f2a    # kimliğin başı yeterli
+whiterctl apps install jellyfin --project web --pool tank   # uygulama mağazasından
+whiterctl notices --follow          # sorunlar, oldukça
 whiterctl api GET storage/pools     # kendi komutu olmayan her şey
 ```
 

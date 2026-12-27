@@ -1,6 +1,7 @@
 //! Changes to the cluster, which may take long or need the approval of someone else.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -47,8 +48,11 @@ pub struct Reveal {
 /// Says in a few words what the answer means.
 pub type Summary = fn(&Translator, &Value) -> String;
 
+/// A question that needs an answer of the server first.
+pub type Ask = Arc<dyn Fn(&Value) -> Option<Dialog> + Send + Sync>;
+
 /// Steps that belong together. Each one waits for those before it.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Operation {
     pub title: String,
     pub calls: Vec<Call>,
@@ -56,6 +60,8 @@ pub struct Operation {
     pub outdated: Vec<Topic>,
     pub reveal: Option<Reveal>,
     pub summary: Option<Summary>,
+    /// Asks about the answer before anything else happens.
+    pub ask: Option<Ask>,
 }
 
 impl Operation {
@@ -66,6 +72,7 @@ impl Operation {
             outdated: vec![Topic::Workloads],
             reveal: None,
             summary: None,
+            ask: None,
         }
     }
 
@@ -85,6 +92,12 @@ impl Operation {
         self
     }
 
+    #[must_use]
+    pub fn asks(mut self, ask: Ask) -> Self {
+        self.ask = Some(ask);
+        self
+    }
+
     /// Runs after the other steps.
     #[must_use]
     pub fn then(mut self, call: Call) -> Self {
@@ -96,6 +109,13 @@ impl Operation {
     pub fn summed_up(mut self, summary: Summary) -> Self {
         self.summary = Some(summary);
         self
+    }
+}
+
+impl std::fmt::Debug for Operation {
+    /// The calls can contain secrets.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Operation({})", self.title)
     }
 }
 

@@ -102,6 +102,8 @@ pub struct StackSecrets {
     pub secrets: BTreeMap<String, Zeroizing<String>>,
     /// Passwords by vault entry.
     pub registry_passwords: BTreeMap<Uuid, Zeroizing<String>>,
+    /// Looks for newer versions of images that are there already.
+    pub refresh_images: bool,
 }
 
 /// State of one service of a stack.

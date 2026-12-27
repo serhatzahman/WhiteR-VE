@@ -1,6 +1,7 @@
 //! REST handlers grouped by resource.
 
 pub(crate) mod accounts;
+pub(crate) mod apps;
 pub(crate) mod automation;
 pub(crate) mod cluster;
 pub(crate) mod containers;

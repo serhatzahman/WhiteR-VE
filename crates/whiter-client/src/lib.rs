@@ -27,9 +27,10 @@ pub use crate::approval::{Consent, Guarded, OpenRequests};
 pub use crate::backups::{BackupPoint, BackupRef, StoredBackups};
 pub use crate::live::{Console, ConsoleInput, ConsoleOutput, LiveEvent, LiveEvents, ObservedFlow};
 pub use crate::models::{
-    AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, DiskHealth, Energy,
-    EnergyPrice, HostHealth, Lease, LibraryItem, NetworkState, Plan, Policy, Recovery, Repository,
-    RouteState, Schedule, ServerTask, TokenState, TunnelState,
+    AppOffer, AppSetting, AppSettingKind, AuditPage, AuditRecord, BootEnvironment, CatalogItem,
+    Certificate, Details, DiskHealth, Energy, EnergyPrice, HostHealth, InstalledApp, InstalledLink,
+    Lease, LibraryItem, NetworkState, Notices, Plan, Policy, Recovery, RemotePlace, Repository,
+    RouteState, Schedule, ServerTask, TokenState, TunnelState, Words,
 };
 pub use crate::pinning::{SeenCertificate, fingerprint, is_pin_mismatch, pinned_tls_config};
 pub use crate::profiles::{ConnectionOptions, Profiles, SavedCluster, parse_addresses};
@@ -39,6 +40,8 @@ pub use whiter_core::{ClusterNode, JitApproval, JitApprovalStatus, UserPublicVie
 
 /// How long an address may take to answer before the next one is tried.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// How much longer than asked for the answer about notices may take.
+const NOTICE_DELAY: Duration = Duration::from_secs(30);
 const TASK_POLL: Duration = Duration::from_millis(700);
 
 #[derive(Debug, Error)]
@@ -409,6 +412,17 @@ impl WhiteRClient {
         self.call(&ApiRequest::new(Method::PUT, &path).body(body))
             .await?;
         Ok(())
+    }
+
+    /// What people should hear about, after the notice with the number `after`. If there is
+    /// nothing, the server only answers once there is, or after `wait`.
+    pub async fn notices(&self, after: u64, wait: Duration) -> Result<Notices, ClientError> {
+        let request = ApiRequest::get(&["notices"])
+            .query("after", after.to_string())
+            .query("wait", wait.as_secs().to_string());
+        // A phone that has changed its network does not notice that the old connection is dead.
+        let answer = tokio::time::timeout(wait + NOTICE_DELAY, self.read(&request)).await;
+        answer.map_err(|_| ClientError::Unreachable(self.endpoint.clone()))?
     }
 
     /// Reads something whose form is known.

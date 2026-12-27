@@ -8,6 +8,7 @@ mod cluster;
 mod keys;
 mod live;
 mod models;
+mod notices;
 mod screen;
 mod terminal;
 
@@ -21,6 +22,7 @@ pub use crate::cluster::{
 pub use crate::keys::{HeldKeys, Keyboard, SpecialKey};
 pub use crate::live::{Change, LiveFeed};
 pub use crate::models::*;
+pub use crate::notices::{Happening, News, NoticeAccess, NoticeItem, Urgency};
 pub use crate::screen::{Frame, RemoteDesktop, ScreenConsole, ScreenStatus};
 pub use crate::terminal::{
     TerminalConsole, TerminalLine, TerminalRun, TerminalStatus, TerminalView,

@@ -14,10 +14,11 @@ cargo run --release -p whiter-desktop
 - A workload has tabs for its hardware, [graphs, snapshots](Snapshots-and-Graphs.md), backups, and the audit log. The card of the hosts shows the load right now or in the last hour, day, week, month, or year.
 - **Topology**: hosts, networks, and workloads. A running VM that is dropped on another host moves there.
 - **Create**: machines from images, installation media, or empty, system containers, and Compose stacks. Memory is entered in `GB` or `MB`. Keys and passwords come from the vault. Images of the catalog are loaded and checked if they are missing.
+- **Apps**: the [app store](Apps.md).
 - **Backup**, **Network**, and **Settings** cover repositories, plans, restores, bridges, WireGuard, Tailscale, reverse proxy, API tokens, accounts, quotas, alerts, calendar, library, and boot environments.
 - `Ctrl+K` finds every workload and every command. Two themes, seven accent colors, Turkish, and English can be changed at any time.
 - The login is kept in the credential store of the operating system if that is wanted. Preferences are in `desktop.json` next to `clusters.json`, without any secret.
-- Whatever needs an approval waits for it in the background. Requests of others are behind the bell.
+- Whatever needs an approval waits for it in the background. Requests of others and [notices](Notifications.md) are behind the bell.
 
 <table><tr>
 <td width="50%" align="center"><img src="images/en/desktop-create-vm.webp" alt="Creating a virtual machine"><br><sub>Creating a virtual machine</sub></td>

@@ -1,0 +1,54 @@
+id: navidrome
+name: Navidrome
+category: media
+about:
+  en: "Streams your own music collection to the browser and to many apps for phones."
+  tr: "Kendi müzik arşivinizi tarayıcıya ve birçok telefon uygulamasına yayınlar."
+website: https://www.navidrome.org
+vcpus: 2
+memory_mib: 1024
+disk_gib: 50
+links:
+  - { port: PORT }
+  - { port: FILES_PORT, name: { en: Files, tr: Dosyalar } }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "4533"
+  - name: FILES_PORT
+    label: { en: Port for uploading files, tr: Dosya yükleme portu }
+    kind: port
+    default: "4534"
+  - name: files_password
+    label: { en: Password for uploading files, tr: Dosya yükleme parolası }
+    kind: password
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+after:
+  en: "Copy your files into the page for files, where the account is called admin."
+  tr: "Dosyalarınızı dosya sayfasına yükleyin; oradaki hesabın adı admin."
+compose: |
+  services:
+    navidrome:
+      image: docker.io/deluan/navidrome:latest
+      restart: unless-stopped
+      environment: { TZ: "${TZ}", ND_SCANNER_SCHEDULE: "@every 1h" }
+      ports: ["${PORT}:4533"]
+      volumes: ["data:/data", "media:/music:ro"]
+    files:
+      image: docker.io/gtstef/filebrowser:stable-slim
+      restart: unless-stopped
+      user: "0:0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - FILEBROWSER_ADMIN_PASSWORD="$$(cat /run/secrets/files_password)" exec ./filebrowser
+      environment: { TZ: "${TZ}" }
+      ports: ["${FILES_PORT}:80"]
+      volumes: ["media:/srv", "files:/home/filebrowser/data"]
+      secrets: [files_password]
+  volumes: { data: {}, media: {}, files: {} }
+  secrets:
+    files_password: { external: true }

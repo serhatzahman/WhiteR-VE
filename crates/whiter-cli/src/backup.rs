@@ -7,9 +7,11 @@ use clap::{Args, Subcommand};
 use serde_json::{Map, Value};
 use tokio::io::AsyncWriteExt;
 use whiter_client::{ApiRequest, BackupRef, Guarded, Method};
+use zeroize::Zeroizing;
 
 use crate::Session;
-use crate::output::{confirm, size, table, write};
+use crate::connect::read_password;
+use crate::output::{confirm, note, size, table, write};
 
 /// Which backup is meant.
 #[derive(Args)]
@@ -54,10 +56,66 @@ pub struct RestoreArgs {
     no_settle: bool,
 }
 
+/// Where the backups go: --path, --s3, or --sftp.
+#[derive(Args)]
+pub struct AddArgs {
+    name: String,
+    /// Directory on the host.
+    #[arg(long, conflicts_with_all = ["s3", "sftp"], required_unless_present_any = ["s3", "sftp"])]
+    path: Option<String>,
+    /// All hosts see the same directory.
+    #[arg(long, requires = "path")]
+    shared: bool,
+    /// Address of object storage, such as https://s3.eu-central-1.amazonaws.com.
+    #[arg(long, requires_all = ["bucket", "access_key"], conflicts_with = "sftp")]
+    s3: Option<String>,
+    #[arg(long, requires = "s3")]
+    bucket: Option<String>,
+    /// Folder in the bucket.
+    #[arg(long, requires = "s3")]
+    prefix: Option<String>,
+    /// Needed if the address does not contain it.
+    #[arg(long, requires = "s3")]
+    region: Option<String>,
+    /// The secret key is asked for.
+    #[arg(long, requires = "s3")]
+    access_key: Option<String>,
+    /// SSH server and folder, such as u1@nas.lan:backups. A password is asked for.
+    #[arg(long)]
+    sftp: Option<String>,
+    #[arg(long, requires = "sftp", default_value_t = 22)]
+    port: u16,
+    /// Private key to use instead of a password.
+    #[arg(long, requires = "sftp")]
+    key_file: Option<PathBuf>,
+    /// Fingerprint of the key of the server, which is shown otherwise.
+    #[arg(long, requires = "sftp")]
+    host_key: Option<String>,
+    #[arg(long, default_value_t = 3)]
+    last: u16,
+    #[arg(long, default_value_t = 7)]
+    daily: u16,
+    #[arg(long, default_value_t = 4)]
+    weekly: u16,
+    #[arg(long, default_value_t = 6)]
+    monthly: u16,
+    /// Days for which nobody can delete a new backup.
+    #[arg(long, default_value_t = 0)]
+    protect_days: u16,
+    /// The repository exists already, and its recovery key is in this file.
+    #[arg(long)]
+    recovery_key_file: Option<PathBuf>,
+    /// Read the secret from the standard input.
+    #[arg(long)]
+    secret_stdin: bool,
+}
+
 #[derive(Subcommand)]
 pub enum BackupCommand {
     /// Show the repositories.
     Repositories,
+    /// Add a repository, or change the settings of a known one.
+    Add(Box<AddArgs>),
     /// Show the backups in a repository.
     List { repository: String },
     /// Back a workload up now.
@@ -167,6 +225,120 @@ fn repository(name: &str, method: Method, rest: &[&str]) -> ApiRequest {
     )
 }
 
+fn read_text(path: &Path) -> Result<Zeroizing<String>> {
+    let text = std::fs::read_to_string(path);
+    let text = text.with_context(|| format!("failed to read {}", path.display()))?;
+    Ok(Zeroizing::new(text))
+}
+
+/// Settings of a place outside of the host, and the login for it.
+async fn far_place(session: &Session, args: &AddArgs) -> Result<(Value, Value)> {
+    let ask = |what: &str| read_password(what, args.secret_stdin);
+    if let Some(endpoint) = &args.s3 {
+        let place = [
+            ("kind", Some("s3")),
+            ("endpoint", Some(endpoint.as_str())),
+            ("bucket", args.bucket.as_deref()),
+            ("prefix", Some(args.prefix.as_deref().unwrap_or_default())),
+            ("region", args.region.as_deref()),
+        ];
+        let secret = ask("Secret key: ")?;
+        let access = [
+            ("access_key", args.access_key.as_deref()),
+            ("secret_key", Some(secret.as_str())),
+        ];
+        return Ok((place.into_iter().collect(), access.into_iter().collect()));
+    }
+    let address = args.sftp.as_deref().unwrap_or_default();
+    let (user, rest) = address
+        .split_once('@')
+        .context("expected user@server:folder")?;
+    // Addresses of version 6 have colons themselves.
+    let parts = match rest.strip_prefix('[') {
+        Some(rest) => rest.split_once("]:"),
+        None => rest.split_once(':'),
+    };
+    let (host, directory) = parts.context("expected user@server:folder")?;
+    let host_key = match &args.host_key {
+        Some(key) => key.clone(),
+        None => {
+            let server = Value::from_iter([
+                ("host", Value::from(host)),
+                ("port", Value::from(args.port)),
+            ]);
+            let request = ApiRequest::new(Method::POST, &["backup", "host-key"]).body(server);
+            let answer = session.client.call(&request).await?;
+            let key = answer.get("host_key").and_then(Value::as_str);
+            let key = key.context("the server has not shown its key")?.to_owned();
+            confirm(
+                &format!("{host} shows the key {key}. Is it the right one?"),
+                false,
+            )?;
+            key
+        }
+    };
+    let place = Value::from_iter([
+        ("kind", Value::from("sftp")),
+        ("host", Value::from(host)),
+        ("port", Value::from(args.port)),
+        ("user", Value::from(user)),
+        ("directory", Value::from(directory)),
+        ("host_key", Value::from(host_key)),
+    ]);
+    let access = match &args.key_file {
+        None => Value::from_iter([("password", ask("Password: ")?.as_str())]),
+        Some(path) => {
+            let key = read_text(path)?;
+            let passphrase = match key.contains("ENCRYPTED") {
+                true => Some(ask("Passphrase of the key: ")?),
+                false => None,
+            };
+            let passphrase = passphrase.as_ref().map(|text| text.as_str());
+            Value::from_iter([
+                ("private_key", Some(key.as_str())),
+                ("passphrase", passphrase),
+            ])
+        }
+    };
+    Ok((place, access))
+}
+
+async fn add(session: &Session, args: AddArgs) -> Result<()> {
+    let (remote, access) = match &args.path {
+        Some(_) => (Value::Null, Value::Null),
+        None => far_place(session, &args).await?,
+    };
+    let retention = [
+        ("last", args.last),
+        ("daily", args.daily),
+        ("weekly", args.weekly),
+        ("monthly", args.monthly),
+    ];
+    let recovery_key = args.recovery_key_file.as_deref().map(read_text);
+    let recovery_key = recovery_key.transpose()?;
+    let body = Value::from_iter([
+        ("path", Value::from(args.path)),
+        ("remote", remote),
+        ("access", access),
+        ("shared", Value::from(args.shared)),
+        ("retention", Value::from_iter(retention)),
+        ("protect_days", Value::from(args.protect_days)),
+        (
+            "recovery_key",
+            Value::from(recovery_key.as_ref().map(|key| key.trim().to_owned())),
+        ),
+    ]);
+    let request = repository(&args.name, Method::PUT, &[]).body(body);
+    let answer = session.run(&request).await?;
+    let sentence = format!("Repository {} can be used.", args.name);
+    session.format.done(&sentence, &answer)?;
+    if let Some(key) = answer.get("recovery_key").and_then(Value::as_str) {
+        note(&format!("Its recovery key is not shown again: {key}"));
+        note("Without it the backups are lost if the cluster is lost. Keep it somewhere else.");
+    }
+    Ok(())
+}
+
 pub async fn run(session: &Session, command: BackupCommand) -> Result<()> {
     let format = session.format;
     match command {
@@ -184,6 +356,7 @@ pub async fn run(session: &Session, command: BackupCommand) -> Result<()> {
             ];
             format.list(&columns, &session.client.call(&request).await?)
         }
+        BackupCommand::Add(args) => add(session, *args).await,
         BackupCommand::List { repository: name } => list(session, &name).await,
         BackupCommand::Run {
             vmid,

@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, StatusCode};
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use uuid::Uuid;
-use whiter_core::{CoreError, JitApproval, JitApprovalStatus, Records};
+use whiter_core::{CoreError, JitApproval, JitApprovalStatus, NoticeKind, Records};
 use whiter_ha::VApp;
 
 use crate::AppState;
@@ -234,6 +234,26 @@ impl AppState {
         }
     }
 
+    /// Names instead of ids, for people who are only told about it.
+    fn describe_target(&self, target: &str) -> Result<String, ApiError> {
+        let (kind, rest) = target.split_once(':').unwrap_or_default();
+        if kind == "vapp" {
+            let app: Option<VApp> = self.store.record(rest)?;
+            return Ok(app.map_or_else(|| rest.to_owned(), |app| app.name));
+        }
+        let workloads = self.store.list_workloads()?;
+        let known = workloads.iter().find_map(|workload| {
+            let (_, part) = rest.split_once(&workload.id.to_string())?;
+            let name = format!("{} ({})", workload.name, workload.vmid);
+            Some(match part.strip_prefix('/') {
+                // A disk or a snapshot.
+                Some(part) if kind == "workload" => format!("{name}, {part}"),
+                _ => name,
+            })
+        });
+        Ok(known.unwrap_or_else(|| rest.to_owned()))
+    }
+
     fn checked_workload_target(&self, req: &CreateJitRequest) -> Result<String, ApiError> {
         let target = req.target.strip_prefix(TARGET_PREFIX).unwrap_or_default();
         let is_detach = req.action == ACTION_DETACH;
@@ -340,13 +360,18 @@ pub(crate) async fn create(
         expires_utc: (now + Duration::seconds(ttl_secs)).to_rfc3339(),
     };
     let scope = AuditScope::begin(&state, &auth, &approval.project_id, ACTION, &audit_target)?;
-    scope.finish(
-        state
-            .store
-            .create_jit_approval(&approval)
-            .map(|()| (StatusCode::CREATED, Json(approval)))
-            .map_err(ApiError::from),
-    )
+    let described = state.describe_target(&approval.target)?;
+    let created = state.store.create_jit_approval(&approval);
+    scope.finish(created.map_err(ApiError::from))?;
+    let waiting = NoticeKind::ApprovalWaiting {
+        ticket: id,
+        requested_by: approval.requested_by.clone(),
+        action: approval.action.clone(),
+        target: described,
+        expires_utc: approval.expires_utc.clone(),
+    };
+    state.note(&approval.project_id, &waiting);
+    Ok((StatusCode::CREATED, Json(approval)))
 }
 
 pub(crate) async fn approve(

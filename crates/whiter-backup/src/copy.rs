@@ -1,6 +1,7 @@
 //! Moves the content of disks to where copies are kept, and back.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::pin::pin;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -19,6 +20,7 @@ use crate::store::{PointStore, Protection};
 const BATCH: usize = 8;
 /// Hides the delay of long distances.
 const PARALLEL_UPLOADS: usize = 4;
+const PARALLEL_LOADS: usize = 4;
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> CoreResult<T> + Send + 'static,
@@ -183,20 +185,26 @@ pub async fn fill_disk(
             image.id
         )));
     }
-    for ((offset, length), chunk) in pieces(image.bytes).zip(&image.chunks) {
-        match chunk {
+    let load = |((offset, length), chunk): ((u64, usize), Option<Digest>)| async move {
+        let Some(digest) = chunk else {
+            return Ok((offset, length, None));
+        };
+        let shelf = shelf.clone();
+        let content = blocking(move || shelf.store.chunk(&shelf.source, workload, digest)).await?;
+        if content.len() != length {
+            return Err(CoreError::Storage(format!(
+                "chunk {digest} does not have the expected size"
+            )));
+        }
+        Ok((offset, length, Some(content)))
+    };
+    let chunks = pieces(image.bytes).zip(image.chunks.iter().copied());
+    // Loaded ahead, because the copy may be far away, but written in order.
+    let mut chunks = pin!(stream::iter(chunks).map(load).buffered(PARALLEL_LOADS));
+    while let Some((offset, length, content)) = chunks.try_next().await? {
+        match content {
             None => disk.write_zeroes(offset, length).await?,
-            Some(digest) => {
-                let (shelf, digest) = (shelf.clone(), *digest);
-                let content =
-                    blocking(move || shelf.store.chunk(&shelf.source, workload, digest)).await?;
-                if content.len() != length {
-                    return Err(CoreError::Storage(format!(
-                        "chunk {digest} does not have the expected size"
-                    )));
-                }
-                disk.write(offset, &content).await?;
-            }
+            Some(content) => disk.write(offset, &content).await?,
         }
         progress.advance(length as u64);
     }

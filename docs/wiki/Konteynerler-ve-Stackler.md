@@ -19,6 +19,8 @@ Her konteynerin ve stack'in kendi diski, kendi yetkisiz kullanıcı aralığı, 
 
 ![Compose dosyasından stack oluşturma](images/tr/desktop-create-stack.webp)
 
+Bilinen programlar için dosya gerekmez, onlar [uygulama mağazasındadır](Uygulamalar.md).
+
 Stack, bir Compose dosyasını Podman ile çalıştırır.
 
 - Yeni sürüm yüklenirken önce imajlar indirilir; indirme başarısız olursa hiçbir şey değişmez. Sonra yalnızca farklı olan servisler yenilenir. Birimler (volume) korunur.

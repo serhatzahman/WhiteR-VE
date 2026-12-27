@@ -55,7 +55,10 @@ fn change(event: LiveEvent) -> Option<Change> {
         },
         LiveEvent::AuditAppended { action, .. } if action.starts_with("jit.") => Change::Approvals,
         LiveEvent::AuditAppended { .. } => Change::Audit,
-        LiveEvent::FlowObserved { .. } | LiveEvent::Unknown => return None,
+        // These are for the notifications of the phone.
+        LiveEvent::NoticeAdded { .. } | LiveEvent::FlowObserved { .. } | LiveEvent::Unknown => {
+            return None;
+        }
     })
 }
 

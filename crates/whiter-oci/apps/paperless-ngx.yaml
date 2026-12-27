@@ -1,0 +1,84 @@
+id: paperless-ngx
+name: Paperless-ngx
+category: documents
+about:
+  en: "Scanned letters and invoices, read by text recognition and found within seconds."
+  tr: "Taranmış mektup ve faturalar yazıya çevrilir, saniyeler içinde bulunur."
+website: https://docs.paperless-ngx.com
+vcpus: 2
+memory_mib: 3072
+disk_gib: 40
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8010"
+  - name: ADMIN_USER
+    label: { en: Name of the first account, tr: İlk hesabın adı }
+    kind: text
+    default: admin
+  - name: admin_password
+    label: { en: Password of the first account, tr: İlk hesabın parolası }
+    kind: password
+  - name: LANGUAGE
+    label: { en: Language of the documents, tr: Belgelerin dili }
+    kind: choice
+    options: [eng, tur, deu, fra, spa, ita, nld, por, rus, ara]
+    default: eng
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+  - name: database_password
+    kind: generated
+  - name: secret_key
+    kind: generated
+compose: |
+  services:
+    paperless:
+      image: ghcr.io/paperless-ngx/paperless-ngx:latest
+      restart: unless-stopped
+      depends_on:
+        database: { condition: service_healthy }
+        cache: { condition: service_healthy }
+      environment:
+        PAPERLESS_REDIS: redis://cache:6379
+        PAPERLESS_DBENGINE: postgresql
+        PAPERLESS_DBHOST: database
+        PAPERLESS_DBPASS_FILE: /run/secrets/database_password
+        PAPERLESS_SECRET_KEY_FILE: /run/secrets/secret_key
+        PAPERLESS_ADMIN_USER: "${ADMIN_USER}"
+        PAPERLESS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+        PAPERLESS_OCR_LANGUAGE: "${LANGUAGE}"
+        PAPERLESS_OCR_LANGUAGES: "${LANGUAGE}"
+        PAPERLESS_TIME_ZONE: "${TZ}"
+      ports: ["${PORT}:8000"]
+      volumes: ["data:/usr/src/paperless/data", "media:/usr/src/paperless/media"]
+      secrets: [database_password, admin_password, secret_key]
+    database:
+      image: docker.io/library/postgres:18-alpine
+      restart: unless-stopped
+      environment:
+        POSTGRES_DB: paperless
+        POSTGRES_USER: paperless
+        POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+      volumes: ["database:/var/lib/postgresql"]
+      secrets: [database_password]
+      shm_size: 128m
+      healthcheck:
+        test: ["CMD", "pg_isready", "--username=paperless"]
+        interval: 10s
+        start_period: 60s
+    cache:
+      image: docker.io/valkey/valkey:9-alpine
+      restart: unless-stopped
+      volumes: ["cache:/data"]
+      healthcheck:
+        test: ["CMD", "valkey-cli", "ping"]
+        interval: 10s
+  volumes: { data: {}, media: {}, database: {}, cache: {} }
+  secrets:
+    database_password: { external: true }
+    admin_password: { external: true }
+    secret_key: { external: true }

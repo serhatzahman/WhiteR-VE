@@ -11,7 +11,7 @@ use serde_json::Value;
 use tracing::{debug, warn};
 use uuid::Uuid;
 use whiter_backup::{Point, Shelf, copy_point, validate_name};
-use whiter_core::{CoreResult, Progress, Record, Records, Workload};
+use whiter_core::{CoreResult, NoticeKind, Progress, Record, Records, Workload};
 use whiter_ha::Calendar;
 
 use super::recovery::{TestResult, TestSettings};
@@ -380,7 +380,11 @@ impl AppState {
             if let Some(reason) = &failure {
                 warn!(vmid, plan, reason, "a planned backup has failed");
             }
-            self.note_result(plan, &subject, begun, failure, result.as_ref().ok());
+            self.note_result(plan, &subject, begun, failure.clone(), result.as_ref().ok());
+            if let Ok(Some(workload)) = self.store.get_workload(vmid) {
+                let about = (workload.name.as_str(), workload.project_id.as_str());
+                self.tell_result(about, plan, failure, result.as_ref().ok());
+            }
         }
         result
     }
@@ -430,6 +434,31 @@ impl AppState {
         if let Err(err) = noted {
             // The plan may have been deleted in the meantime.
             debug!(plan, subject, error = %err, "the result of a backup could not be stored");
+        }
+    }
+
+    /// Nobody watches a plan, so people are told if something was wrong.
+    fn tell_result(
+        &self,
+        (name, project_id): (&str, &str),
+        plan: &str,
+        failure: Option<String>,
+        done: Option<&BackedUp>,
+    ) {
+        let (name, plan) = (name.to_owned(), plan.to_owned());
+        if let Some(reason) = failure {
+            let what = NoticeKind::BackupFailed { name, plan, reason };
+            return self.note(project_id, &what);
+        }
+        let Some(done) = done else { return };
+        if let Some(reason) = done.copy_error.clone() {
+            let (name, plan) = (name.clone(), plan.clone());
+            let what = NoticeKind::CopyFailed { name, plan, reason };
+            self.note(project_id, &what);
+        }
+        if let Some(reason) = done.test.as_ref().and_then(TestResult::failure) {
+            let what = NoticeKind::TestFailed { name, plan, reason };
+            self.note(project_id, &what);
         }
     }
 
@@ -540,7 +569,8 @@ impl AppState {
                 if let Some(reason) = &failure {
                     warn!(plan = plan.name, reason, "failed to back up the settings");
                 }
-                self.note_result(&plan.name, &subject, now, failure, None);
+                self.note_result(&plan.name, &subject, now, failure.clone(), None);
+                self.tell_result((&self.node, "*"), &plan.name, failure, None);
             }
         }
         Ok(())

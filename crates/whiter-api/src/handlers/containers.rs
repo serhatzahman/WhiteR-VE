@@ -165,17 +165,44 @@ pub(crate) async fn deploy(
     const ACTION: &str = "workload.deploy";
     let workload = load_operable(&state, &auth, vmid, ACTION)?;
     let Some(existing) = &workload.stack else {
-        return Err(ApiError::Conflict(format!(
-            "workload {vmid} is not a stack of services"
-        )));
+        return Err(not_a_stack(vmid));
     };
     let stack = req.into_config(Some(existing.disk.clone()))?;
     let mut changed = workload.clone();
     changed.stack = Some(stack.clone());
     validate_workload(&changed)?;
+    redeploy(&state, &auth, workload, stack, false, ACTION)
+}
 
+/// Gets the newest images of a stack in the background, and replaces the services that have one.
+pub(crate) async fn update(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(vmid): Path<u32>,
+) -> Result<(StatusCode, Json<Task>), ApiError> {
+    const ACTION: &str = "workload.update";
+    let workload = load_operable(&state, &auth, vmid, ACTION)?;
+    let Some(stack) = workload.stack.clone() else {
+        return Err(not_a_stack(vmid));
+    };
+    redeploy(&state, &auth, workload, stack, true, ACTION)
+}
+
+fn not_a_stack(vmid: u32) -> ApiError {
+    ApiError::Conflict(format!("workload {vmid} is not a stack of services"))
+}
+
+fn redeploy(
+    state: &AppState,
+    auth: &AuthContext,
+    workload: Workload,
+    stack: StackConfig,
+    refresh_images: bool,
+    action: &str,
+) -> Result<(StatusCode, Json<Task>), ApiError> {
+    let vmid = workload.vmid;
     let (project, target) = (&workload.project_id, audit_target(&workload));
-    let scope = AuditScope::begin(&state, &auth, project, ACTION, &target)?;
+    let scope = AuditScope::begin(state, auth, project, action, &target)?;
     let operation_state = state.clone();
     Ok(state.runtime.tasks.spawn(scope, |_| async move {
         let state = operation_state;
@@ -186,7 +213,8 @@ pub(crate) async fn deploy(
             .filter(|current| current.id == workload.id)
             .ok_or_else(|| not_found(vmid))?;
         ensure_changeable(&current)?;
-        let secrets = read_stack_secrets(&state, &current.project_id, &stack).await?;
+        let mut secrets = read_stack_secrets(&state, &current.project_id, &stack).await?;
+        secrets.refresh_images = refresh_images;
         state
             .hypervisor
             .deploy_stack(vmid, current.id, &stack, &secrets)

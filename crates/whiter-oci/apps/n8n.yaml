@@ -1,0 +1,34 @@
+id: n8n
+name: n8n
+category: automation
+about:
+  en: "Connects services and automates tasks, by drawing instead of programming."
+  tr: "Hizmetleri birbirine bağlar, işleri program yazmadan çizerek otomatikleştirir."
+website: https://n8n.io
+vcpus: 2
+memory_mib: 2048
+disk_gib: 10
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "5678"
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+compose: |
+  services:
+    n8n:
+      image: docker.io/n8nio/n8n:2
+      restart: unless-stopped
+      environment:
+        GENERIC_TIMEZONE: "${TZ}"
+        TZ: "${TZ}"
+        # Otherwise nobody can sign in without https.
+        N8N_SECURE_COOKIE: "false"
+        N8N_DIAGNOSTICS_ENABLED: "false"
+      ports: ["${PORT}:5678"]
+      volumes: ["data:/home/node/.n8n"]
+  volumes: { data: {} }

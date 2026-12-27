@@ -145,6 +145,13 @@ fn view_repository<'a>(app: &'a App, known: &'a Repository) -> View<'a> {
         None => (Tone::Neutral, say!(ui, "status-unknown")),
     };
     let mut badges = row![ui.name(name), ui.badge(state, tone)].spacing(7);
+    if let Some(remote) = &known.remote {
+        let kind = match remote.kind.as_str() {
+            "sftp" => say!(ui, "repository-sftp"),
+            _ => say!(ui, "repository-s3"),
+        };
+        badges = badges.push(ui.badge(kind, Tone::Neutral));
+    }
     if known.immutable {
         badges = badges.push(ui.badge(say!(ui, "immutable"), Tone::Accent));
     }
@@ -174,17 +181,20 @@ fn view_repository<'a>(app: &'a App, known: &'a Repository) -> View<'a> {
     let mut actions = row![line].spacing(2).align_y(Alignment::Center);
     if app.is_admin() {
         let ask = |dialog| Some(Message::Ask(dialog));
-        let (icon, hint, verb) = if known.available == Some(true) {
-            (Icon::Link2Off, say!(ui, "repository-eject"), "eject")
-        } else {
-            (Icon::Plug, say!(ui, "repository-connect"), "connect")
-        };
-        let change = on_repository(app, name, verb, hint.clone());
+        // Only a disk can be taken away.
+        if known.removable.is_some() {
+            let (icon, hint, verb) = if known.available == Some(true) {
+                (Icon::Link2Off, say!(ui, "repository-eject"), "eject")
+            } else {
+                (Icon::Plug, say!(ui, "repository-connect"), "connect")
+            };
+            let change = on_repository(app, name, verb, hint.clone());
+            actions = actions.push(ui.icon_button(icon, hint, Some(change)));
+        }
         let can_copy = app.data.repositories.all().len() > 1;
         let copy = ask(Dialog::CopyRepository(name.to_owned())).filter(|_| can_copy);
         let forget = ask(Dialog::ForgetRepository(name.to_owned()));
         actions = actions
-            .push(ui.icon_button(icon, hint, Some(change)))
             .push(ui.icon_button(Icon::Copy, say!(ui, "copy"), copy))
             .push(ui.icon_button(Icon::Trash2, say!(ui, "remove"), forget));
     }

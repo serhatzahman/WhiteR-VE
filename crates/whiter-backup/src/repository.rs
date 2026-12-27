@@ -1,10 +1,8 @@
-//! Directories with backups, which can be on a disk that is only connected at times.
+//! Folders with backups, which can be on a disk that is only connected at times, or in a cloud.
 //!
-//! A repository has its own key. Whoever has the key and the directory can read everything
+//! A repository has its own key. Whoever has the key and the folder can read everything
 //! without the cluster it comes from, which is the point of keeping backups.
 
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -16,8 +14,9 @@ use uuid::Uuid;
 use whiter_core::{CoreError, CoreResult, validate_node_name};
 use zeroize::Zeroizing;
 
+use crate::folder::{Folder, join};
 use crate::retention::Retention;
-use crate::store::{PointStore, create_dir, entries, failed, write_file};
+use crate::store::PointStore;
 
 /// The part of a repository that holds the points of workloads.
 pub const BACKUPS: &str = "workloads";
@@ -89,14 +88,13 @@ struct Label {
     key_check: String,
 }
 
-fn read_label(path: &Path) -> CoreResult<Option<Label>> {
-    let path = path.join(LABEL);
-    let content = match std::fs::read(&path) {
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
-        content => content.map_err(failed("read", &path))?,
+fn read_label(folder: &dyn Folder) -> CoreResult<Option<Label>> {
+    let Some(content) = folder.read(LABEL)? else {
+        return Ok(None);
     };
-    let label: Label = serde_json::from_slice(&content)
-        .map_err(|err| CoreError::Storage(format!("{} is damaged: {err}", path.display())))?;
+    let label: Label = serde_json::from_slice(&content).map_err(|err| {
+        CoreError::Storage(format!("{LABEL} at {} is damaged: {err}", folder.address()))
+    })?;
     if label.version != VERSION {
         return Err(CoreError::Unsupported(
             "the repository was made by a newer version".to_owned(),
@@ -109,20 +107,19 @@ fn read_label(path: &Path) -> CoreResult<Option<Label>> {
 pub struct Repository {
     pub id: Uuid,
     pub store: Arc<PointStore>,
-    path: PathBuf,
+    folder: Arc<dyn Folder>,
 }
 
 impl Repository {
-    /// Makes a repository out of an empty directory.
-    pub fn create(path: &Path, key: &RepositoryKey) -> CoreResult<Self> {
-        create_dir(path)?;
-        let mut content = std::fs::read_dir(path).map_err(failed("read", path))?;
+    /// Makes a repository out of an empty folder.
+    pub fn create(folder: Arc<dyn Folder>, key: &RepositoryKey) -> CoreResult<Self> {
+        folder.prepare()?;
         // Every new ext4 file system has a directory for lost files.
-        let is_used = content.any(|entry| entry.is_ok_and(|e| e.file_name() != "lost+found"));
+        let is_used = folder.names("")?.iter().any(|name| name != "lost+found");
         if is_used {
             return Err(CoreError::Conflict(format!(
                 "{} is not empty and not a repository either",
-                path.display()
+                folder.address()
             )));
         }
         let label = Label {
@@ -132,28 +129,34 @@ impl Repository {
         };
         let content = serde_json::to_vec_pretty(&label)
             .map_err(|err| CoreError::Storage(format!("failed to encode a label: {err}")))?;
-        write_file(&path.join(LABEL), &content)?;
-        Self::open(path, Some(label.id), key)
+        folder.write(LABEL, &content)?;
+        Self::open(folder, Some(label.id), key)
     }
 
     /// Whether there is a repository. Its disk may not be connected.
-    pub fn exists(path: &Path) -> CoreResult<bool> {
-        read_label(path).map(|label| label.is_some())
+    pub fn exists(folder: &dyn Folder) -> CoreResult<bool> {
+        read_label(folder).map(|label| label.is_some())
     }
 
     /// Opens a repository that has to be the one called `id`, so that nothing ends up below the
     /// mount point of a missing disk or on another disk.
-    pub fn open(path: &Path, id: Option<Uuid>, key: &RepositoryKey) -> CoreResult<Self> {
-        let label = read_label(path)?.ok_or_else(|| {
-            CoreError::Unavailable(format!(
-                "there is no repository at {}, its disk may not be connected",
-                path.display()
-            ))
+    pub fn open(
+        folder: Arc<dyn Folder>,
+        id: Option<Uuid>,
+        key: &RepositoryKey,
+    ) -> CoreResult<Self> {
+        let address = folder.address();
+        let label = read_label(folder.as_ref())?.ok_or_else(|| {
+            let reason = if folder.is_far() {
+                "somebody may have deleted it"
+            } else {
+                "its disk may not be connected"
+            };
+            CoreError::Unavailable(format!("there is no repository at {address}, {reason}"))
         })?;
         if id.is_some_and(|id| id != label.id) {
             return Err(CoreError::Conflict(format!(
-                "another repository is at {}",
-                path.display()
+                "another repository is at {address}"
             )));
         }
         if label.key_check != key.check() {
@@ -163,33 +166,25 @@ impl Repository {
         }
         Ok(Self {
             id: label.id,
-            store: Arc::new(PointStore::open(path.to_owned(), &key.0)?),
-            path: path.to_owned(),
+            store: Arc::new(PointStore::over(Arc::clone(&folder), &key.0)?),
+            folder,
         })
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Total and available bytes, if the system can tell.
-    pub fn space(&self) -> Option<(u64, u64)> {
-        #[cfg(target_os = "linux")]
-        {
-            let stats = nix::sys::statvfs::statvfs(&self.path).ok()?;
-            let block = stats.fragment_size();
-            Some((
-                stats.blocks().saturating_mul(block),
-                stats.blocks_available().saturating_mul(block),
-            ))
+    /// Makes sure that it is still there.
+    pub fn check(&self) -> CoreResult<()> {
+        match read_label(self.folder.as_ref())? {
+            Some(label) if label.id == self.id => Ok(()),
+            _ => Err(CoreError::Unavailable(format!(
+                "the repository at {} has disappeared",
+                self.folder.address()
+            ))),
         }
-        #[cfg(not(target_os = "linux"))]
-        None
     }
 
-    fn config_dir(&self, node: &str) -> CoreResult<PathBuf> {
-        validate_node_name(node)?;
-        Ok(self.path.join(CONFIGS).join(node))
+    /// Total and available bytes, if anybody can tell.
+    pub fn space(&self) -> Option<(u64, u64)> {
+        self.folder.space()
     }
 
     /// Stores an archive with the settings of a host, and removes those that `retention` does
@@ -200,38 +195,38 @@ impl Repository {
         archive: &[u8],
         retention: &Retention,
     ) -> CoreResult<StoredConfig> {
-        let dir = self.config_dir(node)?;
+        let dir = config_dir(node)?;
         let stored = StoredConfig {
             node: node.to_owned(),
             taken: Utc::now().timestamp_millis(),
             bytes: archive.len() as u64,
         };
-        write_file(&dir.join(stored.file_name()), archive)?;
+        self.folder
+            .write(&join(&dir, &stored.file_name()), archive)?;
         let known = self.configs_of(node)?;
         let times: Vec<_> = known
             .iter()
             .map(|config| DateTime::from_timestamp_millis(config.taken).unwrap_or_default())
             .collect();
-        for (config, keep) in known.iter().zip(retention.keeps(&times)) {
-            if !keep {
-                let path = dir.join(config.file_name());
-                std::fs::remove_file(&path).map_err(failed("remove", &path))?;
-            }
-        }
+        let old = known.iter().zip(retention.keeps(&times));
+        let old = old.filter(|(_, keep)| !keep);
+        let old: Vec<String> = old
+            .map(|(config, _)| join(&dir, &config.file_name()))
+            .collect();
+        self.folder.remove(&old)?;
         Ok(stored)
     }
 
     /// Oldest first.
     fn configs_of(&self, node: &str) -> CoreResult<Vec<StoredConfig>> {
         let mut configs = Vec::new();
-        for path in entries(&self.config_dir(node)?)? {
-            let taken = path.file_name().and_then(|name| name.to_str());
-            let taken = taken.and_then(|name| name.strip_suffix(CONFIG_EXTENSION));
+        for file in self.folder.tree(&config_dir(node)?)? {
+            let taken = file.path.strip_suffix(CONFIG_EXTENSION);
             if let Some(taken) = taken.and_then(|taken| taken.parse().ok()) {
                 configs.push(StoredConfig {
                     node: node.to_owned(),
                     taken,
-                    bytes: std::fs::metadata(&path).map_or(0, |data| data.len()),
+                    bytes: file.bytes,
                 });
             }
         }
@@ -242,23 +237,19 @@ impl Repository {
     /// Of all hosts.
     pub fn configs(&self) -> CoreResult<Vec<StoredConfig>> {
         let mut configs = Vec::new();
-        for dir in entries(&self.path.join(CONFIGS))? {
-            let node = dir.file_name().and_then(|name| name.to_str());
-            if let Some(node) = node.filter(|node| validate_node_name(node).is_ok()) {
-                configs.extend(self.configs_of(node)?);
+        for node in self.folder.names(CONFIGS)? {
+            if validate_node_name(&node).is_ok() {
+                configs.extend(self.configs_of(&node)?);
             }
         }
         Ok(configs)
     }
 
     pub fn config(&self, node: &str, taken: i64) -> CoreResult<Vec<u8>> {
-        let path = self.config_dir(node)?.join(config_name(taken));
-        match std::fs::read(&path) {
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                Err(CoreError::NotFound("there is no such archive".to_owned()))
-            }
-            content => content.map_err(failed("read", &path)),
-        }
+        let path = join(&config_dir(node)?, &config_name(taken));
+        self.folder
+            .read(&path)?
+            .ok_or_else(|| CoreError::NotFound("there is no such archive".to_owned()))
     }
 }
 
@@ -269,6 +260,11 @@ pub struct StoredConfig {
     /// Unix time in milliseconds, which also identifies it.
     pub taken: i64,
     pub bytes: u64,
+}
+
+fn config_dir(node: &str) -> CoreResult<String> {
+    validate_node_name(node)?;
+    Ok(join(CONFIGS, node))
 }
 
 fn config_name(taken: i64) -> String {
@@ -284,30 +280,31 @@ impl StoredConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder::LocalFolder;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
     fn repositories_are_recognized() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let path = dir.path().join("backups");
+        let path = || Arc::new(LocalFolder::new(dir.path().join("backups")));
         let key = RepositoryKey::random();
         assert!(matches!(
-            Repository::open(&path, None, &key),
+            Repository::open(path(), None, &key),
             Err(CoreError::Unavailable(_))
         ));
-        let created = Repository::create(&path, &key)?;
-        assert!(Repository::exists(&path)?);
-        assert!(Repository::create(&path, &key).is_err());
+        let created = Repository::create(path(), &key)?;
+        assert!(Repository::exists(path().as_ref())?);
+        assert!(Repository::create(path(), &key).is_err());
 
         let text = key.to_text();
         assert_eq!(text.split('-').count(), 8);
         let same = RepositoryKey::from_text(&text.to_uppercase().replace('-', " "))?;
-        let opened = Repository::open(&path, Some(created.id), &same)?;
+        let opened = Repository::open(path(), Some(created.id), &same)?;
         assert_eq!(opened.id, created.id);
-        assert!(Repository::open(&path, Some(Uuid::new_v4()), &key).is_err());
+        assert!(Repository::open(path(), Some(Uuid::new_v4()), &key).is_err());
         let other = RepositoryKey::random();
-        assert!(Repository::open(&path, None, &other).is_err());
+        assert!(Repository::open(path(), None, &other).is_err());
         assert!(RepositoryKey::from_text("1234").is_err());
 
         assert!(opened.configs()?.is_empty());
@@ -323,7 +320,7 @@ mod tests {
         let used = dir.path().join("used");
         std::fs::create_dir(&used)?;
         std::fs::write(used.join("notes"), b"mine")?;
-        assert!(Repository::create(&used, &key).is_err());
+        assert!(Repository::create(Arc::new(LocalFolder::new(used)), &key).is_err());
         Ok(())
     }
 }

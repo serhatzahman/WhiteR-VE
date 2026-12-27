@@ -472,7 +472,9 @@ impl OciBackend {
             &logins,
             login_file(&config.registry_logins, secrets)?.as_bytes(),
         )?;
-        let images = self.pull_images(podman, stack, &logins).await?;
+        let images = self
+            .pull_images(podman, stack, &logins, secrets.refresh_images)
+            .await?;
 
         let mut names = BTreeMap::new();
         let known = podman.names("secret").await?;
@@ -505,6 +507,7 @@ impl OciBackend {
         podman: &Podman,
         stack: &Stack,
         logins: &Path,
+        refresh: bool,
     ) -> CoreResult<BTreeMap<String, ImageInfo>> {
         let mut pulled = BTreeSet::new();
         let mut images = BTreeMap::new();
@@ -512,10 +515,11 @@ impl OciBackend {
             let reference = service.image.to_string();
             let known = podman.image(&reference).await?;
             let is_wanted = match service.pull {
-                PullPolicy::Always => !pulled.contains(&reference) && !self.config.air_gapped,
-                PullPolicy::Missing => known.is_none() && !self.config.air_gapped,
                 PullPolicy::Never => false,
+                PullPolicy::Missing if !refresh => known.is_none(),
+                PullPolicy::Always | PullPolicy::Missing => !pulled.contains(&reference),
             };
+            let is_wanted = is_wanted && !self.config.air_gapped;
             let found = if is_wanted {
                 info!(image = reference, "pulling image");
                 podman.pull(&reference, logins).await?;

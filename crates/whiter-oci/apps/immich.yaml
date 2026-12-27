@@ -1,0 +1,63 @@
+id: immich
+name: Immich
+category: photos
+about:
+  en: "Photos and videos of your phone, backed up at home and searchable by face and content."
+  tr: "Telefonunuzdaki fotoğraf ve videolar evinizde yedeklenir; yüze ve içeriğe göre aranır."
+website: https://immich.app
+vcpus: 4
+memory_mib: 6144
+disk_gib: 200
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "2283"
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+  - name: database_password
+    kind: generated
+after:
+  en: "The first account that is created becomes the administrator. The app of the phone asks for the address of this page."
+  tr: "Oluşturulan ilk hesap yönetici olur. Telefondaki uygulama bu sayfanın adresini sorar."
+compose: |
+  services:
+    immich-server:
+      image: ghcr.io/immich-app/immich-server:v4
+      restart: unless-stopped
+      depends_on: [cache, database]
+      environment: &environment
+        TZ: "${TZ}"
+        DB_HOSTNAME: database
+        DB_USERNAME: postgres
+        DB_DATABASE_NAME: immich
+        DB_PASSWORD_FILE: /run/secrets/database_password
+        REDIS_HOSTNAME: cache
+        IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning:3003
+      ports: ["${PORT}:2283"]
+      volumes: ["library:/data", "server-cache:/cache"]
+      secrets: [database_password]
+    immich-machine-learning:
+      image: ghcr.io/immich-app/immich-machine-learning:v4
+      restart: unless-stopped
+      volumes: ["models:/cache"]
+    cache:
+      image: docker.io/valkey/valkey:9-alpine
+      restart: unless-stopped
+    database:
+      image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+      restart: unless-stopped
+      environment:
+        POSTGRES_USER: postgres
+        POSTGRES_DB: immich
+        POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+        POSTGRES_INITDB_ARGS: --data-checksums
+      volumes: ["database:/var/lib/postgresql/data"]
+      secrets: [database_password]
+      shm_size: 128m
+  volumes: { library: {}, server-cache: {}, models: {}, database: {} }
+  secrets:
+    database_password: { external: true }

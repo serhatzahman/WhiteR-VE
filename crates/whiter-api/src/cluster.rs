@@ -308,6 +308,7 @@ impl AppState {
         };
         let Some(known) = known else {
             // Everything was set up when the daemon started.
+            self.announce_notices()?;
             return Ok(current);
         };
         let networks_changed = known.networks != current.networks;
@@ -322,6 +323,7 @@ impl AppState {
             self.runtime.network.routes_changed.notify_one();
         }
         self.announce_changes(&known.workloads, &current.workloads);
+        self.announce_notices()?;
         Ok(current)
     }
 
@@ -434,7 +436,9 @@ impl AppState {
                 Some(leader)
             }
             _ if explicit.is_some() => explicit,
-            (Some("workloads"), None, _) if request.method() == Method::POST => {
+            (Some("workloads"), None, _) | (Some("apps"), Some(_), Some("install"))
+                if request.method() == Method::POST =>
+            {
                 self.authenticate_client(request)?;
                 let content = std::mem::take(request.body_mut());
                 let content = to_bytes(content, MAX_JSON_BYTES).await;
@@ -442,7 +446,11 @@ impl AppState {
                     .map_err(|_| ApiError::BadRequest("the request is too large".to_owned()))?;
                 *request.body_mut() = Body::from(content.clone());
                 // Problems with the content are reported by the endpoint itself.
-                let body: Value = serde_json::from_slice(&content).unwrap_or_default();
+                let mut body: Value = serde_json::from_slice(&content).unwrap_or_default();
+                if let Some(id) = path.strip_prefix("apps/") {
+                    let id = id.trim_end_matches("/install");
+                    self.describe_app(id, &mut body);
+                }
                 match NewWorkload::deserialize(&body) {
                     Ok(NewWorkload {
                         node: Some(node), ..

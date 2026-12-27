@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod apps;
 mod backup;
 mod connect;
 mod describe;
@@ -21,10 +22,11 @@ use whiter_client::{
     ApiRequest, ClientError, ConnectionOptions, Consent, Guarded, JitApproval, JitApprovalStatus,
     Method, WhiteRClient,
 };
+use whiter_core::Severity;
 use whiter_iac::{Context, IacError};
 use zeroize::Zeroizing;
 
-use crate::output::{Format, confirm, note, say};
+use crate::output::{Format, confirm, note, say, write};
 
 #[derive(Parser)]
 #[command(name = "whiterctl", version, about = "Controls WhiteR VE clusters")]
@@ -84,6 +86,9 @@ enum Commands {
     /// Virtual machines, containers, and stacks.
     #[command(subcommand, alias = "vm")]
     Workloads(workloads::WorkloadsCommand),
+    /// Ready-made applications such as Nextcloud or Jellyfin.
+    #[command(subcommand)]
+    Apps(apps::AppsCommand),
     /// Earlier states of the disks of a workload.
     #[command(subcommand)]
     Snapshots(snapshots::SnapshotsCommand),
@@ -125,6 +130,15 @@ enum Commands {
         /// Read the passphrase from a file instead of asking.
         #[arg(long)]
         passphrase_file: Option<PathBuf>,
+    },
+    /// Show what people should hear about, such as lost hosts and failed backups.
+    Notices {
+        /// Only those after this number.
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+        /// Go on and show new ones as they happen.
+        #[arg(long)]
+        follow: bool,
     },
     /// Show who has done what.
     Audit {
@@ -179,6 +193,8 @@ enum Scope {
     ReadOnly,
     Operator,
     Admin,
+    /// Only hear about problems, such as a phone.
+    Notices,
 }
 
 #[derive(Subcommand)]
@@ -368,6 +384,7 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
             })
         }
         Commands::Workloads(command) => workloads::run(session, command).await,
+        Commands::Apps(command) => apps::run(session, command).await,
         Commands::Snapshots(command) => snapshots::run(session, command).await,
         Commands::History(args) => history::run(session, args).await,
         Commands::Networks { addresses } => networks(session, addresses).await,
@@ -429,6 +446,7 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
             let sentence = format!("Wrote {} to {}.", output::size(bytes), out.display());
             format.done(&sentence, &Value::from_iter([("bytes", bytes)]))
         }
+        Commands::Notices { after, follow } => notices(client, format, after, follow).await,
         Commands::Audit { limit } => {
             let request = ApiRequest::get(&["audit"]).query("limit", limit.to_string());
             let answer = client.call(&request).await?;
@@ -544,6 +562,37 @@ async fn approvals(session: &Session, command: ApprovalsCommand) -> Result<()> {
         ticket.action, ticket.target, ticket.requested_by
     );
     format.done(&sentence, &answer)
+}
+
+async fn notices(client: &WhiteRClient, format: Format, after: u64, follow: bool) -> Result<()> {
+    let mut last = after;
+    let mut wait = Duration::ZERO;
+    loop {
+        let news = client.notices(last, wait).await?;
+        if news.notices.is_empty() && !follow {
+            return format.list(&[], &Value::Array(Vec::new()));
+        }
+        for notice in &news.notices {
+            match format {
+                Format::Text => {
+                    let severity = match notice.severity {
+                        Severity::Good => "ok",
+                        Severity::Warning => "warning",
+                        Severity::Critical => "critical",
+                    };
+                    let (id, time) = (notice.id, &notice.time_utc);
+                    say(&format!("{id}  {time}  {severity:<8}  {}", notice.what))?;
+                }
+                // One per line, for programs that read them as they come.
+                Format::Json => write(&format!("{}\n", serde_json::to_string(notice)?))?,
+            }
+        }
+        if !follow {
+            return Ok(());
+        }
+        last = news.last;
+        wait = Duration::from_secs(60);
+    }
 }
 
 async fn tokens(session: &Session, command: TokensCommand) -> Result<()> {

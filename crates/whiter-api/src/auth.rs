@@ -272,7 +272,8 @@ async fn authenticate(
     let token = extract_bearer_token(&parts.headers)?;
     let via_mcp = is_via_mcp(&parts.headers);
     let result = if tokens::is_access_token(token) {
-        tokens::authenticate(state, token, via_mcp, request)
+        let call = (&parts.method, parts.uri.path());
+        tokens::authenticate(state, token, call, via_mcp, request)
     } else {
         state.jwt.verify_token(token).and_then(|claims| {
             let session = Session {

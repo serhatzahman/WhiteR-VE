@@ -13,15 +13,17 @@ Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İç
 
 - **Genel Bakış**: kümenin yükü, dikkat isteyenler, bekleyen onaylar, konsollar ve **Acil yalıtım**. Kaydırınca konuk sistemin bütün ağ bağlantısı anında kesilir.
 - **VM / CT**: başlatma, durdurma, grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler, denetim kaydı ve konsollar. Yeni makine ve konteyner üstteki düğmeyle oluşturulur.
+- **Mağaza**: [uygulama mağazası](Uygulamalar.md) ve kurulu olanların sayfaları.
 - **Ağ ve DR**: Tailscale ve Headscale, WireGuard, ağlar ve dağıttıkları adresler, yedekler, kurtarma açılışı, yapay zekâ asistanlarının onayları, depolama, enerji ve grafikleriyle sunucular.
-- **Ayarlar**: hesap, kümeler, uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
+- **Ayarlar**: hesap, kümeler, [bildirimler](Bildirimler.md#telefonda), uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
 - Ana ekran widget'ı iş yüklerini, yükü ve bekleyen onayları gösterir.
 - Giriş bilgileri ve tüneller telefonun anahtar deposuyla şifrelenir. **Parmak izi veya yüzle kilitle** açıkken bu denetim yapılmadan giriş okunamaz. Zarar verebilecek işlemler parmak izi, yüz veya ekran kilidini yeniden sorar.
 
 <table><tr>
-<td width="33%" align="center"><img src="images/tr/phone-approval.webp" alt="Onay bekleyen istek"><br><sub>Onay bekleyen istek</sub></td>
-<td width="33%" align="center"><img src="images/tr/phone-workload.webp" alt="Bir sanal makine"><br><sub>Bir sanal makine</sub></td>
-<td width="33%" align="center"><img src="images/tr/phone-create.webp" alt="Yeni iş yükü"><br><sub>Yeni iş yükü</sub></td>
+<td width="25%" align="center"><img src="images/tr/phone-approval.webp" alt="Onay bekleyen istek"><br><sub>Onay bekleyen istek</sub></td>
+<td width="25%" align="center"><img src="images/tr/phone-workload.webp" alt="Bir sanal makine"><br><sub>Bir sanal makine</sub></td>
+<td width="25%" align="center"><img src="images/tr/phone-create.webp" alt="Yeni iş yükü"><br><sub>Yeni iş yükü</sub></td>
+<td width="25%" align="center"><img src="images/tr/phone-apps.webp" alt="Uygulama mağazası"><br><sub>Uygulama mağazası</sub></td>
 </tr></table>
 
 ## Konsollar
@@ -53,7 +55,7 @@ Windows'ta aynı işi `scripts\package-android.ps1` yapar. Paketler imzalanmadan
 
 ## Bilinmesi gereken sınırlar
 
-- Stack'ler masaüstünden veya `whiterctl` ile oluşturulur. Telefon var olanları yönetir.
+- Kendi Compose dosyanızla kurulan stack'ler masaüstünden veya `whiterctl` ile oluşturulur. Telefon var olanları yönetir.
 - Yedek depoları ve planlar masaüstünden ayarlanır.
 - Uzak masaüstü telefondan doğrudan bağlanır; telefon konuğa kendisi veya tünelden ulaşabilmelidir.
 - Widget yaklaşık on beş dakikada bir yenilenir, güç tasarrufunda daha geç.

@@ -463,6 +463,12 @@ pub(crate) struct TestResult {
     detail: String,
 }
 
+impl TestResult {
+    pub(crate) fn failure(&self) -> Option<String> {
+        (self.outcome == TestOutcome::Failed).then(|| self.detail.clone())
+    }
+}
+
 /// The last test of a workload in a repository.
 #[derive(Serialize, Deserialize)]
 struct LastTest {

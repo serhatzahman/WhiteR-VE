@@ -14,13 +14,16 @@ import com.whiterve.android.bridge.ActionWatcher
 import com.whiterve.android.bridge.BridgeException
 import com.whiterve.android.bridge.Cluster
 import com.whiterve.android.bridge.NewWorkload
+import com.whiterve.android.bridge.StoreApp
 import com.whiterve.android.bridge.logIn
 import com.whiterve.android.bridge.resume
+import com.whiterve.android.data.NoticeMode
 import com.whiterve.android.data.Preferences
 import com.whiterve.android.data.SavedCluster
 import com.whiterve.android.data.Session
 import com.whiterve.android.data.Topic
 import com.whiterve.android.data.explain
+import com.whiterve.android.ui.Answers
 import com.whiterve.android.ui.Draft
 import com.whiterve.android.ui.Guard
 import com.whiterve.android.ui.Tab
@@ -49,6 +52,7 @@ sealed interface Phase {
 sealed interface Page {
     data class Workload(val vmid: UInt) : Page
     data object Create : Page
+    data class Install(val app: StoreApp) : Page
 }
 
 sealed interface Progress {
@@ -82,6 +86,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     val jobs = mutableStateListOf<Job>()
     var draft: Draft? = null
+    var answers: Answers? = null
 
     init {
         start()
@@ -120,7 +125,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         phase = Phase.Starting
         viewModelScope.launch {
             phase = try {
-                Phase.Ready(session(resume(profile(cluster), token), cluster))
+                val session = session(resume(profile(cluster), token), cluster)
+                listenAgain(session)
+                Phase.Ready(session)
             } catch (problem: BridgeException) {
                 Phase.Unreachable(cluster, app.explain(problem))
             }
@@ -152,6 +159,38 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         notice = null
         val session = session(login.cluster, saved)
         phase = if (login.user.mustChangePassword) Phase.NeedsPassword(session) else Phase.Ready(session)
+        if (!login.user.mustChangePassword) listenAgain(session)
+    }
+
+    /** The access for the notices ends with the password, or with the login. */
+    private fun listenAgain(session: Session) {
+        val name = session.saved.name
+        if (store.state.value.notices(name) == NoticeMode.OFF || vault.access(name) != null) return
+        viewModelScope.launch {
+            session.ask({
+                app.listening.begin(name, session.cluster)
+                app.listening.apply()
+            }) {}
+        }
+    }
+
+    /** Returns what does not work, or `null`. */
+    suspend fun setNotices(session: Session, mode: NoticeMode): String? {
+        val name = session.saved.name
+        var problem: String? = null
+        session.ask({
+            if (mode != NoticeMode.OFF && vault.access(name) == null) app.listening.begin(name, session.cluster)
+            store.change { it.copy(notices = it.notices + (name to mode)) }
+            if (mode == NoticeMode.OFF) app.listening.end(session.saved) else app.listening.apply()
+        }) { problem = it }
+        return problem
+    }
+
+    /** For someone who has read a notice about it. The overview has the problems and the approvals. */
+    fun show(cluster: String) {
+        tab = Tab.OVERVIEW
+        val preferences = store.state.value
+        if (preferences.current != cluster && preferences.clusters.any { it.name == cluster }) switchTo(cluster)
     }
 
     private suspend fun remember(cluster: String, token: String, guard: Guard): Boolean {
@@ -179,18 +218,25 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         session.ask({ session.cluster.changePassword(old, new) }) { problem = it }
         if (problem == null) {
             vault.forget(session.saved.name)
+            // It has ended together with the old password.
+            vault.saveAccess(session.saved.name, null)
+            app.listening.apply()
             leave(R.string.password_changed)
         }
         return problem
     }
 
     fun logOut() {
-        store.state.value.current?.let(vault::forget)
+        store.state.value.cluster?.let {
+            vault.forget(it.name)
+            app.listening.end(it)
+        }
         SnapshotStore(app).clear()
         leave(null)
     }
 
     fun forget(cluster: String) {
+        store.state.value.clusters.find { it.name == cluster }?.let(app.listening::end)
         vault.forget(cluster)
         vault.saveTunnel(cluster, null)
         store.change { it.without(cluster) }
@@ -210,6 +256,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun leave(@StringRes why: Int?) {
         closeConsole()
         jobs.clear()
+        draft = null
+        answers = null
         page = null
         notice = why
         phase = Phase.LoggedOut
@@ -236,6 +284,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         launchJob(session, title, Topic.OVERVIEW, onFailure = { draft = draft ?: filledIn }) {
             session.cluster.create(workload, it)
             null
+        }
+    }
+
+    /** What was answered is still there after a refusal. */
+    fun install(session: Session, title: String, action: Action.InstallApp, given: Answers) {
+        answers = null
+        launchJob(session, title, Topic.OVERVIEW + Topic.APPS + Topic.INSTALLED, onFailure = { answers = answers ?: given }) {
+            session.cluster.run(action, it)
         }
     }
 

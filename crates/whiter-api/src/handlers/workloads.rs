@@ -202,11 +202,17 @@ pub(crate) fn adopt_status(
         )?;
     }
     announce_status(state, &current);
+    if matches!(observed, WorkloadStatus::Stopped | WorkloadStatus::Error) {
+        state.note_ended(&current);
+    }
     Ok(())
 }
 
 fn announce_status(state: &AppState, workload: &Workload) {
     state.runtime.network.routes_changed.notify_one();
+    if workload.status == WorkloadStatus::Running {
+        state.note_up(workload);
+    }
     let _ = state
         .telemetry_tx
         .send(TelemetryEvent::WorkloadStateChanged {

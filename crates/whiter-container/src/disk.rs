@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use nix::fcntl::OFlag;
 use nix::sys::stat::{major, minor};
+use rustix::net::AddressFamily;
+use rustix::net::sockopt::{set_socket_send_buffer_size_force, socket_domain};
+use rustix::process::{Pid, PidfdFlags, PidfdGetfdFlags, pidfd_getfd, pidfd_open};
 use tokio::process::Command;
 use uuid::Uuid;
 use whiter_core::{
@@ -36,6 +39,8 @@ const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
 const ATTACH_ATTEMPTS: u32 = 5;
 const DETACH_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// More than all requests that a device can have under way.
+const SEND_BUFFER: usize = 32 << 20;
 const MODULE: &str = "nbd";
 /// Name of the only disk.
 const ROOT: &str = "rootfs";
@@ -320,7 +325,11 @@ impl Disks {
                     terminate(&runtime.pid_file(), &connect, DETACH_TIMEOUT).await?;
                     return Ok(false);
                 }
-                Some(_) if has_size(device) => return Ok(true),
+                Some(_) if has_size(device) => {
+                    enlarge_send_buffers(server)
+                        .map_err(io_error("prepare the connection of", device))?;
+                    return Ok(true);
+                }
                 _ => {}
             }
             if tokio::time::Instant::now() > deadline {
@@ -737,6 +746,45 @@ fn belongs_to(thread: &str, server: i32) -> bool {
 /// be formatted, mounted, or disconnected.
 fn is_served_by(device: &Path, server: i32) -> bool {
     serving_thread(device).is_some_and(|thread| belongs_to(&thread, server))
+}
+
+/// Makes room for all requests that the kernel can send to a server at the same time.
+///
+/// Before Linux 6.14, a signal that arrives while the kernel waits for room in the middle of a
+/// request makes it mix up the answers and give the device up, which loses data. Programs written
+/// in Go, such as Podman itself, get signals all the time.
+fn enlarge_send_buffers(server: i32) -> std::io::Result<()> {
+    let process = Pid::from_raw(server).ok_or(std::io::ErrorKind::InvalidInput)?;
+    let process = pidfd_open(process, PidfdFlags::empty())?;
+    let mut found = false;
+    for entry in std::fs::read_dir(format!("/proc/{server}/fd"))? {
+        let entry = entry?;
+        let is_socket = std::fs::read_link(entry.path()).is_ok_and(|target| {
+            target
+                .as_os_str()
+                .as_encoded_bytes()
+                .starts_with(b"socket:")
+        });
+        let number = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse().ok());
+        let (true, Some(number)) = (is_socket, number) else {
+            continue;
+        };
+        // The kernel uses one of these sockets itself, so it can only be reached there.
+        let socket = pidfd_getfd(&process, number, PidfdGetfdFlags::empty())?;
+        // Others belong to the storage behind the server.
+        if socket_domain(&socket)? == AddressFamily::UNIX {
+            set_socket_send_buffer_size_force(&socket, SEND_BUFFER)?;
+            found = true;
+        }
+    }
+    if found {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("the server has no socket"))
+    }
 }
 
 /// Devices get their size last.

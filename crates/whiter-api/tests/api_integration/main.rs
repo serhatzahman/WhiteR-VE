@@ -3,6 +3,7 @@
 mod accounts;
 mod automation;
 mod backup;
+mod bucket;
 mod cluster;
 mod containers;
 mod flows;
@@ -11,6 +12,7 @@ mod history;
 mod isolation;
 mod jit;
 mod network;
+mod notices;
 mod replication;
 mod snapshots;
 mod storage;

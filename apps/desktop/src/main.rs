@@ -6,6 +6,7 @@
 
 mod app;
 mod behind;
+mod browser;
 mod chart;
 mod consoles;
 mod data;
@@ -14,6 +15,7 @@ mod form;
 mod i18n;
 mod icons;
 mod logo;
+mod notices;
 mod pages;
 mod palette;
 mod past;

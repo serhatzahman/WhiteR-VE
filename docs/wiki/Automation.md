@@ -14,6 +14,8 @@ whiterctl history 120 --range week  # what it has used
 whiterctl networks --addresses      # who has which address
 whiterctl approvals list            # what others want to do
 whiterctl approvals approve 3f2a    # the beginning of the id is enough
+whiterctl apps install jellyfin --project web --pool tank   # from the app store
+whiterctl notices --follow          # what goes wrong, as it happens
 whiterctl api GET storage/pools     # everything that has no command of its own
 ```
 

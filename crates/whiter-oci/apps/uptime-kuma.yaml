@@ -1,0 +1,28 @@
+id: uptime-kuma
+name: Uptime Kuma
+category: monitoring
+about:
+  en: "Watches websites and services, and tells you when one of them is down."
+  tr: "Siteleri ve hizmetleri izler, biri durunca haber verir."
+website: https://github.com/louislam/uptime-kuma
+vcpus: 1
+memory_mib: 512
+disk_gib: 5
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "3001"
+compose: |
+  services:
+    uptime-kuma:
+      image: docker.io/louislam/uptime-kuma:2-slim
+      restart: unless-stopped
+      environment:
+        # Without a question about it at the first start.
+        UPTIME_KUMA_DB_TYPE: sqlite
+      ports: ["${PORT}:3001"]
+      volumes: ["data:/app/data"]
+  volumes: { data: {} }

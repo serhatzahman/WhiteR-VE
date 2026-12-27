@@ -1,0 +1,52 @@
+id: wordpress
+name: WordPress
+category: websites
+about:
+  en: "The most common software for blogs and websites."
+  tr: "Blog ve web siteleri için en yaygın yazılım."
+website: https://wordpress.org
+vcpus: 2
+memory_mib: 1024
+disk_gib: 20
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8084"
+  - name: database_password
+    kind: generated
+compose: |
+  services:
+    wordpress:
+      image: docker.io/library/wordpress:7-apache
+      restart: unless-stopped
+      depends_on:
+        database: { condition: service_healthy }
+      environment:
+        WORDPRESS_DB_HOST: database
+        WORDPRESS_DB_NAME: wordpress
+        WORDPRESS_DB_USER: wordpress
+        WORDPRESS_DB_PASSWORD_FILE: /run/secrets/database_password
+      ports: ["${PORT}:80"]
+      volumes: ["site:/var/www/html"]
+      secrets: [database_password]
+    database:
+      image: docker.io/library/mariadb:12
+      restart: unless-stopped
+      environment:
+        MARIADB_DATABASE: wordpress
+        MARIADB_USER: wordpress
+        MARIADB_PASSWORD_FILE: /run/secrets/database_password
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      volumes: ["database:/var/lib/mysql"]
+      secrets: [database_password]
+      healthcheck:
+        test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+        interval: 10s
+        start_period: 60s
+  volumes: { site: {}, database: {} }
+  secrets:
+    database_password: { external: true }

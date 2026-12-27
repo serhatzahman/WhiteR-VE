@@ -1,32 +1,36 @@
 //! Backups of workloads: where they are kept, when they are made, and how they come back.
 //!
-//! A *repository* is a directory with backups, either of one host or visible to all of them. Each
-//! has its own key, so that it can be read elsewhere after a disaster. *Plans* say which
+//! A *repository* is a folder with backups: a directory of one host, one that all of them see, or
+//! a place far away such as S3 or an SSH server. Each has its own key, so that it can be read elsewhere after a disaster. *Plans* say which
 //! workloads are backed up when.
 
 pub(crate) mod config;
+pub(crate) mod place;
 pub(crate) mod plans;
 pub(crate) mod points;
 pub(crate) mod recovery;
 
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use futures_util::future::try_join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::warn;
 use uuid::Uuid;
 use whiter_backup::{
-    BACKUPS, Protection, Repository, RepositoryKey, Retention, Shelf, can_be_immutable, copy_point,
-    validate_name,
+    BACKUPS, FarAccess, FarPlace, Protection, Repository, RepositoryKey, Retention, Shelf,
+    can_be_immutable, copy_point, validate_name,
 };
 use whiter_core::{CoreError, CoreResult, Record, Records};
 use whiter_host::{HostControl, validate_disk_id};
 use zeroize::Zeroizing;
 
+use self::place::access_name;
 use self::plans::BackupPlan;
 use self::recovery::Recovery;
 use crate::AppState;
@@ -41,13 +45,18 @@ use crate::handlers::workloads::JitQuery;
 use crate::tasks::Task;
 
 const MAX_PROTECT_DAYS: u16 = 3650;
+/// A person waits for it.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct BackupRepository {
     pub(crate) name: String,
     /// Tells it apart from others that may be mounted at the same place.
     id: Uuid,
+    /// Only for people if it is not a directory.
     path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remote: Option<FarPlace>,
     /// Host the directory belongs to. Without one, all hosts see the same directory.
     pub(crate) node: Option<String>,
     retention: Retention,
@@ -153,8 +162,7 @@ impl AppState {
         let connected_by = self
             .connect(&record.path, record.removable.as_deref())
             .await?;
-        let (path, id) = (record.path.clone(), record.id);
-        match blocking(move || Repository::open(&path, Some(id), &key)).await {
+        match self.open_content(&record, key).await {
             Ok(content) => Ok(Opened {
                 record,
                 content,
@@ -201,19 +209,15 @@ impl AppState {
             .node
             .as_ref()
             .is_none_or(|node| *node == self.node);
-        let content = match self.repository_key(&repository.name)? {
-            Some(key) if is_here => {
-                let (path, id) = (repository.path.clone(), repository.id);
-                blocking(move || Repository::open(&path, Some(id), &key))
-                    .await
-                    .ok()
-            }
+        let space = match self.repository_key(&repository.name)? {
+            Some(key) if is_here => self.look_at(&repository, key).await,
             _ => None,
         };
-        let space = content.as_ref().and_then(Repository::space);
+        let is_available = space.is_some();
+        let space = space.flatten();
         Ok(RepositoryView {
             repository,
-            available: is_here.then_some(content.is_some()),
+            available: is_here.then_some(is_available),
             total_bytes: space.map(|(total, _)| total),
             free_bytes: space.map(|(_, free)| free),
         })
@@ -225,17 +229,23 @@ pub(crate) async fn list_repositories(
     auth: AuthContext,
 ) -> Result<Json<Vec<RepositoryView>>, ApiError> {
     auth.require_operator()?;
-    let mut views = Vec::new();
-    for repository in state.store.records()? {
-        views.push(state.view(repository).await?);
-    }
-    Ok(Json(views))
+    let repositories: Vec<BackupRepository> = state.store.records()?;
+    let views = repositories.into_iter().map(|known| state.view(known));
+    try_join_all(views).await.map(Json)
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RepositoryRequest {
-    path: PathBuf,
+    /// Directory on the host. Either this or `remote` is needed.
+    #[serde(default)]
+    path: Option<PathBuf>,
+    /// Place outside of the host. All hosts use it directly.
+    #[serde(default)]
+    remote: Option<FarPlace>,
+    /// Login for `remote`. The known one is kept if this is left out.
+    #[serde(default)]
+    access: Option<FarAccess>,
     /// All hosts see the same directory there, such as an NFS export.
     #[serde(default)]
     shared: bool,
@@ -260,20 +270,45 @@ pub(crate) struct RepositoryCreated {
     recovery_key: Option<Zeroizing<String>>,
 }
 
-fn validate_request(req: &RepositoryRequest) -> Result<(), ApiError> {
+fn validate_directory(path: &FsPath) -> Result<(), ApiError> {
     use std::path::Component;
 
     let is_plain = |part| !matches!(part, Component::ParentDir | Component::CurDir);
-    if !req.path.is_absolute() || !req.path.components().all(is_plain) {
+    if !path.is_absolute() || !path.components().all(is_plain) {
         return Err(ApiError::BadRequest(
             "the path of a repository has to be complete".to_owned(),
         ));
     }
-    if req.path.components().count() < 2 {
+    if path.components().count() < 2 {
         return Err(ApiError::BadRequest(
             "a repository needs a directory of its own".to_owned(),
         ));
     }
+    Ok(())
+}
+
+/// Returns the path, or the address of a far place.
+fn validate_request(req: &RepositoryRequest) -> Result<PathBuf, ApiError> {
+    let path = match (&req.path, &req.remote) {
+        (Some(path), None) => {
+            validate_directory(path)?;
+            path.clone()
+        }
+        (None, Some(place)) => {
+            place.validate()?;
+            if req.immutable || req.removable.is_some() {
+                return Err(ApiError::BadRequest(
+                    "only a directory of a host can be immutable or on a removable disk".to_owned(),
+                ));
+            }
+            PathBuf::from(place.address())
+        }
+        _ => {
+            return Err(ApiError::BadRequest(
+                "a repository is either a directory of the host or a remote place".to_owned(),
+            ));
+        }
+    };
     req.retention.validate()?;
     if req.protect_days > MAX_PROTECT_DAYS {
         return Err(ApiError::BadRequest(format!(
@@ -293,7 +328,7 @@ fn validate_request(req: &RepositoryRequest) -> Result<(), ApiError> {
             ));
         }
     }
-    Ok(())
+    Ok(path)
 }
 
 /// Creates a repository, attaches one that exists, or changes the settings of a known one.
@@ -304,12 +339,17 @@ pub(crate) async fn put_repository(
     Json(req): Json<RepositoryRequest>,
 ) -> Result<Json<RepositoryCreated>, ApiError> {
     validate_name(&name)?;
-    validate_request(&req)?;
+    let path = validate_request(&req)?;
     let target = format!("repository/{name}");
     let change = move |state: AppState| async move {
-        let connected_by = state.connect(&req.path, req.removable.as_deref()).await?;
-        let path = req.path.clone();
-        let result = state.settle_repository(name, req).await;
+        let connected_by = state.connect(&path, req.removable.as_deref()).await?;
+        let settle = state.settle_repository(name, path.clone(), req);
+        let settled = tokio::time::timeout(SETTLE_TIMEOUT, settle).await;
+        let result = settled.unwrap_or_else(|_| {
+            Err(ApiError::from(CoreError::Unavailable(
+                "the place of the repository does not answer".to_owned(),
+            )))
+        });
         if let Some(host) = connected_by
             && let Err(err) = host.eject_disk(&path).await
         {
@@ -324,6 +364,7 @@ impl AppState {
     async fn settle_repository(
         &self,
         name: String,
+        path: PathBuf,
         req: RepositoryRequest,
     ) -> Result<Json<RepositoryCreated>, ApiError> {
         let known: Option<BackupRepository> = self.store.record(&name)?;
@@ -337,28 +378,30 @@ impl AppState {
             None => (None, false),
         };
         let known_id = known.as_ref().map(|known| known.id);
-        let path = req.path.clone();
+        let place = (path.as_path(), req.remote.as_ref());
+        let target = self.target_of(place, req.access.as_ref(), known.as_ref())?;
+        let folder = target.folder;
         let (content, key, is_new) = blocking(move || {
-            if Repository::exists(&path)? {
+            if Repository::exists(folder.as_ref())? {
                 let key = key.ok_or_else(|| {
                     CoreError::Validation(
                         "there is a repository already, its recovery key is needed".to_owned(),
                     )
                 })?;
-                return Ok((Repository::open(&path, known_id, &key)?, key, false));
+                return Ok((Repository::open(folder, known_id, &key)?, key, false));
             }
             if known_id.is_some() || (key.is_some() && !is_known_key) {
                 return Err(CoreError::Unavailable(format!(
                     "there is no repository at {}, its disk may not be connected",
-                    path.display()
+                    folder.address()
                 )));
             }
             let key = RepositoryKey::random();
-            Ok((Repository::create(&path, &key)?, key, true))
+            Ok((Repository::create(folder, &key)?, key, true))
         })
         .await?;
         if req.immutable {
-            let path = req.path.clone();
+            let path = path.clone();
             if !blocking(move || Ok(can_be_immutable(&path))).await? {
                 return Err(ApiError::Unsupported(
                     "the file system of the repository cannot make files immutable, ext4 and XFS \
@@ -369,8 +412,9 @@ impl AppState {
         }
         let repository = BackupRepository {
             id: content.id,
-            path: req.path,
-            node: (!req.shared).then(|| self.node.clone()),
+            path,
+            node: (!req.shared && req.remote.is_none()).then(|| self.node.clone()),
+            remote: req.remote,
             retention: req.retention,
             protect_days: req.protect_days,
             immutable: req.immutable,
@@ -380,6 +424,12 @@ impl AppState {
         };
         self.store
             .put_host_secret(&key_name(&repository.name), key.as_bytes())?;
+        let access = access_name(&repository.name);
+        match target.access {
+            Some(login) => self.store.put_host_secret(&access, &login)?,
+            None => self.store.delete_host_secret(&access)?,
+        }
+        self.runtime.far_repositories.forget(&repository.name);
         self.store.put_record(&repository)?;
         Ok(Json(RepositoryCreated {
             view: self.view(repository).await?,
@@ -410,6 +460,8 @@ pub(crate) async fn forget_repository(
         state.ensure_not_recovering(&name)?;
         let deleted = state.store.delete_record::<BackupRepository>(&name)?;
         state.store.delete_host_secret(&key_name(&name))?;
+        state.store.delete_host_secret(&access_name(&name))?;
+        state.runtime.far_repositories.forget(&name);
         deleted
             .map(|_| done())
             .ok_or_else(|| ApiError::NotFound(format!("there is no repository '{name}'")))

@@ -13,6 +13,7 @@ pub mod json;
 pub mod migration;
 pub mod network;
 mod network_stub;
+pub mod notice;
 mod router;
 pub mod snapshot;
 pub mod store;
@@ -49,6 +50,7 @@ pub use network::{
     is_workload_address, validate_auth_key,
 };
 pub use network_stub::{StubNetworkBackend, StubNetworkState};
+pub use notice::{Notice, NoticeFeed, NoticeKind, Severity};
 pub use router::{RoutingBackend, UnavailableBackend};
 pub use snapshot::{
     Snapshot, SnapshotContent, SnapshotState, TakenSnapshot, WorkloadSnapshots,

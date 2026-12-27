@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use whiter_api::{ApiConfig, AppState, BootstrapAdmin, build_router};
+use whiter_api::{ApiConfig, AppCatalog, AppState, BootstrapAdmin, build_router};
 use whiter_client::{ApiRequest, ClientError, ClusterProfile, JitApproval, Method, WhiteRClient};
 use whiter_core::StubNetworkBackend;
 
@@ -57,6 +57,7 @@ impl Server {
             must_change_password: false,
         };
         let mut state = AppState::bootstrap_in_memory(&config, &admin)?;
+        state.apps = Some(Arc::new(AppCatalog::open(None)?));
         state.network = Some(Arc::new(StubNetworkBackend::default()));
         state.history = Some(Arc::new(whiter_core::History::in_memory()?));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

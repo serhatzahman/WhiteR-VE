@@ -23,6 +23,8 @@ import com.whiterve.android.bridge.RecoveryItem
 import com.whiterve.android.bridge.Profile
 import com.whiterve.android.bridge.Role
 import com.whiterve.android.bridge.Status
+import com.whiterve.android.bridge.StoreApp
+import com.whiterve.android.bridge.StoreInstallation
 import com.whiterve.android.bridge.Summary
 import com.whiterve.android.bridge.Tailnet
 import com.whiterve.android.bridge.TaskItem
@@ -64,7 +66,7 @@ class Part<T : Any> {
 }
 
 enum class Topic {
-    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, TOKENS, REPOSITORIES, RECOVERIES, ALERTS;
+    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, TOKENS, REPOSITORIES, RECOVERIES, ALERTS, APPS, INSTALLED;
 
     companion object {
         val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS, TAILNET)
@@ -99,6 +101,8 @@ class Session(
     val repositories = Part<List<BackupRepository>>()
     val recoveries = Part<List<RecoveryItem>>()
     val alerts = Part<List<AlertItem>>()
+    val apps = Part<List<StoreApp>>()
+    val installed = Part<List<StoreInstallation>>()
 
     /** `null` until the first attempt has ended. */
     var isLive by mutableStateOf<Boolean?>(null)
@@ -161,6 +165,8 @@ class Session(
         Topic.REPOSITORIES -> repositories.load { repositories() }
         Topic.RECOVERIES -> recoveries.load { recoveries() }
         Topic.ALERTS -> alerts.load { alerts() }
+        Topic.APPS -> apps.load { apps() }
+        Topic.INSTALLED -> installed.load { installedApps() }
     }
 
     private suspend fun <T : Any> Part<T>.load(ask: suspend Cluster.() -> T) {

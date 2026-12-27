@@ -1,0 +1,31 @@
+id: stirling-pdf
+name: Stirling PDF
+category: documents
+about:
+  en: "Merges, splits, converts, and signs PDF files without sending them to anybody."
+  tr: "PDF dosyalarını kimseye göndermeden birleştirir, böler, dönüştürür ve imzalar."
+website: https://stirling.com
+vcpus: 2
+memory_mib: 2048
+disk_gib: 10
+links:
+  - { port: PORT }
+settings:
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8085"
+after:
+  en: "Everybody who reaches the page can use it. It does not keep any files."
+  tr: "Sayfaya ulaşan herkes kullanabilir. Dosyalarınızı saklamaz."
+compose: |
+  services:
+    stirling-pdf:
+      image: docker.io/stirlingtools/stirling-pdf:latest
+      restart: unless-stopped
+      environment:
+        SECURITY_ENABLELOGIN: "false"
+        SYSTEM_ENABLEANALYTICS: "false"
+      ports: ["${PORT}:8080"]
+      volumes: ["configs:/configs"]
+  volumes: { configs: {} }

@@ -156,6 +156,52 @@
    "enabled": true
   }
  ],
+ "notices": {
+  "last": 6,
+  "notices": [
+   {
+    "id": 2,
+    "time_utc": "2026-12-18T02:04:11Z",
+    "severity": "warning",
+    "project_id": "*",
+    "kind": "copy_failed",
+    "name": "db-primary",
+    "plan": "nightly",
+    "reason": "the bucket does not answer"
+   },
+   {
+    "id": 3,
+    "time_utc": "2026-12-18T06:31:40Z",
+    "severity": "warning",
+    "project_id": "*",
+    "kind": "alert",
+    "node": "pve-02",
+    "metric": "nvme_temp_c",
+    "value": 74.0,
+    "threshold": 70.0
+   },
+   {
+    "id": 4,
+    "time_utc": "2026-12-18T06:52:05Z",
+    "severity": "good",
+    "project_id": "*",
+    "kind": "alert_over",
+    "node": "pve-02",
+    "metric": "nvme_temp_c",
+    "value": 58.0
+   },
+   {
+    "id": 5,
+    "time_utc": "2026-12-18T08:15:22Z",
+    "severity": "critical",
+    "project_id": "*",
+    "kind": "disk_failing",
+    "node": "pve-01",
+    "device": "/dev/sdc",
+    "model": "WDC WD40EFRX"
+   }
+  ]
+ },
  "secrets": [
   {
    "id": "00000000-0000-4000-8000-000000000030",
@@ -280,7 +326,9 @@
     "created_by": "admin",
     "state": "ready",
     "content": "stopped",
-    "disks": ["disk0"]
+    "disks": [
+     "disk0"
+    ]
    },
    {
     "name": "haftalik",
@@ -289,7 +337,9 @@
     "created_by": "ayse",
     "state": "ready",
     "content": "power_loss",
-    "disks": ["disk0"]
+    "disks": [
+     "disk0"
+    ]
    },
    {
     "name": "guncelleme-oncesi",
@@ -298,7 +348,9 @@
     "created_by": "admin",
     "state": "ready",
     "content": "file_systems",
-    "disks": ["disk0"]
+    "disks": [
+     "disk0"
+    ]
    }
   ],
   "restoring": null
@@ -721,5 +773,830 @@
   "autostart": true,
   "priority": "normal",
   "pinned": false
- }
+ },
+ "apps": [
+  {
+   "id": "audiobookshelf",
+   "name": "Audiobookshelf",
+   "category": "media",
+   "about": {
+    "en": "Audiobooks and podcasts that remember where you stopped listening.",
+    "tr": "Kaldığınız yeri hatırlayan sesli kitap ve podcast arşivi."
+   },
+   "website": "https://www.audiobookshelf.org",
+   "vcpus": 2,
+   "memory_mib": 1024,
+   "disk_gib": 50,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "13378",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "Create a library for the folder /audiobooks, then upload your books in the browser.",
+    "tr": "/audiobooks klasörü için bir kitaplık oluşturun, sonra kitaplarınızı tarayıcıdan yükleyin."
+   }
+  },
+  {
+   "id": "freshrss",
+   "name": "FreshRSS",
+   "category": "news",
+   "about": {
+    "en": "News of all your favourite websites in one list, without anybody watching.",
+    "tr": "Sevdiğiniz sitelerin haberleri tek listede, kimse izlemeden."
+   },
+   "website": "https://freshrss.org",
+   "vcpus": 1,
+   "memory_mib": 512,
+   "disk_gib": 10,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8083",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": null
+  },
+  {
+   "id": "gitea",
+   "name": "Gitea",
+   "category": "development",
+   "about": {
+    "en": "Your own GitHub: repositories, issues, and pull requests on a small server.",
+    "tr": "Kendi GitHub'ınız: Depolar, kayıtlar ve değişiklik istekleri küçük bir sunucuda."
+   },
+   "website": "https://about.gitea.com",
+   "vcpus": 2,
+   "memory_mib": 1024,
+   "disk_gib": 30,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "3010",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "SSH_PORT",
+     "label": {
+      "en": "Port for git with SSH",
+      "tr": "SSH ile git portu"
+     },
+     "kind": "port",
+     "default": "2222",
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "The first account that is created becomes the administrator.",
+    "tr": "Oluşturulan ilk hesap yönetici olur."
+   }
+  },
+  {
+   "id": "grafana",
+   "name": "Grafana",
+   "category": "monitoring",
+   "about": {
+    "en": "Turns measurements into dashboards, also those of WhiteR VE itself.",
+    "tr": "Ölçümleri panolara dönüştürür; WhiteR VE'nin kendi ölçümlerini de."
+   },
+   "website": "https://grafana.com/oss/grafana",
+   "vcpus": 1,
+   "memory_mib": 1024,
+   "disk_gib": 10,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "3000",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "admin_password",
+     "label": {
+      "en": "Password of the account admin",
+      "tr": "admin hesabının parolası"
+     },
+     "kind": "password",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": null
+  },
+  {
+   "id": "home-assistant",
+   "name": "Home Assistant",
+   "category": "home",
+   "about": {
+    "en": "One place for the lights, sensors, and other smart devices of your home.",
+    "tr": "Evinizdeki ışıklar, sensörler ve diğer akıllı cihazlar tek yerde."
+   },
+   "website": "https://www.home-assistant.io",
+   "vcpus": 2,
+   "memory_mib": 2048,
+   "disk_gib": 32,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8123",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "Devices are not found by themselves here, enter their addresses. For automatic discovery or a USB stick, install Home Assistant OS as a virtual machine.",
+    "tr": "Cihazlar burada kendiliğinden bulunmaz, adreslerini yazın. Otomatik bulma veya USB çubuk için Home Assistant OS'u sanal makine olarak kurun."
+   }
+  },
+  {
+   "id": "immich",
+   "name": "Immich",
+   "category": "photos",
+   "about": {
+    "en": "Photos and videos of your phone, backed up at home and searchable by face and content.",
+    "tr": "Telefonunuzdaki fotoğraf ve videolar evinizde yedeklenir; yüze ve içeriğe göre aranır."
+   },
+   "website": "https://immich.app",
+   "vcpus": 4,
+   "memory_mib": 6144,
+   "disk_gib": 200,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "2283",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "database_password",
+     "label": null,
+     "kind": "generated",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "The first account that is created becomes the administrator. The app of the phone asks for the address of this page.",
+    "tr": "Oluşturulan ilk hesap yönetici olur. Telefondaki uygulama bu sayfanın adresini sorar."
+   }
+  },
+  {
+   "id": "jellyfin",
+   "name": "Jellyfin",
+   "category": "media",
+   "about": {
+    "en": "Your own films, series, and music on the television, the phone, and in the browser.",
+    "tr": "Kendi film, dizi ve müzikleriniz televizyonda, telefonda ve tarayıcıda."
+   },
+   "website": "https://jellyfin.org",
+   "vcpus": 4,
+   "memory_mib": 4096,
+   "disk_gib": 200,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8096",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "FILES_PORT",
+     "label": {
+      "en": "Port for uploading files",
+      "tr": "Dosya yükleme portu"
+     },
+     "kind": "port",
+     "default": "8097",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "files_password",
+     "label": {
+      "en": "Password for uploading files",
+      "tr": "Dosya yükleme parolası"
+     },
+     "kind": "password",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "Copy your files into the page for files, where the account is called admin. They appear in Jellyfin below /media.",
+    "tr": "Dosyalarınızı dosya sayfasına yükleyin; oradaki hesabın adı admindir. Jellyfin onları /media altında görür."
+   }
+  },
+  {
+   "id": "minecraft",
+   "name": "Minecraft",
+   "category": "games",
+   "about": {
+    "en": "A world of your own for friends, for the Java Edition of the game.",
+    "tr": "Arkadaşlarınız için kendi dünyanız; oyunun Java sürümü içindir."
+   },
+   "website": "https://docker-minecraft-server.readthedocs.io",
+   "vcpus": 2,
+   "memory_mib": 4096,
+   "disk_gib": 20,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the game",
+      "tr": "Oyunun portu"
+     },
+     "kind": "port",
+     "default": "25565",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "MOTD",
+     "label": {
+      "en": "Name in the list of servers",
+      "tr": "Sunucu listesindeki adı"
+     },
+     "kind": "text",
+     "default": "WhiteR VE",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "EULA",
+     "label": {
+      "en": "I accept the licence of Minecraft",
+      "tr": "Minecraft lisansını kabul ediyorum"
+     },
+     "kind": "agreement",
+     "default": null,
+     "options": [],
+     "url": "https://www.minecraft.net/eula"
+    }
+   ],
+   "after": {
+    "en": "Enter the address in the game under Multiplayer.",
+    "tr": "Adresi oyunda Çok Oyunculu bölümüne yazın."
+   }
+  },
+  {
+   "id": "n8n",
+   "name": "n8n",
+   "category": "automation",
+   "about": {
+    "en": "Connects services and automates tasks, by drawing instead of programming.",
+    "tr": "Hizmetleri birbirine bağlar, işleri program yazmadan çizerek otomatikleştirir."
+   },
+   "website": "https://n8n.io",
+   "vcpus": 2,
+   "memory_mib": 2048,
+   "disk_gib": 10,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "5678",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": null
+  },
+  {
+   "id": "navidrome",
+   "name": "Navidrome",
+   "category": "media",
+   "about": {
+    "en": "Streams your own music collection to the browser and to many apps for phones.",
+    "tr": "Kendi müzik arşivinizi tarayıcıya ve birçok telefon uygulamasına yayınlar."
+   },
+   "website": "https://www.navidrome.org",
+   "vcpus": 2,
+   "memory_mib": 1024,
+   "disk_gib": 50,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "4533",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "FILES_PORT",
+     "label": {
+      "en": "Port for uploading files",
+      "tr": "Dosya yükleme portu"
+     },
+     "kind": "port",
+     "default": "4534",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "files_password",
+     "label": {
+      "en": "Password for uploading files",
+      "tr": "Dosya yükleme parolası"
+     },
+     "kind": "password",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "Copy your files into the page for files, where the account is called admin.",
+    "tr": "Dosyalarınızı dosya sayfasına yükleyin; oradaki hesabın adı admin."
+   }
+  },
+  {
+   "id": "nextcloud",
+   "name": "Nextcloud",
+   "category": "files",
+   "about": {
+    "en": "Files, calendars, and contacts of your own instead of Google Drive or OneDrive.",
+    "tr": "Google Drive veya OneDrive yerine kendi dosya, takvim ve kişi alanınız."
+   },
+   "website": "https://nextcloud.com",
+   "vcpus": 2,
+   "memory_mib": 4096,
+   "disk_gib": 100,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8080",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "ADMIN_USER",
+     "label": {
+      "en": "Name of the first account",
+      "tr": "İlk hesabın adı"
+     },
+     "kind": "text",
+     "default": "admin",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "admin_password",
+     "label": {
+      "en": "Password of the first account",
+      "tr": "İlk hesabın parolası"
+     },
+     "kind": "password",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "database_password",
+     "label": null,
+     "kind": "generated",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "The first start takes a few minutes.",
+    "tr": "İlk açılış birkaç dakika sürer."
+   }
+  },
+  {
+   "id": "paperless-ngx",
+   "name": "Paperless-ngx",
+   "category": "documents",
+   "about": {
+    "en": "Scanned letters and invoices, read by text recognition and found within seconds.",
+    "tr": "Taranmış mektup ve faturalar yazıya çevrilir, saniyeler içinde bulunur."
+   },
+   "website": "https://docs.paperless-ngx.com",
+   "vcpus": 2,
+   "memory_mib": 3072,
+   "disk_gib": 40,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8010",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "ADMIN_USER",
+     "label": {
+      "en": "Name of the first account",
+      "tr": "İlk hesabın adı"
+     },
+     "kind": "text",
+     "default": "admin",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "admin_password",
+     "label": {
+      "en": "Password of the first account",
+      "tr": "İlk hesabın parolası"
+     },
+     "kind": "password",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "LANGUAGE",
+     "label": {
+      "en": "Language of the documents",
+      "tr": "Belgelerin dili"
+     },
+     "kind": "choice",
+     "default": "eng",
+     "options": [
+      "eng",
+      "tur",
+      "deu",
+      "fra",
+      "spa",
+      "ita",
+      "nld",
+      "por",
+      "rus",
+      "ara"
+     ],
+     "url": null
+    },
+    {
+     "name": "TZ",
+     "label": {
+      "en": "Time zone",
+      "tr": "Saat dilimi"
+     },
+     "kind": "timezone",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "database_password",
+     "label": null,
+     "kind": "generated",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "secret_key",
+     "label": null,
+     "kind": "generated",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": null
+  },
+  {
+   "id": "stirling-pdf",
+   "name": "Stirling PDF",
+   "category": "documents",
+   "about": {
+    "en": "Merges, splits, converts, and signs PDF files without sending them to anybody.",
+    "tr": "PDF dosyalarını kimseye göndermeden birleştirir, böler, dönüştürür ve imzalar."
+   },
+   "website": "https://stirling.com",
+   "vcpus": 2,
+   "memory_mib": 2048,
+   "disk_gib": 10,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8085",
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "Everybody who reaches the page can use it. It does not keep any files.",
+    "tr": "Sayfaya ulaşan herkes kullanabilir. Dosyalarınızı saklamaz."
+   }
+  },
+  {
+   "id": "syncthing",
+   "name": "Syncthing",
+   "category": "files",
+   "about": {
+    "en": "Keeps folders on your computers and phones the same, without a cloud in between.",
+    "tr": "Bilgisayar ve telefonlarınızdaki klasörleri arada bulut olmadan aynı tutar."
+   },
+   "website": "https://syncthing.net",
+   "vcpus": 2,
+   "memory_mib": 1024,
+   "disk_gib": 100,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8384",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "SYNC_PORT",
+     "label": {
+      "en": "Port for the other devices",
+      "tr": "Diğer cihazların bağlandığı port"
+     },
+     "kind": "port",
+     "default": "22000",
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "It has no password at first. Set one under Actions, Settings, GUI right away.",
+    "tr": "Başta parolası yoktur. Hemen Eylemler, Ayarlar, Arayüz bölümünden bir parola koyun."
+   }
+  },
+  {
+   "id": "uptime-kuma",
+   "name": "Uptime Kuma",
+   "category": "monitoring",
+   "about": {
+    "en": "Watches websites and services, and tells you when one of them is down.",
+    "tr": "Siteleri ve hizmetleri izler, biri durunca haber verir."
+   },
+   "website": "https://github.com/louislam/uptime-kuma",
+   "vcpus": 1,
+   "memory_mib": 512,
+   "disk_gib": 5,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "3001",
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": null
+  },
+  {
+   "id": "vaultwarden",
+   "name": "Vaultwarden",
+   "category": "security",
+   "about": {
+    "en": "Passwords of the family in one safe place, for all apps of Bitwarden.",
+    "tr": "Ailenin parolaları tek güvenli yerde; tüm Bitwarden uygulamalarıyla çalışır."
+   },
+   "website": "https://github.com/dani-garcia/vaultwarden",
+   "vcpus": 1,
+   "memory_mib": 512,
+   "disk_gib": 5,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8222",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "DOMAIN",
+     "label": {
+      "en": "Address with https://",
+      "tr": "https:// ile başlayan adres"
+     },
+     "kind": "address",
+     "default": "https://vault.example.com",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "admin_password",
+     "label": {
+      "en": "Password of the page /admin",
+      "tr": "/admin sayfasının parolası"
+     },
+     "kind": "password",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": {
+    "en": "It only works with https, so add a route for the address in the reverse proxy. Forbid new accounts on the page /admin once everybody has one.",
+    "tr": "Yalnızca https ile çalışır; ters proxy sayfasında adres için bir yol ekleyin. Herkes hesabını açınca /admin sayfasından yeni hesapları kapatın."
+   }
+  },
+  {
+   "id": "wordpress",
+   "name": "WordPress",
+   "category": "websites",
+   "about": {
+    "en": "The most common software for blogs and websites.",
+    "tr": "Blog ve web siteleri için en yaygın yazılım."
+   },
+   "website": "https://wordpress.org",
+   "vcpus": 2,
+   "memory_mib": 1024,
+   "disk_gib": 20,
+   "settings": [
+    {
+     "name": "PORT",
+     "label": {
+      "en": "Port of the website",
+      "tr": "Web sayfasının portu"
+     },
+     "kind": "port",
+     "default": "8084",
+     "options": [],
+     "url": null
+    },
+    {
+     "name": "database_password",
+     "label": null,
+     "kind": "generated",
+     "default": null,
+     "options": [],
+     "url": null
+    }
+   ],
+   "after": null
+  }
+ ],
+ "installed": [
+  {
+   "vmid": 107,
+   "project_id": "web-team",
+   "app": "nextcloud",
+   "host": null,
+   "links": [
+    {
+     "name": null,
+     "scheme": "http",
+     "port": 8080,
+     "path": "/"
+    }
+   ]
+  }
+ ]
 }

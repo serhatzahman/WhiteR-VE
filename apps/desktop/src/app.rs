@@ -45,16 +45,18 @@ pub enum Page {
     Consoles,
     Backup,
     Network,
+    Apps,
     Settings,
 }
 
 impl Page {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Overview,
         Self::Topology,
         Self::Consoles,
         Self::Backup,
         Self::Network,
+        Self::Apps,
         Self::Settings,
     ];
 
@@ -72,6 +74,7 @@ impl Page {
                 Topic::Audit,
                 Topic::Approvals,
             ],
+            Self::Apps => &[Topic::Apps, Topic::Installed],
             Self::Settings => &[
                 Topic::Secrets,
                 Topic::Alerts,
@@ -90,11 +93,12 @@ impl Page {
 const PREPARATION: Duration = Duration::from_secs(3);
 
 /// Always visible, or needed by several pages.
-pub const COMMON: [Topic; 8] = [
+pub const COMMON: [Topic; 9] = [
     Topic::Cluster,
     Topic::Workloads,
     Topic::Quotas,
     Topic::Approvals,
+    Topic::Notices,
     Topic::Tasks,
     Topic::Tailnet,
     Topic::Tunnels,
@@ -133,6 +137,7 @@ pub struct Job {
     outdated: Vec<Topic>,
     reveal: Option<Reveal>,
     summary: Option<work::Summary>,
+    ask: Option<work::Ask>,
 }
 
 #[derive(Debug, Clone)]
@@ -175,6 +180,10 @@ pub enum Message {
     Refresh(&'static [Topic]),
 
     Go(Page),
+    /// A page of the internet, or of an application.
+    Visit(String),
+    /// A workload on the overview.
+    Show(u32),
     Project(Option<String>),
     Select(u32),
     Overview(overview::Message),
@@ -487,6 +496,16 @@ impl App {
                 self.overlay = None;
                 return Task::batch([self.load(page.topics()), self.load_past()]);
             }
+            Message::Visit(address) => {
+                if let Err(err) = crate::browser::open(&address) {
+                    warn!(%err, "the browser does not start");
+                }
+            }
+            Message::Show(vmid) => {
+                self.page = Page::Overview;
+                self.overlay = None;
+                return Task::batch([self.load(Page::Overview.topics()), self.select(vmid)]);
+            }
             Message::Project(project) => self.project = project,
             Message::Select(vmid) => return self.select(vmid),
             Message::Overview(message) => {
@@ -528,6 +547,9 @@ impl App {
             }
 
             Message::Menu(menu) => {
+                if menu == Menu::Alerts {
+                    self.data.live.unheard = 0;
+                }
                 self.overlay = match self.overlay {
                     Some(Overlay::Menu(open)) if open == menu => None,
                     _ => Some(Overlay::Menu(menu)),
@@ -909,6 +931,7 @@ impl App {
                 outdated: operation.outdated,
                 reveal: operation.reveal,
                 summary: operation.summary,
+                ask: operation.ask,
             },
         );
         self.jobs.truncate(50);
@@ -924,6 +947,7 @@ impl App {
         if let Progress::Working(_, Some(task)) = &progress {
             job.task = Some(*task);
         }
+        let mut question = None;
         match &progress {
             Progress::Done(answer) => {
                 // Its secrets are not needed any more.
@@ -938,6 +962,7 @@ impl App {
                         next: reveal.next,
                     });
                 }
+                question = job.ask.take().and_then(|ask| ask(answer));
             }
             // Nobody should miss that something did not work, or waits for a person.
             Progress::Failed(_) | Progress::AwaitsApproval => self.is_drawer_open = true,
@@ -954,6 +979,11 @@ impl App {
             return Task::none();
         }
         let outdated = std::mem::take(&mut job.outdated);
+        if let Some(dialog) = question {
+            self.overlay = dialogs::build(self, &dialog)
+                .map(Box::new)
+                .map(Overlay::Form);
+        }
         self.expire(&outdated)
     }
 

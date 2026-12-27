@@ -56,7 +56,7 @@ fun PageBar(title: String, onBack: () -> Unit) = Column {
 }
 
 /** What someone wants to do with a workload, and has to say more about. */
-private enum class Asked { SNAPSHOT, BACKUP, REBOOT, RESCUE, DELETE, DESKTOP }
+private enum class Asked { SNAPSHOT, BACKUP, REBOOT, RESCUE, DELETE, DESKTOP, UPDATE }
 
 @Composable
 fun WorkloadPage(model: AppModel, session: Session, vmid: UInt) {
@@ -159,6 +159,9 @@ private fun Actions(model: AppModel, session: Session, workload: WorkloadItem, o
     }
     Secondary(stringResource(R.string.snapshot), icon = R.drawable.ic_history) { onAsk(Asked.SNAPSHOT) }
     Secondary(stringResource(R.string.back_up), icon = R.drawable.ic_archive_restore) { onAsk(Asked.BACKUP) }
+    if (workload.kind == Kind.STACK && workload.isRunning) {
+        Secondary(stringResource(R.string.apps_update), icon = R.drawable.ic_refresh_cw) { onAsk(Asked.UPDATE) }
+    }
     if (workload.isVm && workload.status == Status.STOPPED) {
         Secondary(stringResource(R.string.rescue), icon = R.drawable.ic_life_buoy) { onAsk(Asked.RESCUE) }
     }
@@ -263,6 +266,7 @@ private fun Ask(model: AppModel, session: Session, workload: WorkloadItem, asked
         Asked.BACKUP -> BackupQuestion(model, session, workload, onClose)
         Asked.RESCUE -> RescueQuestion(model, session, listOf(workload), onClose)
         Asked.DESKTOP -> DesktopQuestion(model, session, workload, onClose)
+        Asked.UPDATE -> UpdateQuestion(model, session, workload, onClose)
         Asked.REBOOT -> {
             val title = stringResource(R.string.job_reboot, workload.name)
             Question(title, stringResource(R.string.reboot), onClose, onConfirm = {
