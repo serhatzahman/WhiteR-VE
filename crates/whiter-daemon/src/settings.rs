@@ -16,7 +16,7 @@ use crate::config::{DaemonArgs, configured_secret};
 use crate::membership::{cluster_dir, set_aside, state_path};
 
 /// Files, and directories whose files are meant. None of them holds a secret of the daemon.
-const SYSTEM_FILES: [&str; 14] = [
+const SYSTEM_FILES: [&str; 15] = [
     "etc/fstab",
     "etc/hostname",
     "etc/hosts",
@@ -30,6 +30,7 @@ const SYSTEM_FILES: [&str; 14] = [
     "etc/sysctl.d",
     "etc/systemd/network",
     "etc/systemd/system/whiterd.service",
+    "etc/systemd/system/whiterd.service.d",
     "etc/whiter/whiterd.env",
 ];
 /// Settings that name a secret directly instead of a file.

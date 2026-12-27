@@ -36,3 +36,7 @@
 
 ## Phase 10: Debian 13 (Trixie) Bare-Metal Installer ISO
 - Complete `scripts/build-whiter-iso.sh` (`debootstrap` + `live-build`) producing a minimal **Debian 13 (Trixie)** bare-metal ISO with ZFS root, KVM/QEMU, LXC, `nftables`, `whiterd`, `whiterctl`, and optional Tailscale pre-wired.
+
+## Phase 11: Updates, Snapshots, Automatic Addresses & History
+- `whiter-ve` `.deb` (`scripts/package-server.sh`) with a signed APT repository (`scripts/package-repository.sh`), and the ISO built from the same package. Updates restart only the daemon.
+- Snapshots of VMs, containers, and stacks on all pools, DHCP + DNS inside `whiterd` for managed networks, and one year of usage history (`redb`, condensed per level) with graphs in both apps, `whiterctl`, and `whiter-mcp`.

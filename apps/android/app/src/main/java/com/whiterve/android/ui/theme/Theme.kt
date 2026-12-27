@@ -41,6 +41,8 @@ data class Tokens(
     val warn: Color,
     val err: Color,
     val accent: Color,
+    /** Tells a second line in a graph from one in the accent color. */
+    val second: Color,
 ) {
     /** Text on the accent. */
     val onAccent get() = if (accent.luminance() > 0.35f) Color.Black else Color.White
@@ -63,6 +65,12 @@ fun accentColor(accent: Accent, isDark: Boolean) = when (accent) {
     Accent.CRIMSON -> Color(0xFFF43F5E)
 }
 
+private fun secondColor(accent: Accent, isDark: Boolean) = when (accent) {
+    Accent.ICE_BLUE, Accent.VIOLET -> if (isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
+    Accent.EMERALD -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+    else -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+}
+
 /** Only for what cuts something off or destroys it. */
 val Crimson = Color(0xFFF43F5E)
 
@@ -81,6 +89,7 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
         warn = Color(0xFFF59E0B),
         err = Color(0xFFEF4444),
         accent = accentColor(accent, true),
+        second = secondColor(accent, true),
     )
 } else {
     Tokens(
@@ -97,6 +106,7 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
         warn = Color(0xFFD97706),
         err = Color(0xFFDC2626),
         accent = accentColor(accent, false),
+        second = secondColor(accent, false),
     )
 }
 

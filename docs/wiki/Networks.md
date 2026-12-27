@@ -20,6 +20,19 @@ On Linux with KVM or containers, `whiterd` manages networks itself. This needs r
 - `vlan_aware` lets network cards choose a VLAN inside the network.
 - A network cannot be deleted while a workload uses it.
 
+### Automatic addresses and names
+
+`"dhcp": {}` lets the host give addresses to the workloads in a network and tell them the names of the others. In the desktop app it is **Automatic addresses** in the dialog of a network.
+
+```json
+{"address": "10.20.0.1/24", "nat": true, "dhcp": {"first": "10.20.0.100", "last": "10.20.0.199"}}
+```
+
+- The network needs an IPv4 address of the host. Without `first` and `last`, all of the network is used.
+- Every network card keeps its address for as long as it exists, also after a restart or a move to another host. The list of networks shows them, as does `whiterctl networks --addresses`.
+- Workloads find each other by name in the same network: `shop` or `shop.internal`. Everything else is passed on to the name servers of the host if the network has `nat`. Without it, workloads get no route to the outside, and foreign names are refused.
+- A fixed address in the settings of a workload (`ip_address`) is given to exactly this workload.
+
 ## Firewall and flow inspector
 
 ![Live traffic with accepted and dropped connections](images/en/desktop-network-traffic.webp)
@@ -59,7 +72,9 @@ The proxy looks for the address of a workload itself and only accepts one that a
 
 ## Limits to know
 
-- `whiterd` has no DHCP server. Workloads in managed networks need a fixed address or a DHCP server among them.
+- Leave automatic addresses off in a network that already has a router with DHCP, such as one with an `uplink` to your home network. Two of them get in each other's way.
+- `whiterd` does not know addresses that were set by hand inside of a guest or with cloud-init. Choose a range that leaves them out.
+- Automatic addresses are IPv4 only. If the range of a network is changed, workloads get the new address after a restart or within a day.
 - Tightened rules do not end connections that already exist. Only `isolate` does.
 - The firewall also applies to the host and so to the proxy. Allow the address of the host in the network, or `127.0.0.0/8` for stacks.
 - VMs with a network card in `user` mode cannot have a firewall. Use a bridge.

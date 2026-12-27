@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use tokio::sync::broadcast;
 
 use crate::{
-    CoreError, CoreResult, FlowEvent, Network, NetworkBackend, TailnetServe, TailnetSettings,
-    TailnetStatus, Tunnel, TunnelPeerStatus, Workload,
+    AddressService, CoreError, CoreResult, FlowEvent, Network, NetworkBackend, TailnetServe,
+    TailnetSettings, TailnetStatus, Tunnel, TunnelPeerStatus, Workload,
 };
 
 /// What the last calls asked for.
@@ -17,6 +17,8 @@ use crate::{
 pub struct StubNetworkState {
     pub networks: BTreeMap<String, Network>,
     pub tunnels: BTreeMap<String, Tunnel>,
+    /// By network.
+    pub addresses: BTreeMap<String, AddressService>,
     /// Workloads whose rules are in effect.
     pub firewall: Vec<Workload>,
     pub traffic: Vec<Workload>,
@@ -96,6 +98,18 @@ impl NetworkBackend for StubNetworkBackend {
     ) -> CoreResult<()> {
         self.change()?.firewall = workloads.to_vec();
         Ok(())
+    }
+
+    async fn serve_addresses(&self, service: &AddressService) -> CoreResult<()> {
+        let mut state = self.change()?;
+        state
+            .addresses
+            .insert(service.network.clone(), service.clone());
+        Ok(())
+    }
+
+    async fn stop_addresses(&self, network: &str) {
+        self.state().addresses.remove(network);
     }
 
     async fn apply_traffic(&self, workloads: &[Workload]) -> CoreResult<()> {

@@ -152,19 +152,23 @@ fn keys_and_buttons_reach_the_guest_and_sizes_change() -> TestResult {
             .send(&[&[0, 0, 0, 2], &scancodes, &layout, &[0; 12]])
             .await?;
         let wanted = [3, 32, 2, 88];
-        server
-            .expect(
-                &[
-                    &[251, 0][..],
-                    &wanted,
-                    &[1, 0, 0, 0, 0, 7, 0, 0, 0, 0],
-                    &wanted,
-                    &[0; 4],
-                ]
-                .concat(),
-            )
-            .await?;
-        server.expect(&[3, 1, 0, 0, 0, 0, 0, 70, 0, 2]).await?;
+        let resize = [
+            &[251, 0][..],
+            &wanted,
+            &[1, 0, 0, 0, 0, 7, 0, 0, 0, 0],
+            &wanted,
+            &[0; 4],
+        ]
+        .concat();
+        let update = [3, 1, 0, 0, 0, 0, 0, 70, 0, 2];
+        // Different parts of the client send them, so either one can be the first.
+        let mut received = vec![0; resize.len() + update.len()];
+        server.0.read_exact(&mut received).await?;
+        let orders = [[&resize[..], &update], [&update, &resize]];
+        assert!(
+            orders.iter().any(|order| order.concat() == received),
+            "{received:?}"
+        );
 
         session.press(&[Scancode::extended(0x1d)]);
         let key = |pressed| [255, 0, 0, pressed, 0, 0, 0, 0, 0, 0, 0, 0x9d];

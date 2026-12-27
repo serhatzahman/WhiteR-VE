@@ -56,7 +56,7 @@ fun PageBar(title: String, onBack: () -> Unit) = Column {
 }
 
 /** What someone wants to do with a workload, and has to say more about. */
-private enum class Asked { SNAPSHOT, REBOOT, RESCUE, DELETE, DESKTOP }
+private enum class Asked { SNAPSHOT, BACKUP, REBOOT, RESCUE, DELETE, DESKTOP }
 
 @Composable
 fun WorkloadPage(model: AppModel, session: Session, vmid: UInt) {
@@ -99,6 +99,14 @@ fun WorkloadPage(model: AppModel, session: Session, vmid: UInt) {
                     }
                 }
             }
+            if (!workload.isTemplate) {
+                item(key = "past") { Heading(stringResource(R.string.past), R.drawable.ic_activity) }
+                item(key = "past-card") {
+                    PastCard(session, PastMetric.entries - PastMetric.POWER, vmid.toInt()) { session.cluster.workloadPast(vmid, it) }
+                }
+            }
+            item(key = "snapshots") { Heading(stringResource(R.string.snapshots), R.drawable.ic_history) }
+            item(key = "snapshot-list") { SnapshotsCard(model, session, workload, details) }
             item(key = "points") { Heading(stringResource(R.string.detail_points), R.drawable.ic_archive_restore) }
             item(key = "point-list") {
                 val backups = details?.backups.orEmpty()
@@ -109,7 +117,7 @@ fun WorkloadPage(model: AppModel, session: Session, vmid: UInt) {
                     }
                 }
             }
-            item(key = "audit") { Heading(stringResource(R.string.detail_audit), R.drawable.ic_history) }
+            item(key = "audit") { Heading(stringResource(R.string.detail_audit), R.drawable.ic_list_checks) }
             item(key = "audit-list") {
                 val audit = details?.audit.orEmpty()
                 Card {
@@ -149,7 +157,8 @@ private fun Actions(model: AppModel, session: Session, workload: WorkloadItem, o
     if (workload.isRunning) {
         Secondary(stringResource(R.string.reboot), icon = R.drawable.ic_rotate_ccw) { onAsk(Asked.REBOOT) }
     }
-    Secondary(stringResource(R.string.snapshot), icon = R.drawable.ic_archive_restore) { onAsk(Asked.SNAPSHOT) }
+    Secondary(stringResource(R.string.snapshot), icon = R.drawable.ic_history) { onAsk(Asked.SNAPSHOT) }
+    Secondary(stringResource(R.string.back_up), icon = R.drawable.ic_archive_restore) { onAsk(Asked.BACKUP) }
     if (workload.isVm && workload.status == Status.STOPPED) {
         Secondary(stringResource(R.string.rescue), icon = R.drawable.ic_life_buoy) { onAsk(Asked.RESCUE) }
     }
@@ -251,6 +260,7 @@ private fun Ask(model: AppModel, session: Session, workload: WorkloadItem, asked
     val confirm = rememberConfirmation()
     when (asked) {
         Asked.SNAPSHOT -> SnapshotQuestion(model, session, workload, onClose)
+        Asked.BACKUP -> BackupQuestion(model, session, workload, onClose)
         Asked.RESCUE -> RescueQuestion(model, session, listOf(workload), onClose)
         Asked.DESKTOP -> DesktopQuestion(model, session, workload, onClose)
         Asked.REBOOT -> {
@@ -275,20 +285,20 @@ private fun Ask(model: AppModel, session: Session, workload: WorkloadItem, asked
 }
 
 @Composable
-private fun SnapshotQuestion(model: AppModel, session: Session, workload: WorkloadItem, onClose: () -> Unit) {
+private fun BackupQuestion(model: AppModel, session: Session, workload: WorkloadItem, onClose: () -> Unit) {
     LaunchedEffect(session) { session.refresh(setOf(Topic.REPOSITORIES)) }
     val repositories = session.repositories.value.orEmpty().filter { it.available != false }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val repository = chosen ?: repositories.singleOrNull()?.name
     var isTested by rememberSaveable { mutableStateOf(false) }
-    val title = stringResource(R.string.job_snapshot, workload.name)
-    Question(title, stringResource(R.string.snapshot), onClose, canConfirm = repository != null, onConfirm = {
+    val title = stringResource(R.string.job_back_up, workload.name)
+    Question(title, stringResource(R.string.back_up), onClose, canConfirm = repository != null, onConfirm = {
         if (repository != null) {
             model.run(session, title, Action.BackUp(workload.vmid, repository, isTested), setOf(Topic.REPOSITORIES))
             onClose()
         }
     }) {
-        Muted(stringResource(R.string.snapshot_note))
+        Muted(stringResource(R.string.back_up_note))
         if (session.repositories.value?.isEmpty() == true) Trouble(stringResource(R.string.repositories_empty))
         Trouble(session.repositories.problem)
         Chooser(stringResource(R.string.repository), repositories.map { it.name to it.name }, repository) { chosen = it }

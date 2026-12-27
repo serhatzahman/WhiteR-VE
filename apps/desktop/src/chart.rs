@@ -21,7 +21,7 @@ struct Chart {
 }
 
 /// A round number that no value exceeds.
-fn round_top(highest: f32, least: f32) -> f32 {
+pub fn round_top(highest: f32, least: f32) -> f32 {
     let highest = highest.max(least);
     let step = 10_f32.powf(highest.log10().floor());
     let steps = [1.0, 2.0, 5.0, 10.0].map(|factor| factor * step);
@@ -150,6 +150,19 @@ impl Chart {
     }
 }
 
+/// Draws a graph again when the pointer moves over it.
+pub fn follow_pointer(
+    event: &canvas::Event,
+    bounds: Rectangle,
+    cursor: mouse::Cursor,
+) -> Option<canvas::Action<Message>> {
+    let is_move = matches!(
+        event,
+        canvas::Event::Mouse(mouse::Event::CursorMoved { .. })
+    );
+    (is_move && cursor.is_over(bounds)).then(canvas::Action::request_redraw)
+}
+
 impl canvas::Program<Message> for Chart {
     type State = ();
 
@@ -160,11 +173,7 @@ impl canvas::Program<Message> for Chart {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
-        let is_move = matches!(
-            event,
-            canvas::Event::Mouse(mouse::Event::CursorMoved { .. })
-        );
-        (is_move && cursor.is_over(bounds)).then(canvas::Action::request_redraw)
+        follow_pointer(event, bounds, cursor)
     }
 
     fn draw(

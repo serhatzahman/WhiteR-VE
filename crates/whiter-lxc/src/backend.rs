@@ -25,8 +25,8 @@ use whiter_container::{log_tail, terminal};
 use whiter_core::{
     BoxedDisk, BoxedStream, ContainerConfig, ContainerUsage, CoreError, CoreResult, GuestInterface,
     GuestProvisioning, HostFile, HypervisorBackend, HypervisorCapabilities, MemorySpec, MemoryUnit,
-    MigrationOffer, PoolBenchmark, Progress, SharedLink, StopMode, StoragePoolStatus,
-    TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus,
+    MigrationOffer, PoolBenchmark, Progress, SharedLink, StackConfig, StopMode, StoragePoolStatus,
+    TakenSnapshot, TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus,
     validate_tailscale_dns, validate_workload,
 };
 use whiter_net::{AllowedBridges, bridge};
@@ -536,6 +536,12 @@ impl LxcBackend {
         Ok(())
     }
 
+    /// Makes sure that nothing uses the disk of a stopped container.
+    async fn release_disk(&self, container: &Container) -> CoreResult<()> {
+        self.clean_up_runtime(container).await?;
+        self.disks.end_export(&container.state).await
+    }
+
     /// Removes what a stopped container leaves behind on the host.
     async fn clean_up_runtime(&self, container: &Container) -> CoreResult<()> {
         for port in container.ports() {
@@ -674,6 +680,7 @@ impl HypervisorBackend for LxcBackend {
         let container = Arc::new(new_container(&self.config, spec));
         create_private_dir(&container.state)?;
         lock(&self.containers).insert(spec.vmid, Arc::clone(&container));
+        self.disks.thaw(&container.runtime).await?;
         if container.is_running().await? {
             // Whatever the previous daemon was still doing.
             container.run_first_boot().await?;
@@ -908,8 +915,62 @@ impl HypervisorBackend for LxcBackend {
         Ok(())
     }
 
+    async fn take_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+    ) -> CoreResult<TakenSnapshot> {
+        let container = self.container(vmid, workload_id)?;
+        container.ensure_not_isolated()?;
+        if !container.is_running().await? {
+            self.release_disk(&container).await?;
+        }
+        self.disks
+            .take_snapshot(&container.spec(), &container.runtime, name)
+            .await
+    }
+
+    async fn restore_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+        _disks: &[String],
+        _stack: Option<&StackConfig>,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        container.ensure_not_isolated()?;
+        if container.is_running().await? {
+            return Err(CoreError::Conflict(
+                "the workload has to be stopped".to_owned(),
+            ));
+        }
+        self.release_disk(&container).await?;
+        self.disks
+            .restore_snapshot(&container.spec(), &container.runtime, name)
+            .await
+    }
+
+    async fn delete_snapshot(&self, vmid: u32, workload_id: Uuid, name: &str) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if !container.is_running().await? {
+            self.release_disk(&container).await?;
+        }
+        self.disks
+            .delete_snapshot(&container.spec(), &container.runtime, name)
+            .await
+    }
+
     async fn workload_usage(&self, vmid: u32, workload_id: Uuid) -> CoreResult<ContainerUsage> {
-        self.container(vmid, workload_id)?.cgroup.usage()
+        let container = self.container(vmid, workload_id)?;
+        let mut usage = container.cgroup.usage()?;
+        usage.traffic = whiter_net::traffic_of(vmid);
+        if let Some((read, written)) = container.runtime.traffic() {
+            usage.traffic.disk_read = read;
+            usage.traffic.disk_written = written;
+        }
+        Ok(usage)
     }
 
     async fn host_files(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Vec<HostFile>> {
@@ -1012,8 +1073,7 @@ impl HypervisorBackend for LxcBackend {
         let offer = self.offer_migration(vmid, workload_id).await?;
         let container = self.container(vmid, workload_id)?;
         // Its file system has to be complete on the disk.
-        self.clean_up_runtime(&container).await?;
-        self.disks.end_export(&container.state).await?;
+        self.release_disk(&container).await?;
         Ok(offer)
     }
 

@@ -58,6 +58,7 @@ impl Server {
         };
         let mut state = AppState::bootstrap_in_memory(&config, &admin)?;
         state.network = Some(Arc::new(StubNetworkBackend::default()));
+        state.history = Some(Arc::new(whiter_core::History::in_memory()?));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let endpoint = format!("http://{}", listener.local_addr()?);
         tokio::spawn(async move { axum::serve(listener, build_router(state)).await });

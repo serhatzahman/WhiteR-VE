@@ -39,12 +39,13 @@ Resimlerde örnek veriler vardır. Daha fazlası [belgelerde](docs/wiki/Ana-Sayf
 
 ## Özellikler
 
-- **Kurulum**: boş bir bilgisayarı, bir veya birkaç diskte ZFS kullanan bir sunucuya dönüştüren ISO; sorarak veya sormadan kurar.
+- **Kurulum**: boş bir bilgisayarı, bir veya birkaç diskte ZFS kullanan bir sunucuya dönüştüren ISO; sorarak veya sormadan kurar. Güncellemeler paket olarak gelir, bu sırada bütün iş yükleri çalışmaya devam eder.
 - **İş yükleri**: UEFI, vTPM, cloud-init ve PCI aktarımı olan KVM makineleri; yetkisiz LXC konteynerleri; Podman ile Compose stack'leri.
 - **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler makine çalışırken aralarında taşınır.
 - **Geçiş**: VMware, Proxmox VE ve Hyper-V'den içe aktarma.
-- **Ağ**: VLAN, VXLAN, canlı trafik gösteren güvenlik duvarı, WireGuard, Tailscale ve Headscale, Let's Encrypt kullanan ters proxy.
+- **Ağ**: VLAN, VXLAN, otomatik adres ve adlar, canlı trafik gösteren güvenlik duvarı, WireGuard, Tailscale ve Headscale, Let's Encrypt kullanan ters proxy.
 - **Küme**: canlı taşıma, yüksek erişilebilirlik, yük dengeleme ve gereksiz sunucuları kapatma.
+- **Anlık görüntü ve grafikler**: birkaç saniyede eski bir ana dönme ve bir yıla kadar kullanım geçmişi.
 - **Yedekleme**: şifreli, yalnızca yeni olanı saklar; anında geri yükleme, kendiliğinden deneme, tek dosya alma ve başka yere kopya.
 - **Güvenlik**: yok edici işlemleri ikinci bir yönetici onaylar, her değişiklik imzalı denetim kaydına geçer, gizli bilgiler şifreli kasada durur, projeler birbirinden ayrıdır.
 - **Otomasyon**: `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu sağlayıcısı, yapay zekâ asistanları için MCP sunucusu.
@@ -96,6 +97,7 @@ cargo run --release -p whiter-desktop
 | [Konteynerler ve stack'ler](docs/wiki/Konteynerler-ve-Stackler.md) | [Android uygulaması](docs/wiki/Android-Uygulamasi.md) |
 | [Ağlar](docs/wiki/Aglar.md) | [Geliştirme](docs/wiki/Gelistirme.md) |
 | [Küme](docs/wiki/Kume.md) | [Ana sayfa](docs/wiki/Ana-Sayfa.md) |
+| [Anlık görüntüler ve grafikler](docs/wiki/Anlik-Goruntu-ve-Grafikler.md) | |
 
 ## Durum
 

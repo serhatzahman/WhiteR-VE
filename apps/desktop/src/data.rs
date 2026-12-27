@@ -276,6 +276,8 @@ impl Data {
 
 #[cfg(test)]
 mod tests {
+    use whiter_core::Traffic;
+
     use super::*;
 
     #[test]
@@ -293,6 +295,7 @@ mod tests {
                 vmid: 100,
                 cpu_pct: 5.0,
                 memory_mib: 7,
+                traffic: Traffic::default(),
             }],
         };
         for _ in 0..=HISTORY {

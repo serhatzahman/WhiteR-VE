@@ -54,7 +54,7 @@ whiterd --storage-pool hizli=/srv/nvme --storage-pool yavas=/srv/hdd --bridge vm
 
 ## Servis olarak kurma
 
-[`scripts/systemd`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts/systemd) klasöründe hazır servis dosyaları vardır. Programı `/usr/local/bin`, servis dosyalarını `/etc/systemd/system`, ayarları `/etc/whiter/whiterd.env` konumuna koyun. `whiter-boot-check.timer` yalnızca önyükleme ortamı kullanan sunucularda açılmalıdır.
+[`scripts/systemd`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts/systemd) klasöründeki servis dosyaları, programlarla birlikte `whiter-ve` paketindedir. Paketi `scripts/package-server.sh` oluşturur; Debian ve Ubuntu'ya `apt install ./whiter-ve_<sürüm>_amd64.deb` ile kurulur. Ayarları `/etc/whiter/whiterd.env` dosyasına yazıp `systemctl enable --now whiterd` çalıştırın. `whiter-boot-check.timer` yalnızca önyükleme ortamı kullanan sunucularda açılmalıdır. [Güncelleme](Kurulum.md#güncelleme) de aynı yolla yapılır.
 
 İlk `/etc/whiter/whiterd.env` şöyle olabilir:
 

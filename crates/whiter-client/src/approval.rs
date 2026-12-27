@@ -73,6 +73,26 @@ impl Guarded {
         guarded
     }
 
+    fn on_snapshot(workload: &Workload, action: &str, name: &str, request: ApiRequest) -> Self {
+        let mut guarded = Self::on_workload(workload, action, request);
+        guarded.target = format!("workload:{}/{name}", workload.id);
+        guarded
+    }
+
+    /// Loses everything that was written since then.
+    pub fn restore_snapshot(workload: &Workload, name: &str) -> Self {
+        let vmid = workload.vmid.to_string();
+        let path = ["workloads", &vmid, "snapshots", name, "restore"];
+        let request = ApiRequest::new(Method::POST, &path);
+        Self::on_snapshot(workload, "restore_snapshot", name, request)
+    }
+
+    pub fn delete_snapshot(workload: &Workload, name: &str) -> Self {
+        let path = ["workloads", &workload.vmid.to_string(), "snapshots", name];
+        let request = ApiRequest::new(Method::DELETE, &path);
+        Self::on_snapshot(workload, "delete_snapshot", name, request)
+    }
+
     pub fn delete_backup(repository: &str, workload: Uuid, point: Uuid) -> Self {
         let ids = [workload, point].map(|id| id.to_string());
         let path = ["backup", "repositories", repository, "backups"];

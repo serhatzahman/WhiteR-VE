@@ -51,6 +51,83 @@ fn vm(vmid: u32, bridge: &str, more: &str) -> Result<Value, TestError> {
 }
 
 #[test]
+fn workloads_get_addresses_and_names() -> TestResult {
+    run_async(async {
+        let (app, network) = start().await?;
+        app.add_project("dev").await?;
+        let other = app.user("dev-op", "operator", "dev").await?;
+        let uri = "/api/v1/networks/lan1";
+        let put = async |body: &str| {
+            app.send(Method::PUT, uri, &app.admin, Some(json(body)?))
+                .await
+        };
+        let (status, _) = put(r#"{"dhcp": {}}"#).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "without an address");
+        let served = r#"{"address": "10.1.0.1/24", "nat": true, "dhcp": {"last": "10.1.0.9"}}"#;
+        let (status, body) = put(served).await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        for vmid in [200, 201] {
+            app.call(
+                Method::POST,
+                "/api/v1/workloads",
+                Some(vm(vmid, "lan1", "{}")?),
+            )
+            .await?;
+        }
+        app.call(Method::POST, "/api/v1/workloads/200/start", None)
+            .await?;
+        let service = network.snapshot().addresses.remove("lan1");
+        let service = service.ok_or("not served")?;
+        let mac = |vmid: u32| -> Result<String, TestError> {
+            let workload = app.workload(vmid)?;
+            let port = workload.network_ports().next().ok_or("no network card")?;
+            Ok(port.mac.to_owned())
+        };
+        let first = service.served(&mac(200)?).ok_or("no address")?;
+        assert_eq!(first.name, "vm-200");
+        assert!(first.address.octets()[3] <= 9 && service.hosts.len() == 2);
+
+        let list = "/api/v1/networks";
+        let networks = app.call(Method::GET, list, None).await?;
+        let leases = networks.pointer("/0/leases").and_then(Value::as_array);
+        let leases = leases.ok_or("no leases")?;
+        assert!(leases.iter().any(|lease| {
+            text(lease, "name") == "vm-200" && text(lease, "address") == first.address.to_string()
+        }));
+        // Others only see that the network exists.
+        let (_, networks) = app.send(Method::GET, list, &other, None).await?;
+        assert!(networks.pointer("/0/name").is_some());
+        assert!(networks.pointer("/0/leases").is_none());
+
+        // The address stays the same until the workload is gone.
+        app.call(Method::DELETE, "/api/v1/workloads/201", None)
+            .await?;
+        app.state.refresh_addresses().await?;
+        let service = network.snapshot().addresses.remove("lan1");
+        let service = service.ok_or("not served")?;
+        assert_eq!(service.hosts.len(), 1);
+        assert_eq!(
+            service.served(&mac(200)?).map(|host| host.address),
+            Some(first.address)
+        );
+
+        // A server that does not start is reported, and the network works anyway.
+        network.refuse(Some("port 67 is in use"));
+        app.state.refresh_addresses().await?;
+        let networks = app.call(Method::GET, list, None).await?;
+        assert_eq!(networks.pointer("/0/active"), Some(&Value::Bool(true)));
+        let error = networks.pointer("/0/error").and_then(Value::as_str);
+        assert_eq!(error, Some("port 67 is in use"));
+        network.refuse(None);
+        let (status, body) = put(r#"{"address": "10.1.0.1/24", "nat": true}"#).await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body.get("error"), None);
+        assert!(network.snapshot().addresses.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
 fn networks_belong_to_administrators() -> TestResult {
     run_async(async {
         let (app, network) = start().await?;

@@ -17,10 +17,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 use whiter_core::{
-    CoreError, CoreResult, Firewall, FirewallProtocol, FirewallRule, FlowDirection, FlowEvent,
-    FlowLog, FlowVerdict, IpPrefix, MemorySpec, MemoryUnit, MirrorTarget, Network, NetworkBackend,
-    NicNetwork, NicSpec, Segment, TrafficControl, Tunnel, TunnelPeer, VmConfig, Workload,
-    WorkloadKind, WorkloadStatus, generate_tunnel_keys,
+    CoreError, CoreResult, Dhcp, Firewall, FirewallProtocol, FirewallRule, FlowDirection,
+    FlowEvent, FlowLog, FlowVerdict, IpPrefix, MemorySpec, MemoryUnit, MirrorTarget, Network,
+    NetworkBackend, NetworkLeases, NicNetwork, NicSpec, Segment, TrafficControl, Tunnel,
+    TunnelPeer, VmConfig, Workload, WorkloadKind, WorkloadStatus, generate_tunnel_keys,
 };
 use whiter_net::bridge::port_name;
 use whiter_net::{AllowedBridges, LinuxNetworkBackend};
@@ -69,8 +69,8 @@ impl Computer {
         Ok(computer)
     }
 
-    /// Network card of a workload with an address, using the host as its router.
-    fn guest(workload: &Workload, bridge: &str, address: &str) -> Result<Self, String> {
+    /// Network card of a workload that does not have an address yet.
+    fn connected(workload: &Workload, bridge: &str) -> Result<Self, String> {
         let port = port_name(workload.vmid, "net0");
         let computer = Self::new(&port)?;
         run(&format!("ip link set {port} master {bridge}"))?;
@@ -79,6 +79,12 @@ impl Computer {
             "ip link set eth0 address {}",
             mac.unwrap_or_default()
         ))?;
+        Ok(computer)
+    }
+
+    /// Network card of a workload with an address, using the host as its router.
+    fn guest(workload: &Workload, bridge: &str, address: &str) -> Result<Self, String> {
+        let computer = Self::connected(workload, bridge)?;
         computer.run(&format!("ip address add {address}/24 dev eth0"))?;
         Ok(computer)
     }
@@ -206,6 +212,7 @@ fn network(name: &str, address: Option<&str>, segment: Segment) -> CoreResult<Ne
         address: address.map(str::parse).transpose()?,
         nat: false,
         mtu: None,
+        dhcp: None,
     })
 }
 
@@ -339,6 +346,175 @@ fn networks_connect_and_separate() -> TestResult {
         backend.remove_network("lan1").await?;
         backend.remove_network("lan1").await?;
         assert!(run("ip link show lan1").is_err());
+        Ok(())
+    })
+}
+
+/// Answers every question for an address with 192.0.2.80, like the name server of the host.
+fn name_server() -> TestResult {
+    fn answer(mut query: Vec<u8>) -> Vec<u8> {
+        query[2] |= 0x80;
+        query[7] = 1;
+        query.extend([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 80]);
+        query
+    }
+    let address = ("127.0.0.53", 53);
+    let socket = std::net::UdpSocket::bind(address)?;
+    let listener = std::net::TcpListener::bind(address)?;
+    std::thread::spawn(move || {
+        let mut buffer = [0; 1500];
+        while let Ok((length, from)) = socket.recv_from(&mut buffer) {
+            let _ = socket.send_to(&answer(buffer[..length].to_vec()), from);
+        }
+    });
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut stream in listener.incoming().flatten() {
+            let mut length = [0; 2];
+            let _ = stream.read_exact(&mut length);
+            let mut query = vec![0; usize::from(u16::from_be_bytes(length))];
+            let _ = stream.read_exact(&mut query);
+            let answer = answer(query);
+            let length = u16::try_from(answer.len()).unwrap_or(0);
+            let _ = stream.write_all(&[&length.to_be_bytes()[..], &answer].concat());
+        }
+    });
+    Ok(())
+}
+
+/// Shows what `udhcpc` has got, and uses it.
+const DHCP_SCRIPT: &str = "#!/bin/sh
+[ \"$1\" = bound ] || exit 0
+ip address add $ip/$mask dev $interface
+[ -z \"$router\" ] || ip route add default via $router
+echo \"got $ip/$mask $router $dns $domain $hostname $mtu $lease\"
+";
+
+#[test]
+#[ignore = "changes the network"]
+fn workloads_get_addresses_and_names() -> TestResult {
+    block_on(async {
+        let backend = backend().await?;
+        name_server()?;
+        let mut lan = network("lan1", Some("10.74.0.1/24"), Segment::Internal)?;
+        lan.nat = true;
+        lan.mtu = Some(1400);
+        lan.dhcp = Some(Dhcp::default());
+        let (mut web, mut database) = (vm(100, "lan1"), vm(101, "lan1"));
+        web.name = "web".to_owned();
+        database.name = "db".to_owned();
+        database.project_id = "other".to_owned();
+        let workloads = [web, database];
+        backend.apply_network(&lan).await?;
+        backend
+            .apply_firewall(std::slice::from_ref(&lan), &workloads)
+            .await?;
+        let mut leases = NetworkLeases::new("lan1");
+        lan.assign_addresses(&mut leases, &workloads);
+        let service = |lan: &Network| {
+            let service = lan.address_service(&leases, &workloads, |_| true);
+            service.ok_or("nothing to serve")
+        };
+        backend.serve_addresses(&service(&lan)?).await?;
+
+        let script = std::env::temp_dir().join(format!("dhcp-{}", std::process::id()));
+        std::fs::write(&script, DHCP_SCRIPT)?;
+        run(&format!("chmod 755 {}", script.display()))?;
+        let udhcpc = format!(
+            "busybox udhcpc -i eth0 -n -q -t 5 -T 1 -s {}",
+            script.display()
+        );
+        let [web, database] = &workloads;
+        let (a, b) = (
+            Computer::connected(web, "lan1")?,
+            Computer::connected(database, "lan1")?,
+        );
+        let address = |workload: &Workload| {
+            let mac = workload.network_ports().next().map(|port| port.mac);
+            leases.address_of(mac.unwrap_or_default()).ok_or("no lease")
+        };
+        let (own, other) = (address(web)?, address(database)?);
+        let got = a.run(&udhcpc)?;
+        let expected = format!("got {own}/24 10.74.0.1 10.74.0.1 internal web 1400 86400");
+        assert!(got.contains(&expected), "{got}");
+        assert!(a.reaches("10.74.0.1"));
+        // Another client, which only shows what it would do.
+        let got = b.run("dhcpcd -4 -T eth0")?;
+        for expected in [
+            format!("new_ip_address='{other}'"),
+            "new_routers='10.74.0.1'".to_owned(),
+            "new_host_name='db'".to_owned(),
+        ] {
+            assert!(got.contains(&expected), "{expected}: {got}");
+        }
+        let stranger = Computer::connected(&vm(102, "lan1"), "lan1")?;
+        assert!(stranger.run(&udhcpc.replace("-t 5", "-t 2")).is_err());
+
+        let dig = |question: &str| {
+            let command = format!("dig +noedns +time=2 +tries=1 @10.74.0.1 {question}");
+            let answer = a.run(&command).unwrap_or_default();
+            let status = answer.split_once("status: ").map(|(_, rest)| rest);
+            let status = status.and_then(|rest| rest.split(',').next());
+            let mut lines = answer.lines().filter(|line| !line.starts_with(';'));
+            let last = lines.find_map(|line| line.split_whitespace().nth(4));
+            (
+                status.unwrap_or("silent").to_owned(),
+                last.unwrap_or_default().to_owned(),
+            )
+        };
+        let found = |answer: &str| ("NOERROR".to_owned(), answer.to_owned());
+        let failed = |status: &str| (status.to_owned(), String::new());
+        assert_eq!(dig("web.internal"), found(&own.to_string()));
+        assert_eq!(dig("web +tcp"), found(&own.to_string()));
+        assert_eq!(dig(&format!("-x {own}")), found("web.internal."));
+        assert_eq!(dig("db.internal"), failed("NXDOMAIN"), "of another project");
+        assert_eq!(dig("example.com"), found("192.0.2.80"));
+        assert_eq!(dig("example.com +tcp"), found("192.0.2.80"));
+
+        // Nobody else can answer for the host.
+        b.run(&format!("ip address add {other}/24 dev eth0"))?;
+        let hears = |port: u16| -> Result<bool, Box<dyn std::error::Error>> {
+            let program = format!(
+                "import socket\n\
+                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n\
+                 s.bind(('', {port})); s.settimeout(2)\n\
+                 print('ready', flush=True); s.recv(9); print('heard')"
+            );
+            let mut listener = a
+                .python(&program)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()?;
+            let mut output = listener.stdout.take().ok_or("no output")?;
+            std::io::Read::read_exact(&mut output, &mut [0; 6])?;
+            let program = format!(
+                "import socket\n\
+                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n\
+                 s.bind(('', 67)); s.sendto(b'x', ('{own}', {port}))"
+            );
+            assert!(b.python(&program).status()?.success());
+            let mut heard = String::new();
+            std::io::Read::read_to_string(&mut output, &mut heard)?;
+            listener.wait()?;
+            Ok(heard.contains("heard"))
+        };
+        assert!(hears(69)?);
+        assert!(!hears(68)?, "a workload can pretend to be the server");
+
+        // Changes reach the servers while they run.
+        lan.nat = false;
+        backend.serve_addresses(&service(&lan)?).await?;
+        assert_eq!(dig("example.com"), failed("REFUSED"));
+        backend.stop_addresses("lan1").await;
+        assert_eq!(dig("web.internal"), failed("silent"));
+        lan.address = Some("10.74.0.2/24".parse()?);
+        backend.apply_network(&lan).await?;
+        backend.serve_addresses(&service(&lan)?).await?;
+        lan.address = Some("10.74.0.1/24".parse()?);
+        backend.apply_network(&lan).await?;
+        backend.serve_addresses(&service(&lan)?).await?;
+        assert_eq!(dig("web.internal"), found(&own.to_string()));
+        std::fs::remove_file(&script)?;
         Ok(())
     })
 }

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+if [ "$1" = purge ] && [ -e /var/lib/whiter ]; then
+    # Disks of workloads are never deleted by accident.
+    echo "whiter-ve: the workloads in /var/lib/whiter and the settings in /etc/whiter are kept."
+fi

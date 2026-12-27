@@ -99,7 +99,9 @@
     <string name="isolate">Isolate</string>
     <string name="release">End isolation and switch off</string>
     <string name="snapshot">Snapshot</string>
-    <string name="snapshot_note">The snapshot is stored as an encrypted restore point in a backup repository</string>
+    <string name="snapshot_note">Keeps the state of the disks right where they are, within seconds. It is lost together with the storage, so it does not replace a backup.</string>
+    <string name="back_up">Back up</string>
+    <string name="back_up_note">The backup is stored as an encrypted restore point in a backup repository</string>
     <string name="backup_test">Test by starting it</string>
     <string name="backup_test_hint">Starts the backup in a closed environment and waits for the guest to answer</string>
     <string name="delete_note">All disks of %1$s are deleted. Only backups remain.</string>
@@ -154,6 +156,7 @@
     <string name="size_large">Large</string>
     <string name="size_custom">Custom</string>
     <string name="disk_gib" translatable="false">Disk (GB)</string>
+    <string name="disk" translatable="false">Disk</string>
     <string name="pool">Storage pool</string>
     <string name="pool_free">%1$s (%2$s free)</string>
     <string name="network">Network</string>
@@ -299,6 +302,7 @@
     <string name="job_delete">Delete %1$s</string>
     <string name="job_create">Create %1$s</string>
     <string name="job_snapshot">Snapshot of %1$s</string>
+    <string name="job_back_up">Backup of %1$s</string>
     <string name="job_test">Test the backup of %1$s</string>
     <string name="job_restore">Restore %1$s</string>
     <string name="job_rescue">Rescue %1$s</string>
@@ -326,4 +330,35 @@
     <string name="loading">Loading</string>
     <string name="pool_directory">Folder</string>
     <string name="licenses">Licenses</string>
+    <string name="past">Graphs</string>
+    <string name="past_average">average</string>
+    <string name="past_peak">peak</string>
+    <string name="past_read">read</string>
+    <string name="past_written">written</string>
+    <string name="past_received">received</string>
+    <string name="past_sent">sent</string>
+    <string name="past_empty">Nothing has been recorded for this time yet</string>
+    <string name="past_scale">Top line: %1$s</string>
+    <string name="range_hour">1 hour</string>
+    <string name="range_day">1 day</string>
+    <string name="range_week">1 week</string>
+    <string name="range_month">1 month</string>
+    <string name="range_year">1 year</string>
+    <string name="networks">Networks</string>
+    <string name="networks_empty">No networks yet. They are set up on the desktop.</string>
+    <string name="description">Description</string>
+    <string name="snapshots">Snapshots</string>
+    <string name="snapshots_empty">No snapshots yet</string>
+    <string name="snapshot_name_hint">Small letters, digits, and hyphens. The current time if it is empty.</string>
+    <string name="snapshot_restore">Go back to it</string>
+    <string name="snapshot_restore_note">Everything that was written to the disks since then is lost. On ZFS, only the newest snapshot can be restored.</string>
+    <string name="snapshot_restore_stopped">Shut the workload down first to go back</string>
+    <string name="snapshot_restoring">Going back to %1$s was interrupted. Do it again before you start the workload.</string>
+    <string name="snapshot_delete_note">The workload keeps its current state, but cannot go back to this one any more</string>
+    <string name="snapshot_incomplete">incomplete, can only be deleted</string>
+    <string name="snapshot_stopped">taken while switched off</string>
+    <string name="snapshot_files">taken while running, files complete</string>
+    <string name="snapshot_power_loss">taken while running, as after a power failure</string>
+    <string name="job_restore_snapshot">Take %1$s back to %2$s</string>
+    <string name="job_delete_snapshot">Delete snapshot %2$s of %1$s</string>
 </resources>

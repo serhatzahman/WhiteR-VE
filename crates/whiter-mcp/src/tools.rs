@@ -20,6 +20,8 @@ pub enum Action {
     ListWorkloads,
     GetWorkload,
     WorkloadUsage,
+    History,
+    ListSnapshots,
     ReadLogs,
     ListResources,
     ListTasks,
@@ -38,6 +40,9 @@ pub enum Action {
     DeleteWorkload,
     MigrateWorkload,
     SetMaintenance,
+    TakeSnapshot,
+    RestoreSnapshot,
+    DeleteSnapshot,
     BackUpWorkload,
     RunBackupPlan,
     CheckBackup,
@@ -107,6 +112,7 @@ const POINT: Param = may(
     Kind::Text,
     "Id of the backup or its beginning. The newest one is used if it is left out",
 );
+const SNAPSHOT: Param = need("snapshot", Kind::Text, "Name of the snapshot");
 const DESCRIPTION: Param = need("description", Kind::Text, "YAML or JSON");
 
 /// Kinds of `list_resources` and where they are.
@@ -188,6 +194,37 @@ pub const TOOLS: &[Tool] = &[
         about: "Shows how much processor time, memory, and traffic a container uses now.",
         effect: Effect::Reads,
         action: Action::WorkloadUsage,
+        params: &[VMID],
+    },
+    Tool {
+        name: "usage_history",
+        title: "Usage in the past",
+        about: "Shows what a workload or a host has used until now, as a table: processor in \
+                percent (average and peak; of one CPU for workloads), memory in MiB, traffic in \
+                bytes per second, and the power of hosts in watts. Empty cells are not known.",
+        effect: Effect::Reads,
+        action: Action::History,
+        params: &[
+            may(
+                "vmid",
+                Kind::Number,
+                "Number of the workload. A host if it is left out",
+            ),
+            NODE,
+            may(
+                "range",
+                Kind::Choice(&["hour", "day", "week", "month", "year"]),
+                "How far back, a day if it is left out",
+            ),
+        ],
+    },
+    Tool {
+        name: "list_snapshots",
+        title: "List snapshots",
+        about: "Lists the snapshots of a workload. If `restoring` is not empty, going back to that \
+                one was interrupted and has to be done again.",
+        effect: Effect::Reads,
+        action: Action::ListSnapshots,
         params: &[VMID],
     },
     Tool {
@@ -420,6 +457,40 @@ pub const TOOLS: &[Tool] = &[
                 "Whether the host is under maintenance",
             ),
         ],
+    },
+    Tool {
+        name: "take_snapshot",
+        title: "Take a snapshot",
+        about: "Remembers the disks of a workload as they are now, within seconds, for example \
+                before an update. They stay on the same storage, so this is no backup.",
+        effect: Effect::Changes,
+        action: Action::TakeSnapshot,
+        params: &[
+            VMID,
+            may(
+                "snapshot",
+                Kind::Text,
+                "Name of lowercase letters, digits, and hyphens. The current time if it is left out",
+            ),
+            may("about", Kind::Text, "What it is for, in one line"),
+        ],
+    },
+    Tool {
+        name: "restore_snapshot",
+        title: "Go back to a snapshot",
+        about: "Takes the disks of a stopped workload back to a snapshot. Everything that was \
+                written since then is lost. On ZFS, only the newest one can be restored.",
+        effect: Effect::Destroys,
+        action: Action::RestoreSnapshot,
+        params: &[VMID, SNAPSHOT],
+    },
+    Tool {
+        name: "delete_snapshot",
+        title: "Delete a snapshot",
+        about: "Deletes a snapshot. The workload keeps its current state.",
+        effect: Effect::Destroys,
+        action: Action::DeleteSnapshot,
+        params: &[VMID, SNAPSHOT],
     },
     Tool {
         name: "back_up_workload",

@@ -16,8 +16,8 @@ use whiter_api::{AppState, Pace, build_router, seed_default_state};
 use whiter_audit::RedbAuditSink;
 use whiter_cluster::{Cluster, ClusterConfig, Identity, JoinToken, LeaseConfig, join};
 use whiter_core::{
-    CoreResult, HypervisorBackend, LocalHostOsAdapter, RedbStateStore, SelfFencing,
-    StubHypervisorBackend, VaultArgon2Params, VaultCipher, Workload, WorkloadStatus,
+    CoreResult, History, HistoryPoint, HypervisorBackend, LocalHostOsAdapter, RedbStateStore,
+    SelfFencing, StubHypervisorBackend, VaultArgon2Params, VaultCipher, Workload, WorkloadStatus,
 };
 use whiter_host::SimulatedHost;
 
@@ -79,6 +79,7 @@ impl TestHost {
         state.node = name.to_owned();
         state.host = Some(Arc::clone(&machine) as _);
         state.cluster = Some(Arc::new(cluster));
+        state.history = Some(Arc::new(History::in_memory()?));
         let router = build_router(state.clone());
         if let Some(cluster) = &state.cluster {
             cluster.serve_requests(router.clone());
@@ -353,6 +354,25 @@ fn any_host_answers_for_all() -> TestResult {
             .ask("alpha", Method::GET, "/api/v1/host/health?node=delta", None)
             .await?;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        // Each host knows what the VM did while it was there.
+        let vm = cluster.host("beta")?.workload(200)?.id.to_string();
+        let now = u64::try_from(chrono::Utc::now().timestamp())?;
+        for (name, ago) in [("alpha", 1200), ("beta", 600)] {
+            let history = &cluster.host(name)?.state.history;
+            let history = history.as_ref().ok_or("no history")?;
+            for (at, load) in [(now - ago, 40.0), (now - 60, 0.0)] {
+                history.note(&vm, &HistoryPoint::new(at, load, 64, None, None));
+            }
+            history.save()?;
+        }
+        for name in ["alpha", "beta", "gamma"] {
+            let uri = "/api/v1/workloads/200/history?range=hour";
+            let view = cluster.expect(name, Method::GET, uri, None).await?;
+            let points = view.get("points").and_then(Value::as_array);
+            let loads = points.into_iter().flatten();
+            let loads = loads.filter(|point| point.get("cpu_pct") == Some(&Value::from(40.0)));
+            assert_eq!(loads.count(), 2, "{name}: {view}");
+        }
         // Hosts that are asked by strangers do not ask others.
         let router = &cluster.host("alpha")?.router;
         let uri = "/api/v1/host/health?node=beta";
@@ -420,6 +440,22 @@ fn workloads_move_without_losing_anything() -> TestResult {
             .ask("beta", Method::POST, uri, body("delta"))
             .await?;
         assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Its snapshots would stay behind.
+        let snapshots = "/api/v1/workloads/200/snapshots";
+        let first = json_obj([("name", Value::from("first"))]);
+        let (status, answer) = cluster
+            .ask("beta", Method::POST, snapshots, Some(first))
+            .await?;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        let (status, answer) = cluster.ask("beta", Method::POST, uri, body("beta")).await?;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(answer.to_string().contains("snapshots"), "{answer}");
+        let first = format!("{snapshots}/first");
+        let (status, _) = cluster.ask("beta", Method::DELETE, &first, None).await?;
+        assert_eq!(status, StatusCode::OK);
+        let task = cluster.migrate("beta", 200, "beta").await?;
+        assert_eq!(text(&task, "state"), "completed", "{task}");
         Ok(())
     })
 }

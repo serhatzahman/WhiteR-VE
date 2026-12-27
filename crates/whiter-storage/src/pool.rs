@@ -60,8 +60,35 @@ pub trait StorageBackend: Send + Sync {
     async fn seal(&self, name: &str) -> CoreResult<()>;
     /// Creates `name`, incomplete, as a writable copy of the sealed volume `base`.
     async fn clone_linked(&self, base: &str, name: &str) -> CoreResult<()>;
+    /// Names of all snapshots of a volume, oldest first.
+    async fn snapshots(&self, _name: &str) -> CoreResult<Vec<String>> {
+        Err(no_snapshots())
+    }
+    async fn take_snapshot(&self, _name: &str, _snapshot: &str) -> CoreResult<()> {
+        Err(no_snapshots())
+    }
+    /// Whether newer snapshots would be lost by going back to an older one.
+    fn restores_only_newest(&self) -> bool {
+        false
+    }
+    /// Gives an unused volume the content it had at a snapshot, which stays.
+    async fn restore_snapshot(&self, _name: &str, _snapshot: &str) -> CoreResult<()> {
+        Err(no_snapshots())
+    }
+    /// Brings a volume back that an interrupted [`Self::restore_snapshot`] has left missing.
+    async fn finish_restore(&self, _name: &str) -> CoreResult<()> {
+        Ok(())
+    }
+    /// Succeeds if there is no such snapshot.
+    async fn delete_snapshot(&self, _name: &str, _snapshot: &str) -> CoreResult<()> {
+        Err(no_snapshots())
+    }
     /// Total and available bytes.
     async fn usage(&self) -> CoreResult<(u64, u64)>;
+}
+
+fn no_snapshots() -> CoreError {
+    CoreError::Unsupported("this kind of storage does not take snapshots itself".to_owned())
 }
 
 pub struct Pool {
@@ -102,6 +129,10 @@ impl Pool {
 
     pub(crate) fn measuring(&self) -> &tokio::sync::Mutex<()> {
         &self.measuring
+    }
+
+    pub(crate) fn backend(&self) -> &dyn StorageBackend {
+        &*self.backend
     }
 
     pub(crate) async fn allocate(&self, name: &str, bytes: u64) -> CoreResult<()> {
@@ -383,18 +414,22 @@ pub(crate) async fn wait_for_device(path: &Path) -> CoreResult<()> {
     )))
 }
 
-/// Runs a program that removes something, waiting for the last user to let go of it. `missing` is
-/// part of the message for something that does not exist, which counts as success.
+/// Runs a program that removes or replaces something, waiting for the last user to let go of it.
+/// `missing` is part of the message for something that does not exist, which counts as success.
 pub(crate) async fn remove_with_retries(
     program: &str,
     args: &[&str],
-    missing: &str,
+    missing: Option<&str>,
 ) -> CoreResult<()> {
     let mut attempt = 0;
     loop {
         attempt += 1;
         match run(Path::new(program), args, None).await {
-            Err(CoreError::Hypervisor(reason)) if reason.contains(missing) => return Ok(()),
+            Err(CoreError::Hypervisor(reason))
+                if missing.is_some_and(|missing| reason.contains(missing)) =>
+            {
+                return Ok(());
+            }
             Err(CoreError::Hypervisor(reason))
                 if attempt < BUSY_RETRIES
                     && (reason.contains("busy") || reason.contains("in use")) =>

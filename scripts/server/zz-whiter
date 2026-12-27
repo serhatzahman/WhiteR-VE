@@ -8,4 +8,4 @@ set -- /boot/efi*/EFI/whiter
 if systemd-detect-virt --quiet --container || systemd-detect-virt --quiet --chroot; then
     exit 0
 fi
-exec /usr/local/bin/whiterd boot-files
+exec /usr/bin/whiterd boot-files

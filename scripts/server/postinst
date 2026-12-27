@@ -1,0 +1,69 @@
+#!/bin/sh
+set -e
+
+[ "$1" = configure ] || exit 0
+options=/etc/whiter/whiterd.env
+
+# Hosts from before this package existed got their files from the ISO of version 0.1.0, or by hand.
+# They would take precedence over those of the package.
+if [ -z "$2" ]; then
+    for unit in whiterd.service whiter-boot-check.service whiter-boot-check.timer; do
+        file="/etc/systemd/system/${unit}"
+        [ -f "${file}" ] && [ ! -L "${file}" ] || continue
+        case "${unit}" in
+        whiterd.service) known=06879b379b4c9ac88add7cf7eaae86edebea957f1c2748b32ffe9085daa29769 ;;
+        whiter-boot-check.service) known=430590f3c0a49e10e2b888dc1655658bcea0a940bd772607d32c79bf3d640a79 ;;
+        *) known=5ca1d23c3281b7b4c20c2918f08d7be94bc827ffc4b3a993a5bf0d29e864c3fe ;;
+        esac
+        if echo "${known}  ${file}" | sha256sum --check --status; then
+            rm -f "${file}"
+        else
+            echo "whiter-ve: ${file} was changed by someone and stays, but starts the new program."
+            sed -i 's#/usr/local/bin/whiterd#/usr/bin/whiterd#' "${file}"
+        fi
+        # The link that starts it with the system still leads to the old file.
+        if systemctl is-enabled --quiet "${unit}" 2> /dev/null \
+            || [ -L "/etc/systemd/system/multi-user.target.wants/${unit}" ] \
+            || [ -L "/etc/systemd/system/timers.target.wants/${unit}" ]; then
+            systemctl reenable --quiet "${unit}"
+        fi
+    done
+    for program in whiterd whiterctl whiter-mcp; do
+        file="/usr/local/bin/${program}"
+        if [ -f "${file}" ] && [ ! -L "${file}" ]; then
+            echo "whiter-ve: removing ${file}, which /usr/bin/${program} replaces."
+            rm -f "${file}"
+        fi
+    done
+fi
+
+# A changed hook stays as it is, but the old program is gone.
+hook=/etc/initramfs/post-update.d/zz-whiter
+if [ -f "${hook}" ] && grep -q /usr/local/bin/whiterd "${hook}"; then
+    sed -i 's#/usr/local/bin/whiterd#/usr/bin/whiterd#' "${hook}"
+fi
+
+if [ ! -e "${options}" ]; then
+    mkdir -p "${options%/*}"
+    (
+        umask 077
+        cat > "${options}" << 'END'
+# `whiterd --help` lists all options. They apply after `systemctl restart whiterd`.
+#WHITER_BIND=0.0.0.0:8443
+#WHITER_TLS_CERT=/etc/whiter/tls.crt
+#WHITER_TLS_KEY=/etc/whiter/tls.key
+#WHITER_VAULT_PASSPHRASE_FILE=/etc/whiter/vault-passphrase
+#WHITER_ADMIN_PASSWORD_FILE=/etc/whiter/first-password
+END
+    )
+    echo "whiter-ve: set the options in ${options}, then run: systemctl enable --now whiterd"
+fi
+
+# Not in a copy of the system that is being updated.
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    # Workloads keep running meanwhile.
+    systemctl try-restart whiterd.service || {
+        echo "whiter-ve: whiterd did not start again. See: journalctl -u whiterd" >&2
+    }
+fi

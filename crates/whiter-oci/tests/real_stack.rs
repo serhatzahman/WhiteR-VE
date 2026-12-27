@@ -329,6 +329,8 @@ fn stacks_live_through_their_whole_life() -> TestResult {
         drop(shell);
         let usage = oci.workload_usage(300, stack.id).await?;
         assert!(usage.memory_bytes > 0 && usage.processes > 3, "{usage:?}");
+        let moved = usage.traffic;
+        assert!(moved.disk_read > 0 && moved.disk_written > 0, "{usage:?}");
         oci.set_limits(300, stack.id, 1, 400).await?;
         let limit = std::fs::read_to_string("/sys/fs/cgroup/whiter/300/memory.max")?;
         assert_eq!(limit.trim(), (400 << 20).to_string());
@@ -674,5 +676,65 @@ fn stacks_move_between_hosts() -> TestResult {
         assert!(!host.dir.path().join("pool2").read_dir()?.any(|_| true));
         std::fs::remove_dir_all(host.dir.path().join("pool"))?;
         assert_no_traces(&host, 340)
+    })
+}
+
+#[test]
+#[ignore = "needs root and Podman"]
+fn stacks_go_back_together_with_their_services() -> TestResult {
+    run(async {
+        let host = Host::new(224)?;
+        let oci = host.daemon().await?;
+        let stack = host.stack(350, &COUNTER.replace("18090", "18095"));
+        let old = config(&stack)?;
+        create(&oci, &stack, &StackSecrets::default()).await?;
+        oci.start_workload(350, stack.id).await?;
+        wait_for(&oci, &stack, "web", |web| web.state == "running").await?;
+        let in_files = std::env::var("WHITER_TEST_POOL").is_err();
+        if in_files {
+            assert!(oci.take_snapshot(350, stack.id, "one").await.is_err());
+            oci.stop_workload(350, stack.id, StopMode::Force, 5).await?;
+        }
+        let taken = oci.take_snapshot(350, stack.id, "one").await?;
+        assert_eq!(taken.disks, ["rootfs"]);
+
+        // Another service on another network takes the place of the first one.
+        let new = StackConfig {
+            compose: COUNTER
+                .replace("18090", "18096")
+                .replace("web:", "other:")
+                .replace("front", "back"),
+            ..old.clone()
+        };
+        oci.deploy_stack(350, stack.id, &new, &StackSecrets::default())
+            .await?;
+        if in_files {
+            oci.start_workload(350, stack.id).await?;
+        }
+        wait_for(&oci, &stack, "other", |other| other.state == "running").await?;
+        oci.stop_workload(350, stack.id, StopMode::Force, 5).await?;
+
+        // The port of the old service must be free.
+        let mut rival = host.stack(351, &COUNTER.replace("18090", "18095"));
+        rival.name = "rival".to_owned();
+        create(&oci, &rival, &StackSecrets::default()).await?;
+        let back = || oci.restore_snapshot(350, stack.id, "one", &taken.disks, Some(&old));
+        let refused = back().await;
+        assert!(refused.is_err_and(|err| err.to_string().contains("18095")));
+        oci.delete_workload(351, rival.id).await?;
+
+        back().await?;
+        oci.start_workload(350, stack.id).await?;
+        wait_for(&oci, &stack, "web", |web| web.state == "running").await?;
+        assert!(status(&oci, &stack, "other").await.is_err());
+        let mut shell = Shell::open(&oci, &stack, Some("web")).await?;
+        shell
+            .wait("getent hosts www", |output| output.starts_with("10.2"))
+            .await?;
+        let starts = shell.run("sort -u /data/log").await?;
+        assert_eq!(starts, "start");
+        oci.stop_workload(350, stack.id, StopMode::Force, 5).await?;
+        oci.delete_workload(350, stack.id).await?;
+        assert_no_traces(&host, 350)
     })
 }

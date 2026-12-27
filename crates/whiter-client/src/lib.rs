@@ -5,6 +5,7 @@
 
 mod approval;
 mod backups;
+mod history;
 mod live;
 mod models;
 mod pinning;
@@ -27,7 +28,7 @@ pub use crate::backups::{BackupPoint, BackupRef, StoredBackups};
 pub use crate::live::{Console, ConsoleInput, ConsoleOutput, LiveEvent, LiveEvents, ObservedFlow};
 pub use crate::models::{
     AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, DiskHealth, Energy,
-    EnergyPrice, HostHealth, LibraryItem, NetworkState, Plan, Policy, Recovery, Repository,
+    EnergyPrice, HostHealth, Lease, LibraryItem, NetworkState, Plan, Policy, Recovery, Repository,
     RouteState, Schedule, ServerTask, TokenState, TunnelState,
 };
 pub use crate::pinning::{SeenCertificate, fingerprint, is_pin_mismatch, pinned_tls_config};

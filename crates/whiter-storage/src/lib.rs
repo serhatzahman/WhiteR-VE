@@ -31,6 +31,8 @@ pub mod process;
 #[cfg(target_os = "linux")]
 mod relay;
 #[cfg(target_os = "linux")]
+mod snapshot;
+#[cfg(target_os = "linux")]
 mod transfer;
 #[cfg(target_os = "linux")]
 mod zfs;
@@ -42,6 +44,8 @@ pub use nbd::NbdClient;
 pub use pool::{Pool, StorageBackend, VolumeState};
 #[cfg(target_os = "linux")]
 pub use relay::Relay;
+#[cfg(target_os = "linux")]
+pub use snapshot::{VolumeAccess, snapshot_tag};
 pub use spec::PoolSpec;
 #[cfg(target_os = "linux")]
 pub use transfer::{Exporter, Receiver};

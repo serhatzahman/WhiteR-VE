@@ -16,6 +16,7 @@ import com.whiterve.android.bridge.Cluster
 import com.whiterve.android.bridge.ClusterState
 import com.whiterve.android.bridge.Health
 import com.whiterve.android.bridge.Host
+import com.whiterve.android.bridge.NetworkItem
 import com.whiterve.android.bridge.Pool
 import com.whiterve.android.bridge.PowerUse
 import com.whiterve.android.bridge.RecoveryItem
@@ -63,12 +64,12 @@ class Part<T : Any> {
 }
 
 enum class Topic {
-    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, TOKENS, REPOSITORIES, RECOVERIES, ALERTS;
+    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, TOKENS, REPOSITORIES, RECOVERIES, ALERTS;
 
     companion object {
         val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS, TAILNET)
         val NETWORK = setOf(
-            STATE, APPROVALS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, TOKENS, REPOSITORIES, RECOVERIES, WORKLOADS,
+            STATE, APPROVALS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, TOKENS, REPOSITORIES, RECOVERIES, WORKLOADS,
         )
     }
 }
@@ -93,6 +94,7 @@ class Session(
     val energy = Part<PowerUse>()
     val tailnet = Part<Tailnet>()
     val tunnels = Part<List<TunnelItem>>()
+    val networks = Part<List<NetworkItem>>()
     val tokens = Part<List<AccessToken>>()
     val repositories = Part<List<BackupRepository>>()
     val recoveries = Part<List<RecoveryItem>>()
@@ -154,6 +156,7 @@ class Session(
         Topic.ENERGY -> energy.load { energy() }
         Topic.TAILNET -> tailnet.load { tailnet(null) }
         Topic.TUNNELS -> tunnels.load { tunnels() }
+        Topic.NETWORKS -> networks.load { networks() }
         Topic.TOKENS -> tokens.load { tokens() }
         Topic.REPOSITORIES -> repositories.load { repositories() }
         Topic.RECOVERIES -> recoveries.load { recoveries() }

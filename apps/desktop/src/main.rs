@@ -16,6 +16,7 @@ mod icons;
 mod logo;
 mod pages;
 mod palette;
+mod past;
 mod prefs;
 #[cfg(test)]
 mod sample;

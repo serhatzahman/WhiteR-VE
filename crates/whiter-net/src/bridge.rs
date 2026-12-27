@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use whiter_core::{CoreError, CoreResult};
+use whiter_core::{CoreError, CoreResult, Traffic};
 
 use whiter_storage::process::run;
 
@@ -17,6 +17,37 @@ pub fn exists(interface: &str) -> bool {
 /// Largest packet that `bridge` takes, if it is not the usual one and guests have to know.
 pub fn unusual_mtu(bridge: &str) -> Option<u16> {
     crate::link::mtu(bridge).filter(|mtu| *mtu != 1500)
+}
+
+/// What a workload has received and sent, through the ports of its cards and the bridges of its
+/// own networks. Services that talk to each other there do not count.
+pub fn traffic_of(vmid: u32) -> Traffic {
+    traffic_below(Path::new(SYS_CLASS_NET), vmid)
+}
+
+fn traffic_below(interfaces: &Path, vmid: u32) -> Traffic {
+    let prefix = format!("wt{vmid:x}");
+    let is_own = |name: &str| {
+        let rest = name.strip_prefix(&prefix);
+        let number = rest.and_then(|rest| rest.strip_prefix(['n', 's']));
+        number.is_some_and(|number| number.parse::<u32>().is_ok())
+    };
+    let mut traffic = Traffic::default();
+    let entries = std::fs::read_dir(interfaces).into_iter().flatten();
+    for entry in entries.flatten() {
+        if !entry.file_name().to_str().is_some_and(is_own) {
+            continue;
+        }
+        let count = |file: &str| {
+            let text = std::fs::read_to_string(entry.path().join("statistics").join(file));
+            let count = text.ok().and_then(|text| text.trim().parse::<u64>().ok());
+            count.unwrap_or(0)
+        };
+        // What the host receives from its port is what the workload has sent.
+        traffic.net_sent = traffic.net_sent.saturating_add(count("rx_bytes"));
+        traffic.net_received = traffic.net_received.saturating_add(count("tx_bytes"));
+    }
+    traffic
 }
 
 /// Checks that workloads can be connected to `bridge`, separated by VLAN if one is given.
@@ -82,4 +113,27 @@ pub async fn remove_port(port: &str) -> CoreResult<()> {
 
 async fn ip(args: &[&str]) -> CoreResult<()> {
     run(Path::new("ip"), args, None).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_ports_of_the_workload_count() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["wt64n0", "wt64n1", "wt64s0", "wt640n0", "wt6n4", "vmbr0"] {
+            let statistics = dir.path().join(name).join("statistics");
+            std::fs::create_dir_all(&statistics)?;
+            std::fs::write(statistics.join("rx_bytes"), "10\n")?;
+            std::fs::write(statistics.join("tx_bytes"), "2\n")?;
+        }
+        let expected = Traffic {
+            net_received: 6,
+            net_sent: 30,
+            ..Traffic::default()
+        };
+        assert_eq!(traffic_below(dir.path(), 100), expected);
+        Ok(())
+    }
 }

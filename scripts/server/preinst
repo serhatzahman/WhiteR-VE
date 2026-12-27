@@ -1,0 +1,14 @@
+#!/bin/sh
+# Hosts from before this package existed got their files from the ISO of version 0.1.0.
+set -e
+
+hook=/etc/initramfs/post-update.d/zz-whiter
+old_hook=7b1660f186981ef3f05a73b75b8f270e68d3ad9b2d29e909f102762882f788c6
+case "$1" in
+install)
+    # Otherwise there would be a question about a file that nobody has changed.
+    if [ -f "${hook}" ] && echo "${old_hook}  ${hook}" | sha256sum --check --status; then
+        rm -f "${hook}"
+    fi
+    ;;
+esac

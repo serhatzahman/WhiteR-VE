@@ -13,7 +13,8 @@ use whiter_core::{
 };
 use whiter_storage::process::run;
 use whiter_storage::{
-    KEY_SECRET, Pool, PoolSpec, Receiver, Relay, Volume, VolumeState, image, image_options,
+    KEY_SECRET, Pool, PoolSpec, Receiver, Relay, Volume, VolumeAccess, VolumeState, image,
+    image_options,
 };
 
 type TestError = Box<dyn std::error::Error>;
@@ -101,6 +102,10 @@ async fn exercise(location: &str) -> TestResult {
     io(&volume, Some(KEY), "read -P 9 1073741312 512").await?;
     assert!(io(&volume, Some("wrong"), "read 0 512").await.is_err());
 
+    for (name, key) in [(linked, None), (encrypted, Some(KEY))] {
+        snapshots(&pool, name, key).await?;
+    }
+
     transfer(pool, &[(base, None), (encrypted, Some(KEY))]).await?;
     let pool = Pool::open("test", &location.parse::<PoolSpec>()?, &qemu_img()).await?;
 
@@ -130,6 +135,57 @@ async fn exercise(location: &str) -> TestResult {
         pool.delete(name).await?;
     }
     assert!(pool.list("90").await?.is_empty());
+    Ok(())
+}
+
+/// `name` is a volume with 1 MiB of content at 1 MiB, 7 or 8 depending on where it comes from.
+async fn snapshots(pool: &Pool, name: &str, key: Option<&str>) -> TestResult {
+    let volume = pool.volume(name);
+    let access = VolumeAccess {
+        name,
+        size_gib: 1,
+        key,
+    };
+    assert!(pool.snapshots(access).await?.is_empty());
+    io(&volume, key, "write -P 1 1M 1M").await?;
+    pool.take_snapshot(access, "one").await?;
+    io(&volume, key, "write -P 2 1M 1M").await?;
+    pool.take_snapshot(access, "two").await?;
+    io(&volume, key, "write -P 3 1M 2M").await?;
+    assert_eq!(pool.snapshots(access).await?, ["one", "two"]);
+    assert!(pool.take_snapshot(access, "one").await.is_err());
+    assert!(matches!(
+        pool.check_restore(access, "three").await,
+        Err(CoreError::NotFound(_))
+    ));
+
+    // As often as needed, because the snapshot stays.
+    for _ in 0..2 {
+        pool.check_restore(access, "two").await?;
+        pool.restore_snapshot(access, "two").await?;
+        assert_eq!(pool.state(name).await?, VolumeState::Complete);
+        io(&volume, key, "read -P 2 1M 1M").await?;
+        io(&volume, key, "read -P 0 2M 1M").await?;
+        io(&volume, key, "write -P 4 1M 2M").await?;
+    }
+    if let Err(err) = pool.check_restore(access, "one").await {
+        // Only ZFS insists on this.
+        assert!(err.to_string().contains("delete two first"), "{err}");
+        pool.delete_snapshot(access, "two").await?;
+        pool.check_restore(access, "one").await?;
+    }
+    pool.restore_snapshot(access, "one").await?;
+    io(&volume, key, "read -P 1 1M 1M").await?;
+    pool.delete_snapshot(access, "two").await?;
+    pool.delete_snapshot(access, "two").await?;
+    assert_eq!(pool.snapshots(access).await?, ["one"]);
+    io(&volume, key, "read -P 1 1M 1M").await?;
+    if key.is_some() {
+        pool.delete_snapshot(access, "one").await?;
+        // What the caller expects to find.
+        io(&volume, key, "write -P 7 1M 1M").await?;
+    }
+    // Otherwise it goes together with its volume.
     Ok(())
 }
 

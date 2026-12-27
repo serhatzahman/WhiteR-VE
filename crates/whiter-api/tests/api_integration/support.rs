@@ -99,6 +99,22 @@ impl TestApp {
         send_json(&self.router, method, uri, Some(token), body).await
     }
 
+    /// Does something as the administrator that has to succeed.
+    pub async fn call(
+        &self,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
+        let sent = self.send(method, uri, &self.admin, body).await;
+        let (status, body) = sent.map_err(|err| err.to_string())?;
+        if status.is_success() {
+            Ok(body)
+        } else {
+            Err(format!("{status} {}", text(&body, "error")))
+        }
+    }
+
     pub async fn post(&self, uri: &str, token: &str) -> Result<(StatusCode, Value), TestError> {
         self.send(Method::POST, uri, token, None).await
     }
@@ -299,13 +315,7 @@ impl Host {
         uri: &str,
         body: Option<Value>,
     ) -> Result<Value, String> {
-        let sent = self.app.send(method, uri, &self.app.admin, body).await;
-        let (status, body) = sent.map_err(|err| err.to_string())?;
-        if status.is_success() {
-            Ok(body)
-        } else {
-            Err(format!("{status} {}", text(&body, "error")))
-        }
+        self.app.call(method, uri, body).await
     }
 
     /// Waits for the end of a task.

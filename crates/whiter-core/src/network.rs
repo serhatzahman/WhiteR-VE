@@ -18,8 +18,8 @@ use zeroize::Zeroizing;
 
 use crate::vm::{ensure, validate_interface_name};
 use crate::{
-    CoreError, CoreResult, NicNetwork, Workload, WorkloadKind, validate_project_id,
-    validate_tailscale_dns,
+    AddressService, CoreError, CoreResult, Dhcp, NicNetwork, Workload, WorkloadKind,
+    validate_project_id, validate_tailscale_dns,
 };
 
 /// Prefix of the interfaces of workloads, which nothing else may use.
@@ -226,6 +226,9 @@ pub struct Network {
     pub nat: bool,
     #[serde(default)]
     pub mtu: Option<u16>,
+    /// Gives addresses and names to the workloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dhcp: Option<Dhcp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -528,6 +531,11 @@ pub trait NetworkBackend: Send + Sync {
     async fn remove_network(&self, name: &str) -> CoreResult<()>;
     /// Replaces all rules at once with those of `workloads`. Those that are isolated are cut off.
     async fn apply_firewall(&self, networks: &[Network], workloads: &[Workload]) -> CoreResult<()>;
+    /// Gives addresses and names to the workloads in a network, instead of what was given there
+    /// before. Cheap if nothing has changed.
+    async fn serve_addresses(&self, service: &AddressService) -> CoreResult<()>;
+    /// Ends that for a network.
+    async fn stop_addresses(&self, network: &str);
     /// Applies limits and mirroring to the network cards that exist at the moment. Cheap if
     /// nothing has changed.
     async fn apply_traffic(&self, workloads: &[Workload]) -> CoreResult<()>;
@@ -643,6 +651,7 @@ impl Network {
                     .is_some_and(|address| address.address.is_ipv4()),
             "nat needs an IPv4 address",
         )?;
+        self.validate_dhcp()?;
         match &self.segment {
             Segment::Internal => Ok(()),
             Segment::Uplink { interface } => validate_uplink(interface),
@@ -917,6 +926,7 @@ mod tests {
             address: Some("10.1.0.1/24".parse()?),
             nat: true,
             mtu: None,
+            dhcp: None,
         })
     }
 

@@ -27,7 +27,7 @@ Every container and every stack has its own disk in one of the storage pools, op
 ```
 
 - `GET /catalog` has templates for Debian, Ubuntu, and Alpine. Others work if they contain a complete system with `/sbin/init`. Images for application containers do not.
-- Without `address`, the container asks a DHCP server.
+- Without `address`, the container asks a DHCP server, such as that of `whiterd` in a network with [automatic addresses](Networks.md#automatic-addresses-and-names).
 - `tailscale` joins the tailnet on the first start. Unless the template already has Tailscale, the container installs it with the installer from tailscale.com, so it needs internet access. The MagicDNS name then appears as `tailscale_dns`.
 - `nesting` is on by default, because current distributions sandbox their own services with it. `tun` provides `/dev/net/tun` for VPN software.
 
@@ -71,7 +71,7 @@ A stack takes a Compose file and runs it with Podman. Creating and changing stac
 - Podman keeps the secrets of a stack readable on the disk of the stack. Use `encrypted` where that matters. Values in `variables` and in the Compose file can be read by everybody who can see the workload.
 - Changing the networks of a stack replaces all its containers.
 - When a storage pool runs full, containers on it get I/O errors. Watch it with an alert rule on `zfs_capacity_pct`.
-- Containers cannot be cloned, moved to another pool, or resized yet, and there are no snapshots.
+- Containers cannot be cloned, moved to another pool, or resized yet. In pools that are a directory, they have to be stopped for a [snapshot](Snapshots-and-Graphs.md).
 - The join to a real tailnet has only been tested with a stand-in for Tailscale.
 
 The tests with real containers run as root on a disposable machine, since they create disks, bridges, and firewall rules. The archives are `alpine.tar.xz`, `debian.tar.zst`, and `ubuntu.tar.xz` as templates, and `alpine.tar` (`alpine:3.20`) and `nginx.tar` (`nginx:alpine`) as images:

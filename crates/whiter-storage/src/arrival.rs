@@ -62,7 +62,8 @@ pub fn read_host_files(dir: &Path, names: &FileNames) -> CoreResult<Vec<HostFile
     Ok(files)
 }
 
-fn write_host_files(dir: &Path, files: &[HostFile], names: &FileNames) -> CoreResult<()> {
+/// Refuses files that are not listed.
+pub fn write_host_files(dir: &Path, files: &[HostFile], names: &FileNames) -> CoreResult<()> {
     for file in files {
         validate_migration_name(&file.name)?;
         if !is_listed(names, &file.name) {

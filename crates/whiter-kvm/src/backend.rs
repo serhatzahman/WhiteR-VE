@@ -9,6 +9,7 @@
 mod export;
 mod migration;
 mod recovery;
+mod snapshot;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
@@ -33,9 +34,9 @@ use whiter_core::{
     DiskMoveStart, DiskSource, DiskSpec, Firmware, GuestInterface, GuestProvisioning, HostFile,
     HostPciDevice, HypervisorBackend, HypervisorCapabilities, ImportedImage, MachineLayout,
     MigrationOffer, NicNetwork, NicSpec, PoolBenchmark, Progress, RescueBootSpec, SharedLink,
-    StopMode, StoragePoolStatus, TerminalRequest, TerminalSession, VmConfig, VmDevice, Workload,
-    WorkloadKeys, WorkloadKind, WorkloadStatus, validate_iso_name, validate_pool_name,
-    validate_workload,
+    StackConfig, StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession,
+    VmConfig, VmDevice, Workload, WorkloadKeys, WorkloadKind, WorkloadStatus, validate_iso_name,
+    validate_pool_name, validate_workload,
 };
 use whiter_storage::arrival::state_traces;
 use whiter_storage::process::{
@@ -436,6 +437,7 @@ impl Vm {
             self.paths.incoming_disks(),
             self.paths.export_socket(),
             self.paths.nats(),
+            self.paths.pause_marker(),
         ] {
             remove_file(&path)?;
         }
@@ -1029,6 +1031,7 @@ impl KvmBackend {
 
     /// Takes over a VM from an earlier daemon, which may have died at any point.
     async fn recover(&self, vm: &Arc<Vm>) -> CoreResult<()> {
+        self.end_pause(vm).await?;
         self.interrupt_export(vm).await;
         // An interrupted migration still uses the disks. It is called off next.
         if vm.spec().migration.is_none() || !vm.is_running() {
@@ -1637,6 +1640,30 @@ impl HypervisorBackend for KvmBackend {
         remove_file(&vm.paths.seed_image())?;
         vm.update(|hardware| hardware.template = true);
         Ok(())
+    }
+
+    async fn take_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+    ) -> CoreResult<TakenSnapshot> {
+        self.snapshot(vmid, workload_id, name).await
+    }
+
+    async fn restore_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+        disks: &[String],
+        _stack: Option<&StackConfig>,
+    ) -> CoreResult<()> {
+        self.go_back(vmid, workload_id, name, disks).await
+    }
+
+    async fn delete_snapshot(&self, vmid: u32, workload_id: Uuid, name: &str) -> CoreResult<()> {
+        self.drop_snapshot(vmid, workload_id, name).await
     }
 
     async fn workload_usage(&self, vmid: u32, workload_id: Uuid) -> CoreResult<ContainerUsage> {

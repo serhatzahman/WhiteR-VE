@@ -11,6 +11,7 @@ cargo run --release -p whiter-desktop
 ```
 
 - **Genel Bakış**: sunucuların yükü, projelere göre iş yükleri, seçilenin bütün ayrıntıları ve altta **Canlı görevler**.
+- Seçilen iş yükünün sekmeleri: donanım, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Sunucular kartı yükü canlı veya son saat, gün, hafta, ay, yıl için gösterir.
 - **Topoloji**: sunucular, ağlar ve iş yükleri. Çalışan makine başka sunucuya sürüklenince oraya taşınır.
 - **Oluştur**: hazır imajdan, ISO'dan veya boş diskten sanal makine; sistem konteyneri; Compose stack'i.
 - **Yedekleme**, **Ağ ve MCP**, **Ayarlar**: yedek depoları, planlar, ağlar, WireGuard, Tailscale, ters proxy, erişim anahtarları, kullanıcılar, kotalar, uyarılar, takvim, imajlar ve önyükleme ortamları.
@@ -52,7 +53,6 @@ Paketler imzalı değildir. Windows bu yüzden kurulumdan önce uyarır.
 
 - SPICE yoktur. Sanal makine ekranında ses, ortak pano ve USB aktarımı bulunmaz.
 - Uzak masaüstünde ses, ortak pano ve sürücü paylaşımı yoktur.
-- Geri yükleme noktaları yedeklerden gelir; deposuz anlık görüntü henüz yoktur.
 - **Yeniden başlat** makineyi kapatıp açar. O ana kadar uygulama açık kalmalıdır.
 - API'de kullanıcı listesi yoktur; kullanıcı adı yazılarak kapatılır.
 - Tek makinenin güvenlik duvarı kuralları `whiterctl` veya açıklama dosyasıyla değiştirilir.

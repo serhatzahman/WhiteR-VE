@@ -7,23 +7,27 @@
 //! together with the devices when the host restarts.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, chown, symlink};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nix::fcntl::OFlag;
+use nix::sys::stat::{major, minor};
 use tokio::process::Command;
 use uuid::Uuid;
 use whiter_core::{
     BoxedDisk, BoxedStream, CoreError, CoreResult, MigrationDisk, MigrationOffer, Progress,
-    RootDisk, SharedLink, StoragePoolStatus, Workload, WorkloadKeys,
+    RootDisk, SharedLink, SnapshotContent, StoragePoolStatus, TakenSnapshot, Workload,
+    WorkloadKeys,
 };
 use whiter_storage::arrival::{arrival, disk_bytes, end_arrival};
-use whiter_storage::process::{find_process, io_error, remove_file, run, terminate, wait_for_end};
+use whiter_storage::process::{
+    find_process, io_error, remove_file, run, terminate, wait_for_end, write_private,
+};
 use whiter_storage::{
-    Exporter, KEY_SECRET, NbdClient, Pool, PoolSpec, Receiver, VolumeState, image_options,
-    path_text,
+    Exporter, KEY_SECRET, NbdClient, Pool, PoolSpec, Receiver, VolumeAccess, VolumeState,
+    image_options, path_text,
 };
 
 use crate::user_ids::{RANGE, Slot};
@@ -63,6 +67,18 @@ impl RuntimeDir {
         self.0.join("disk")
     }
 
+    /// Bytes read from and written to the mounted disk. None if there is no disk.
+    pub fn traffic(&self) -> Option<(u64, u64)> {
+        let device = |path: &Path| path.metadata().ok().map(|file| file.dev());
+        let disk = device(&self.mount_point())?;
+        if Some(disk) == device(&self.0) {
+            return None;
+        }
+        let (major, minor) = (major(disk), minor(disk));
+        let stat = std::fs::read_to_string(format!("/sys/dev/block/{major}:{minor}/stat"));
+        parse_block_stat(&stat.ok()?)
+    }
+
     /// Link to the block device.
     fn device_link(&self) -> PathBuf {
         self.0.join("device")
@@ -70,6 +86,11 @@ impl RuntimeDir {
 
     fn pid_file(&self) -> PathBuf {
         self.0.join("nbd.pid")
+    }
+
+    /// Exists while nothing can be written to the disk.
+    fn freeze_marker(&self) -> PathBuf {
+        self.0.join("frozen")
     }
 
     /// Creates the directory so that only the superuser and, if given, the root group of a
@@ -351,6 +372,117 @@ impl Disks {
         remove_file(&runtime.pid_file())
     }
 
+    /// Opens the volume of a workload, which nobody else may have open, unless its storage takes
+    /// snapshots by itself.
+    async fn with_volume<T>(
+        &self,
+        workload: &Workload,
+        runtime: &RuntimeDir,
+        act: impl AsyncFnOnce(&Pool, VolumeAccess<'_>) -> CoreResult<T>,
+    ) -> CoreResult<T> {
+        let disk = root_disk(workload)?;
+        let pool = self.pool(&disk.pool)?;
+        if pool.keeps_snapshots_in_images() && runtime.is_mounted()? {
+            return Err(CoreError::Conflict(format!(
+                "the workload has to be stopped, because storage pool '{}' keeps snapshots in the \
+                 file of the disk",
+                disk.pool
+            )));
+        }
+        let key = self.disk_key(workload).await?;
+        let access = VolumeAccess {
+            name: &volume_name(workload),
+            size_gib: disk.size_gib,
+            key: key.as_ref().map(|key| key.as_str()),
+        };
+        act(pool, access).await
+    }
+
+    /// Keeps the current content of the disk. A workload that runs waits for a moment whenever it
+    /// writes something.
+    pub async fn take_snapshot(
+        &self,
+        workload: &Workload,
+        runtime: &RuntimeDir,
+        name: &str,
+    ) -> CoreResult<TakenSnapshot> {
+        let is_mounted = runtime.is_mounted()?;
+        self.with_volume(workload, runtime, async |pool, volume| {
+            if !is_mounted {
+                return pool.take_snapshot(volume, name).await;
+            }
+            // Tells the next daemon if this one does not live to continue the file system.
+            write_private(&runtime.freeze_marker(), b"")?;
+            let frozen = freeze(runtime, "--freeze").await;
+            let taken = match &frozen {
+                Ok(()) => pool.take_snapshot(volume, name).await,
+                Err(_) => Ok(()),
+            };
+            let thawed = self.thaw(runtime).await;
+            frozen.and(thawed).and(taken)
+        })
+        .await?;
+        Ok(TakenSnapshot {
+            disks: vec![ROOT.to_owned()],
+            content: if is_mounted {
+                SnapshotContent::FileSystems
+            } else {
+                SnapshotContent::Stopped
+            },
+        })
+    }
+
+    /// Lets a workload write again after a snapshot, also one an earlier daemon was taking.
+    pub async fn thaw(&self, runtime: &RuntimeDir) -> CoreResult<()> {
+        let marker = runtime.freeze_marker();
+        if !marker.exists() {
+            return Ok(());
+        }
+        if runtime.is_mounted()?
+            && let Err(err) = freeze(runtime, "--unfreeze").await
+            // It was not frozen.
+            && !err.to_string().contains("Invalid argument")
+        {
+            return Err(err);
+        }
+        remove_file(&marker)
+    }
+
+    /// Gives the unmounted disk of a workload the content it had. Only `Hypervisor` errors can
+    /// mean that it has changed.
+    pub async fn restore_snapshot(
+        &self,
+        workload: &Workload,
+        runtime: &RuntimeDir,
+        name: &str,
+    ) -> CoreResult<()> {
+        if runtime.is_mounted()? {
+            return Err(CoreError::Conflict(
+                "the workload has to be stopped".to_owned(),
+            ));
+        }
+        self.with_volume(workload, runtime, async |pool, volume| {
+            pool.check_restore(volume, name).await?;
+            pool.restore_snapshot(volume, name)
+                .await
+                .map_err(|err| CoreError::Hypervisor(format!("the disk was not restored: {err}")))
+        })
+        .await
+    }
+
+    /// Succeeds if there is no such snapshot.
+    pub async fn delete_snapshot(
+        &self,
+        workload: &Workload,
+        runtime: &RuntimeDir,
+        name: &str,
+    ) -> CoreResult<()> {
+        self.with_volume(workload, runtime, async |pool, volume| {
+            pool.delete_snapshot(volume, name).await
+        })
+        .await
+    }
+
     /// Describes the disk for the host the workload moves to.
     pub fn offer(&self, workload: &Workload) -> CoreResult<Vec<MigrationDisk>> {
         let disk = root_disk(workload)?;
@@ -575,6 +707,17 @@ async fn mount(device: &Path, runtime: &RuntimeDir, slot: Option<Slot>) -> CoreR
     run(Path::new("mount"), &args, None).await.map(|_| ())
 }
 
+async fn freeze(runtime: &RuntimeDir, action: &str) -> CoreResult<()> {
+    let mount_point = runtime.mount_point();
+    run(
+        Path::new("fsfreeze"),
+        &[action, path_text(&mount_point)?],
+        None,
+    )
+    .await
+    .map(|_| ())
+}
+
 fn attribute(device: &Path, name: &str) -> Option<String> {
     let path = Path::new("/sys/block").join(device.file_name()?).join(name);
     let value = std::fs::read_to_string(path).ok()?;
@@ -680,9 +823,33 @@ pub async fn unpack(
     )))
 }
 
+/// Bytes read and written according to the statistics of a block device.
+fn parse_block_stat(text: &str) -> Option<(u64, u64)> {
+    // Whatever the device uses itself.
+    const SECTOR: u64 = 512;
+    let mut fields = text.split_ascii_whitespace();
+    let read: u64 = fields.nth(2)?.parse().ok()?;
+    let written: u64 = fields.nth(3)?.parse().ok()?;
+    Some((read.saturating_mul(SECTOR), written.saturating_mul(SECTOR)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn traffic_is_that_of_the_mounted_device() -> Result<(), Box<dyn std::error::Error>> {
+        let stat = "  12  3  80  5  7  2  16  9  0  9  9  0  0  0  0\n";
+        assert_eq!(parse_block_stat(stat), Some((80 * 512, 16 * 512)));
+        assert_eq!(parse_block_stat("1 2"), None);
+        // Nothing is mounted, so the file system is not the one of a container.
+        let dir = tempfile::tempdir()?;
+        let runtime = RuntimeDir::new(dir.path().to_owned());
+        assert_eq!(runtime.traffic(), None);
+        std::fs::create_dir(runtime.mount_point())?;
+        assert_eq!(runtime.traffic(), None);
+        Ok(())
+    }
 
     #[test]
     fn attached_devices_are_recognized_by_their_server() -> Result<(), Box<dyn std::error::Error>> {

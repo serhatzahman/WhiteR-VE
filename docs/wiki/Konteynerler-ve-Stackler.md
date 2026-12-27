@@ -40,5 +40,5 @@ Stack, bir Compose dosyasını Podman ile çalıştırır.
 - Podman, stack'in gizli bilgilerini stack'in diskinde okunabilir tutar. Önemliyse diski şifreleyin.
 - Stack'in ağlarını değiştirmek bütün konteynerlerini yeniler.
 - Havuz dolarsa konteynerler disk hatası alır. Bunun için uyarı kuralı ekleyin.
-- Konteynerler henüz kopyalanamaz, başka havuza taşınamaz ve büyütülemez; anlık görüntüleri yoktur.
+- Konteynerler henüz kopyalanamaz, başka havuza taşınamaz ve büyütülemez. Klasör türündeki havuzlarda [anlık görüntü](Anlik-Goruntu-ve-Grafikler.md) için kapalı olmaları gerekir.
 - Gerçek bir tailnet'e katılma yalnızca Tailscale yerine geçen bir programla denendi.

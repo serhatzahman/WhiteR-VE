@@ -22,6 +22,7 @@ use crate::form::{Edit, Form};
 use crate::i18n::{Language, Translator};
 use crate::pages::{login, network, overview, settings, topology};
 use crate::palette::{self, Palette};
+use crate::past::{self, Past, Subject};
 use crate::prefs::Preferences;
 use crate::session::{self, Session};
 use crate::theme::Tokens;
@@ -32,6 +33,8 @@ use crate::{say, shell};
 /// How long changes are collected before something is loaded again.
 const SETTLE: Duration = Duration::from_millis(250);
 const REFRESH: Duration = Duration::from_secs(30);
+/// The history has a new point every minute.
+const PAST_REFRESH: Duration = Duration::from_secs(60);
 const TASK_REFRESH: Duration = Duration::from_secs(2);
 const RECONNECT: Duration = Duration::from_secs(3);
 
@@ -175,6 +178,7 @@ pub enum Message {
     Project(Option<String>),
     Select(u32),
     Overview(overview::Message),
+    Past(past::Message),
     Topology(topology::Message),
     Network(network::Section),
     Settings(settings::Section),
@@ -236,6 +240,7 @@ pub struct App {
     pub selected: Option<u32>,
     pub details: Option<(u32, Details)>,
     pub overview: overview::Overview,
+    pub past: Past,
     pub topology: topology::Topology,
     pub network: network::Section,
     pub settings: settings::Section,
@@ -274,6 +279,7 @@ impl App {
             selected: None,
             details: None,
             overview: overview::Overview::default(),
+            past: Past::default(),
             topology: topology::Topology::default(),
             network: network::Section::Networks,
             settings: settings::Section::Appearance,
@@ -402,6 +408,10 @@ impl App {
                     Topic::Tunnels,
                 ])
             }));
+            if self.page == Page::Overview {
+                let ticks = iced::time::every(PAST_REFRESH);
+                all.push(ticks.map(|_| Message::Past(past::Message::Refresh)));
+            }
             let has_work = self.jobs.iter().any(|job| !job.progress.is_final());
             if self.is_drawer_open || has_work {
                 let ticks = iced::time::every(TASK_REFRESH);
@@ -475,11 +485,25 @@ impl App {
             Message::Go(page) => {
                 self.page = page;
                 self.overlay = None;
-                return self.load(page.topics());
+                return Task::batch([self.load(page.topics()), self.load_past()]);
             }
             Message::Project(project) => self.project = project,
             Message::Select(vmid) => return self.select(vmid),
-            Message::Overview(message) => self.overview.update(message),
+            Message::Overview(message) => {
+                let is_tab = matches!(message, overview::Message::Tab(_));
+                self.overview.update(message);
+                if is_tab {
+                    return self.load_past();
+                }
+            }
+            Message::Past(past::Message::Loaded(epoch, ..)) if epoch != self.epoch => {}
+            Message::Past(message) => {
+                let is_answer = matches!(message, past::Message::Loaded(..));
+                self.past.update(message);
+                if !is_answer {
+                    return self.load_past();
+                }
+            }
             Message::Topology(message) => {
                 if let Some(message) = self.topology.update(message) {
                     return self.update(message);
@@ -685,6 +709,7 @@ impl App {
         self.overlay = None;
         self.selected = None;
         self.details = None;
+        self.past = Past::default();
         self.repository = None;
         self.project = None;
         self.host = None;
@@ -794,7 +819,46 @@ impl App {
         {
             self.details = None;
         }
-        self.load_details()
+        Task::batch([self.load_details(), self.load_past()])
+    }
+
+    /// Loads the graphs that are visible.
+    fn load_past(&self) -> Task<Message> {
+        let Some(session) = self
+            .session
+            .as_ref()
+            .filter(|_| self.page == Page::Overview)
+        else {
+            return Task::none();
+        };
+        let mut tasks = Vec::new();
+        let mut load = |subject, range| {
+            let (client, epoch) = (session.client.clone(), self.epoch);
+            let nodes = self.data.cluster.value.iter();
+            let nodes = nodes.flat_map(|cluster| &cluster.nodes);
+            let nodes = nodes.filter(|node| node.online);
+            let nodes: Vec<String> = nodes.map(|node| node.node.name.clone()).collect();
+            let load = async move {
+                match subject {
+                    Subject::Hosts => client.cluster_history(&nodes, range).await,
+                    Subject::Workload(vmid) => client.workload_history(vmid, range).await,
+                }
+            };
+            tasks.push(Task::perform(load, move |view| match view {
+                Err(err) if err.is_logged_out() => Message::LoginLost(epoch),
+                view => {
+                    let view = view.map_err(|err| err.explain());
+                    Message::Past(past::Message::Loaded(epoch, subject, range, view))
+                }
+            }));
+        };
+        if let Some(vmid) = self.selected.filter(|_| self.overview.shows_graphs()) {
+            load(Subject::Workload(vmid), self.past.range);
+        }
+        if let Some(range) = self.past.host_range.filter(|_| self.is_admin()) {
+            load(Subject::Hosts, range);
+        }
+        Task::batch(tasks)
     }
 
     fn load_details(&self) -> Task<Message> {

@@ -9,7 +9,7 @@ use super::{Built, Maker, network, run};
 use crate::app::Message;
 use crate::consoles::{Desktop, Target};
 use crate::data::Topic;
-use crate::form::{Field, Form, Input, choice, object};
+use crate::form::{Field, Form, Input, choice, object, optional};
 use crate::icons::Icon;
 use crate::say;
 use crate::ui::Tone;
@@ -405,8 +405,66 @@ impl Maker<'_> {
             let operation = Operation::new(job.clone(), Call::Plain(request));
             run(operation.outdates(&[Topic::Repositories]))
         };
+        let form = Form::new(Icon::Archive, title, say!(ui, "back-up"), fields, build);
+        Some(form.note(Tone::Accent, say!(ui, "back-up-note")))
+    }
+
+    pub(super) fn snapshot(&self, vmid: u32) -> Option<Form> {
+        let ui = self.ui;
+        let title = say!(ui, "job-snapshot", name = self.workload(vmid)?.name);
+        let fields = vec![
+            Field::text("name", say!(ui, "name"), "")
+                .placeholder(&say!(ui, "automatic"))
+                .hint(say!(ui, "snapshot-name-hint")),
+            Field::text("about", say!(ui, "description"), "").placeholder(&say!(ui, "optional")),
+        ];
+        let job = title.clone();
+        let build = move |form: &Form| -> Built {
+            let body = object([
+                ("name", optional(form.get("name"))),
+                ("description", form.get("about").into()),
+            ]);
+            let request = about(vmid, Method::POST, &["snapshots"]).body(body);
+            let operation = Operation::new(job.clone(), Call::Plain(request));
+            run(operation.outdates(&[Topic::Pools]))
+        };
         let form = Form::new(Icon::Camera, title, say!(ui, "snapshot"), fields, build);
         Some(form.note(Tone::Accent, say!(ui, "snapshot-note")))
+    }
+
+    pub(super) fn restore_snapshot(&self, vmid: u32, name: &str) -> Option<Form> {
+        let workload = self.workload(vmid)?;
+        let title = say!(
+            self.ui,
+            "job-restore-snapshot",
+            name = workload.name,
+            snapshot = name
+        );
+        let call = Call::Guarded(Guarded::restore_snapshot(workload, name));
+        let operation = Operation::new(title.clone(), call);
+        let note = say!(self.ui, "snapshot-restore-note");
+        let submit = say!(self.ui, "snapshot-restore");
+        Some(self.confirm(Icon::RotateCcw, title, note, submit, operation))
+    }
+
+    pub(super) fn delete_snapshot(&self, vmid: u32, name: &str) -> Option<Form> {
+        let workload = self.workload(vmid)?;
+        let title = say!(
+            self.ui,
+            "job-delete-snapshot",
+            name = workload.name,
+            snapshot = name
+        );
+        let call = Call::Guarded(Guarded::delete_snapshot(workload, name));
+        let operation = Operation::new(title.clone(), call).outdates(&[Topic::Pools]);
+        let note = say!(self.ui, "snapshot-delete-note");
+        Some(self.confirm(
+            Icon::Trash2,
+            title,
+            note,
+            say!(self.ui, "delete"),
+            operation,
+        ))
     }
 
     pub(super) fn desktop(&self, vmid: Option<u32>, host: Option<&str>) -> Form {

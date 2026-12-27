@@ -220,6 +220,23 @@ impl Cluster {
         Ok(Details::load(&self.client(), &workload).await.into())
     }
 
+    pub async fn workload_past(&self, vmid: u32, range: PastRange) -> Result<Past, BridgeError> {
+        Ok(self
+            .client()
+            .workload_history(vmid, range.into())
+            .await?
+            .into())
+    }
+
+    /// Of all hosts together. Only administrators may see it.
+    pub async fn hosts_past(&self, range: PastRange) -> Result<Past, BridgeError> {
+        let client = self.client();
+        let nodes = client.cluster().await?.nodes.into_iter();
+        let online = nodes.filter(|known| known.online);
+        let names: Vec<String> = online.map(|known| known.node.name).collect();
+        Ok(client.cluster_history(&names, range.into()).await?.into())
+    }
+
     /// What waits for the answer of a person.
     pub async fn approvals(&self) -> Result<Vec<Approval>, BridgeError> {
         Ok(all(visible(self.open_tickets().await)?))

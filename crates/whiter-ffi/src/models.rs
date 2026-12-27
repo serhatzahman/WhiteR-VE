@@ -6,8 +6,9 @@ use whiter_client::{
     UserPublicView, UserRole,
 };
 use whiter_core::{
-    AlertMetric, AlertRule, ClusterNode, JitApproval, Segment, StoragePoolStatus, TailnetStatus,
-    Workload, WorkloadKind, WorkloadStatus,
+    AlertMetric, AlertRule, ClusterNode, HistoryRange, HistoryView, JitApproval, Segment, Snapshot,
+    SnapshotContent, SnapshotState, StoragePoolStatus, TailnetStatus, Workload, WorkloadKind,
+    WorkloadStatus,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -258,10 +259,65 @@ pub struct AuditEntry {
     pub via_mcp: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SnapshotPhase {
+    /// It is being taken, or that has failed. Nothing can go back to it.
+    Incomplete,
+    Ready,
+    Deleting,
+}
+
+/// How a workload finds its disks when it goes back to a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SnapshotQuality {
+    /// It was switched off.
+    Stopped,
+    /// Its file systems were written out before.
+    FileSystems,
+    /// As if the power had failed at that moment.
+    PowerLoss,
+}
+
+/// Earlier state of the disks of a workload, next to them.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SnapshotItem {
+    pub name: String,
+    pub description: String,
+    pub created_utc: String,
+    pub created_by: String,
+    pub phase: SnapshotPhase,
+    pub quality: SnapshotQuality,
+}
+
+impl From<&Snapshot> for SnapshotItem {
+    fn from(snapshot: &Snapshot) -> Self {
+        Self {
+            name: snapshot.name.clone(),
+            description: snapshot.description.clone(),
+            created_utc: snapshot.created_at.to_rfc3339(),
+            created_by: snapshot.created_by.clone(),
+            phase: match snapshot.state {
+                SnapshotState::Incomplete => SnapshotPhase::Incomplete,
+                SnapshotState::Ready => SnapshotPhase::Ready,
+                SnapshotState::Deleting => SnapshotPhase::Deleting,
+            },
+            quality: match snapshot.content {
+                SnapshotContent::Stopped => SnapshotQuality::Stopped,
+                SnapshotContent::FileSystems => SnapshotQuality::FileSystems,
+                SnapshotContent::PowerLoss => SnapshotQuality::PowerLoss,
+            },
+        }
+    }
+}
+
 /// About a single workload.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct WorkloadDetails {
     pub addresses: Vec<String>,
+    /// The newest one first.
+    pub snapshots: Vec<SnapshotItem>,
+    /// Snapshot that the workload could not go back to completely. It does not start until it can.
+    pub restoring: Option<String>,
     pub services: Vec<StackService>,
     pub autostart: bool,
     pub high_availability: bool,
@@ -271,6 +327,8 @@ pub struct WorkloadDetails {
 
 impl From<Details> for WorkloadDetails {
     fn from(details: Details) -> Self {
+        let snapshots = details.snapshots().map(Into::into).collect();
+        let restoring = details.snapshots.and_then(|known| known.restoring);
         let services = details.services.into_iter().map(|service| StackService {
             name: service.name,
             image: service.image,
@@ -280,6 +338,8 @@ impl From<Details> for WorkloadDetails {
         });
         let backups = details.backups.into_iter();
         Self {
+            snapshots,
+            restoring,
             addresses: details.addresses,
             services: services.collect(),
             autostart: details.policy.as_ref().is_some_and(|known| known.autostart),
@@ -543,6 +603,87 @@ impl From<TunnelState> for TunnelItem {
     }
 }
 
+/// How far the past goes back that is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PastRange {
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl From<PastRange> for HistoryRange {
+    fn from(range: PastRange) -> Self {
+        match range {
+            PastRange::Hour => Self::Hour,
+            PastRange::Day => Self::Day,
+            PastRange::Week => Self::Week,
+            PastRange::Month => Self::Month,
+            PastRange::Year => Self::Year,
+        }
+    }
+}
+
+/// Averages of the time that ends at `at`. What is not known is missing.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PastPoint {
+    /// Seconds since 1970.
+    pub at: u64,
+    pub cpu_pct: Option<f32>,
+    /// The highest load in that time.
+    pub cpu_max_pct: Option<f32>,
+    /// In bytes.
+    pub memory: Option<f32>,
+    /// All of these in bytes per second.
+    pub disk_read: Option<f32>,
+    pub disk_written: Option<f32>,
+    pub net_received: Option<f32>,
+    pub net_sent: Option<f32>,
+    pub watts: Option<f32>,
+}
+
+/// What something has used until now.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Past {
+    pub since: u64,
+    pub until: u64,
+    /// Time between two points. A longer one is a gap.
+    pub step_secs: u64,
+    pub points: Vec<PastPoint>,
+}
+
+impl From<HistoryView> for Past {
+    fn from(view: HistoryView) -> Self {
+        let points = view.points.into_iter().map(|point| PastPoint {
+            at: point.at,
+            cpu_pct: point.cpu_pct,
+            cpu_max_pct: point.cpu_max_pct,
+            memory: point.memory_mib.map(|mib| mib * MIB as f32),
+            disk_read: point.disk_read,
+            disk_written: point.disk_written,
+            net_received: point.net_received,
+            net_sent: point.net_sent,
+            watts: point.watts,
+        });
+        Self {
+            since: view.since,
+            until: view.until,
+            step_secs: view.step_secs,
+            points: points.collect(),
+        }
+    }
+}
+
+/// Address that a network has given to a workload.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LeaseItem {
+    pub vmid: u32,
+    /// Its name in the network.
+    pub name: String,
+    pub address: String,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct NetworkItem {
     pub name: String,
@@ -551,6 +692,9 @@ pub struct NetworkItem {
     /// `internal`, `uplink`, `VLAN 20`, or `VXLAN 100`.
     pub segment: String,
     pub address: Option<String>,
+    /// Gives addresses and names to its workloads.
+    pub has_dhcp: bool,
+    pub leases: Vec<LeaseItem>,
     pub active: bool,
     pub error: Option<String>,
 }
@@ -564,12 +708,19 @@ impl From<NetworkState> for NetworkItem {
             Segment::Vlan { vlan, .. } => format!("VLAN {vlan}"),
             Segment::Vxlan { vni, .. } => format!("VXLAN {vni}"),
         };
+        let leases = state.leases.into_iter().map(|lease| LeaseItem {
+            vmid: lease.vmid,
+            name: lease.name,
+            address: lease.address.to_string(),
+        });
         Self {
             name: network.name,
             description: network.description,
             project: network.project_id,
             segment,
             address: network.address.map(|address| address.to_string()),
+            has_dhcp: network.dhcp.is_some(),
+            leases: leases.collect(),
             active: state.active,
             error: state.error,
         }

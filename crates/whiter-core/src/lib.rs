@@ -2,21 +2,25 @@
 
 #![forbid(unsafe_code)]
 
+mod addresses;
 pub mod alerts;
 pub mod auth;
 pub mod cluster;
 pub mod container;
+pub mod history;
 pub mod hypervisor;
 pub mod json;
 pub mod migration;
 pub mod network;
 mod network_stub;
 mod router;
+pub mod snapshot;
 pub mod store;
 pub mod validate;
 pub mod vault;
 pub mod vm;
 
+pub use addresses::{AddressService, Dhcp, LOCAL_DOMAIN, NetworkHost, NetworkLeases};
 pub use alerts::{AlertEvent, NodeMetricsSample, evaluate_alert_rules, validate_alert_rule};
 pub use auth::{
     JitApproval, JitApprovalStatus, UserAccount, UserPublicView, UserRole, generate_totp_code,
@@ -28,6 +32,9 @@ pub use container::{
     ContainerConfig, ContainerNic, ContainerUsage, RegistryLogin, RootDisk, ServiceStatus,
     StackConfig, StackSecrets, TerminalInput, TerminalRequest, TerminalSession, WorkloadChange,
     validate_registry, validate_secret_name, validate_terminal_size, validate_variable_name,
+};
+pub use history::{
+    HOST_SERIES, History, HistoryPoint, HistoryRange, HistoryView, Traffic, condense,
 };
 pub use hypervisor::{LocalHostOsAdapter, StubHypervisorBackend};
 pub use migration::{
@@ -43,6 +50,10 @@ pub use network::{
 };
 pub use network_stub::{StubNetworkBackend, StubNetworkState};
 pub use router::{RoutingBackend, UnavailableBackend};
+pub use snapshot::{
+    Snapshot, SnapshotContent, SnapshotState, TakenSnapshot, WorkloadSnapshots,
+    validate_snapshot_description, validate_snapshot_name,
+};
 pub use store::{
     Change, ChangeSet, NetworkStore, Record, RecordStore, Records, RedbStateStore, Replicator,
     StateDump, StateStore, WorkloadKeys,
@@ -429,6 +440,33 @@ pub trait HypervisorBackend: Send + Sync {
     async fn storage_pools(&self) -> CoreResult<Vec<StoragePoolStatus>> {
         Err(unsupported("storage pools"))
     }
+    /// Keeps the current content of all disks in their pools. A failure leaves nothing behind
+    /// that [`HypervisorBackend::delete_snapshot`] does not remove.
+    async fn take_snapshot(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _name: &str,
+    ) -> CoreResult<TakenSnapshot> {
+        Err(unsupported("snapshots"))
+    }
+    /// Gives `disks` of a stopped workload the content they had. Only a [`CoreError::Hypervisor`]
+    /// can mean that some of them have changed already, and then it has to be repeated. `stack`
+    /// holds the settings the services in the snapshot were deployed with.
+    async fn restore_snapshot(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _name: &str,
+        _disks: &[String],
+        _stack: Option<&StackConfig>,
+    ) -> CoreResult<()> {
+        Err(unsupported("snapshots"))
+    }
+    /// Deletes what there is of a snapshot. Succeeds if there is nothing.
+    async fn delete_snapshot(&self, _vmid: u32, _workload_id: Uuid, _name: &str) -> CoreResult<()> {
+        Err(unsupported("snapshots"))
+    }
     /// Changes the target size of a workload with dynamic memory.
     async fn resize_memory(
         &self,
@@ -708,6 +746,10 @@ pub trait HostOsAdapter: Send + Sync {
     }
     /// Current power draw.
     fn watts(&self) -> Option<f32> {
+        None
+    }
+    /// What all disks and network cards have moved since the host started.
+    fn traffic(&self) -> Option<Traffic> {
         None
     }
 }

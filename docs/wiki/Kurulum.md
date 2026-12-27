@@ -42,9 +42,20 @@ Kasa parolasını başka bir yerde de saklayın. O olmadan kayıtlı gizli bilgi
 | `vmbr0` | Ağ kartının bağlı olduğu köprü. İş yükleri buraya gelen her VLAN'ı kullanabilir |
 | `/etc/whiter/whiterd.env` | `whiterd` ayarları |
 
-Güncellemeleri sistemin bir kopyasına kurmak en güvenlisidir: masaüstü uygulamasında **Ayarlar > Sunucular > Önyükleme ortamları**. Sunucu kopyayı bir kez dener, çalışmazsa eskisine döner. `apt upgrade` de çalışır ama açık olan sistemi değiştirir.
+## Güncelleme
 
-`whiterd` henüz paket olarak dağıtılmıyor. Güncellemek için `/usr/local/bin/whiterd` dosyasını değiştirip `systemctl restart whiterd` yazın. İş yükleri çalışmaya devam eder.
+WhiteR VE, Debian'daki diğer programlar gibi bir pakettir: `whiter-ve`. Yeni paketi sunucuya kopyalayıp kurun. Servis yeniden başlar, **bütün iş yükleri çalışmaya devam eder**. Yalnızca o anda süren yedekleme ve taşıma gibi uzun işler yarıda kalır.
+
+```bash
+apt install ./whiter-ve_0.2.0_amd64.deb
+```
+
+- Kümede sunucuları birer birer güncelleyin; `whiterctl status` sonuncuyu çevrimiçi gösterene kadar bekleyin.
+- 0.1.0 ile kurulan sunucular da aynı yolla güncellenir. Paket `/usr/local/bin` içindeki programların yerini alır, ayarlar ve iş yükleri olduğu gibi kalır.
+- Kendi paket kaynağınız varsa `apt update && apt upgrade`, WhiteR VE'yi Debian ile birlikte günceller. Nasıl kurulacağı [aşağıdadır](#kendi-paket-kaynağınız).
+- Yeni çekirdek gibi Debian güncellemelerini sistemin bir kopyasına kurmak en güvenlisidir: masaüstü uygulamasında **Ayarlar > Sunucular > Önyükleme ortamları**. Sunucu kopyayı bir kez dener, çalışmazsa eskisine döner. `apt upgrade` de çalışır ama açık olan sistemi değiştirir.
+
+Paket kaldırılırsa `/var/lib/whiter` içindeki iş yükleri ve `/etc/whiter` içindeki ayarlar silinmez.
 
 ## Soru sormadan kurulum
 
@@ -75,12 +86,24 @@ Bütün seçenekler [İngilizce sayfada](Installation.md#without-questions) yaz�
 Root yetkisi olan bir Debian veya Ubuntu, internet ve yaklaşık 12 GB boş yer gerekir. Programlar Ubuntu 24.04 veya Debian 13'te derlenmelidir.
 
 ```bash
-sudo apt install debootstrap debian-archive-keyring curl binutils
-cargo build --release --locked -p whiter-daemon -p whiter-cli -p whiter-mcp -p whiter-installer
+sudo apt install debootstrap debian-archive-keyring curl binutils dpkg-dev
+scripts/package-server.sh                 # target/packages: whiter-ve_<sürüm>_amd64.deb
 sudo scripts/build-whiter-iso.sh          # target/packages: .iso ve .sha256
 ```
 
 ISO, ZFS'i derlenmiş bir çekirdek modülü olarak içerir. ZFS (CDDL) ile Linux (GPL) lisanslarının birlikte dağıtıma izin vermediği görüşü yaygındır. ISO'yu herkese açık yayımlamadan önce hukuki görüş alın. Kendi bilgisayarlarınız için oluşturmanızda sorun yoktur.
+
+## Kendi paket kaynağınız
+
+`scripts/package-repository.sh`, paketleri `apt`'nin anladığı bir klasöre koyar ve listeyi sizin anahtarınızla imzalar. Klasörü herhangi bir web sunucusu sunabilir.
+
+```bash
+gpg --quick-generate-key "WhiteR VE packages" ed25519 sign 3y
+WHITER_APT_KEY="WhiteR VE packages" WHITER_APT_URL=https://paketler.example.com \
+    scripts/package-repository.sh ~/paketler target/packages/whiter-ve_*.deb
+```
+
+Betiğin adını yazdığı iki dosya her sunucuya bir kez kopyalanır. `WHITER_APT_DIR=~/paketler` bunları yeni ISO'ya da koyar. **Özel anahtarı ele geçiren biri bu sunuculara istediğini kurabilir**, onu sunuculardan ayrı bir yerde saklayın.
 
 ## Sorun çıkarsa
 

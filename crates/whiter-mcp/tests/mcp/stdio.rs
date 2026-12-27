@@ -188,6 +188,14 @@ fn a_model_creates_a_workload_and_needs_a_person_to_delete_it() -> TestResult {
         let refused = program.call("apply_changes", &describe(repository)).await?;
         assert!(refused.is_err_and(|text| text.contains("a person has to create it")));
 
+        let before = r#"{"vmid":210,"snapshot":"first","about":"before the update"}"#;
+        program.call("take_snapshot", before).await??;
+        let vmid = r#"{"vmid":210}"#;
+        let known = program.call("list_snapshots", vmid).await??;
+        assert!(known.contains("before the update"), "{known}");
+        let past = program.call("usage_history", vmid).await??;
+        assert!(past.starts_with("time_utc,cpu"), "{past}");
+
         // The client gives up, but the request for the approval stays.
         let delete = r#"{"vmid":210,"name":"shop"}"#;
         let message = format!(

@@ -664,6 +664,7 @@ pub(crate) async fn start_defined(
     let (vmid, id) = (workload.vmid, workload.id);
     ensure_changeable(&workload)?;
     ensure_can_become(&workload, WorkloadStatus::Running)?;
+    state.snapshots_of(id)?.ensure_not_restoring()?;
     state.guard_workload(&workload).await?;
     state.prepare_start(id).await?;
     state.hypervisor.start_workload(vmid, id).await?;

@@ -36,16 +36,14 @@ impl Ceph {
     }
 
     async fn has_golden_snapshot(&self, name: &str) -> CoreResult<bool> {
-        let output = self
-            .rbd(&["snap", "ls", "--format", "json", &self.image(name)])
-            .await?;
-        let snapshots: Value = serde_json::from_str(&output)
-            .map_err(|_| CoreError::Hypervisor("unexpected output of rbd".to_owned()))?;
-        Ok(snapshots
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|snapshot| snapshot.get("name").and_then(Value::as_str) == Some(GOLDEN_SNAPSHOT)))
+        let snapshots = self.snapshots(name).await?;
+        Ok(snapshots.iter().any(|snapshot| snapshot == GOLDEN_SNAPSHOT))
+    }
+
+    async fn remove_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        let snapshot = format!("{}@{snapshot}", self.image(name));
+        let args = ["--id", &self.user, "snap", "rm", "--no-progress", &snapshot];
+        remove_with_retries("rbd", &args, Some(MISSING)).await
     }
 }
 
@@ -108,18 +106,19 @@ impl StorageBackend for Ceph {
         if self.state(name).await? == VolumeState::Missing {
             return Ok(());
         }
-        if self.has_golden_snapshot(name).await? {
-            // Fails if there are clones of it.
-            let snapshot = format!("{image}@{GOLDEN_SNAPSHOT}");
-            match self.rbd(&["snap", "unprotect", &snapshot]).await {
-                Err(err) if !err.to_string().contains("not protected") => return Err(err),
-                _ => {}
+        for snapshot in self.snapshots(name).await? {
+            if snapshot == GOLDEN_SNAPSHOT {
+                // Fails if there are clones of it.
+                let golden = format!("{image}@{GOLDEN_SNAPSHOT}");
+                match self.rbd(&["snap", "unprotect", &golden]).await {
+                    Err(err) if !err.to_string().contains("not protected") => return Err(err),
+                    _ => {}
+                }
             }
-            self.rbd(&["snap", "rm", "--no-progress", &snapshot])
-                .await?;
+            self.remove_snapshot(name, &snapshot).await?;
         }
         let args = ["--id", &self.user, "rm", "--no-progress", &image];
-        remove_with_retries("rbd", &args, MISSING).await
+        remove_with_retries("rbd", &args, Some(MISSING)).await
     }
 
     async fn list(&self, prefix: &str) -> CoreResult<Vec<String>> {
@@ -149,12 +148,48 @@ impl StorageBackend for Ceph {
         self.set_complete(name, false).await
     }
 
+    async fn snapshots(&self, name: &str) -> CoreResult<Vec<String>> {
+        let args = ["snap", "ls", "--format", "json", &self.image(name)];
+        snapshot_names(&self.rbd(&args).await?)
+            .ok_or_else(|| CoreError::Hypervisor("unexpected output of rbd".to_owned()))
+    }
+
+    async fn take_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        let snapshot = format!("{}@{snapshot}", self.image(name));
+        self.rbd(&["snap", "create", "--no-progress", &snapshot])
+            .await
+            .map(|_| ())
+    }
+
+    async fn restore_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        let snapshot = format!("{}@{snapshot}", self.image(name));
+        self.rbd(&["snap", "rollback", "--no-progress", &snapshot])
+            .await
+            .map(|_| ())
+    }
+
+    async fn delete_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        self.remove_snapshot(name, snapshot).await
+    }
+
     async fn usage(&self) -> CoreResult<(u64, u64)> {
         let args = ["--id", &self.user, "df", "--format", "json"];
         let output = run(Path::new("ceph"), &args, None).await?;
         pool_usage(&output, &self.pool)
             .ok_or_else(|| CoreError::Hypervisor("unexpected output of ceph df".to_owned()))
     }
+}
+
+/// Names in the order the snapshots were taken in, which is that of their ids.
+fn snapshot_names(list: &str) -> Option<Vec<String>> {
+    let list: Value = serde_json::from_str(list).ok()?;
+    let mut snapshots = Vec::new();
+    for snapshot in list.as_array()? {
+        let id = snapshot.get("id")?.as_u64()?;
+        snapshots.push((id, snapshot.get("name")?.as_str()?.to_owned()));
+    }
+    snapshots.sort_unstable();
+    Some(snapshots.into_iter().map(|(_, name)| name).collect())
 }
 
 /// `max_avail` already accounts for replication.
@@ -173,6 +208,17 @@ fn pool_usage(report: &str, name: &str) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshots_are_in_the_order_they_were_taken_in() {
+        let list = r#"[{"id": 12, "name": "b"}, {"id": 4, "name": "golden"}]"#;
+        assert_eq!(
+            snapshot_names(list),
+            Some(vec!["golden".to_owned(), "b".to_owned()])
+        );
+        assert_eq!(snapshot_names("[]"), Some(Vec::new()));
+        assert_eq!(snapshot_names("{}"), None);
+    }
 
     #[test]
     fn usage_is_read_from_the_right_pool() {

@@ -49,6 +49,9 @@ pub(crate) async fn convert(
             ensure_changeable(&workload)?;
             ensure_stopped(&workload)?;
             let mut hardware = workload.vm_config();
+            for disk in &hardware.disks {
+                state.ensure_disk_stays_free(&workload, &disk.id)?;
+            }
             hardware.template = true;
             // Repeating this after a failure to store it is harmless.
             state

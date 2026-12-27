@@ -11,7 +11,7 @@ The ISO turns an empty computer into a WhiteR VE host with Debian 13. It contain
 - **Secure Boot has to be off**, because it does not let Debian load ZFS
 - A USB stick with 2 GB
 
-[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.1.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
+[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.2.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
 
 ## The questions
 
@@ -47,9 +47,20 @@ Keep the passphrase of the vault somewhere else as well. Nobody can read the sto
 | `vmbr0` | Bridge with the network card. Workloads can use every VLAN that arrives there |
 | `/etc/whiter/whiterd.env` | Options of `whiterd` |
 
-Updates are best installed in a copy of the system, which the host tries once: **Settings > Hosts > Boot environments** in the desktop app. `apt upgrade` works as well, but changes the running system.
+## Updates
 
-`whiterd` itself is not a package yet. To update it, replace `/usr/local/bin/whiterd` and run `systemctl restart whiterd`. Workloads keep running.
+WhiteR VE is a package, `whiter-ve`, like everything else in Debian. Copy the new one to the host and install it. The daemon restarts, and **all workloads keep running**. Only backups, moves, and other long operations that are running at that moment are interrupted.
+
+```bash
+apt install ./whiter-ve_0.2.0_amd64.deb
+```
+
+- In a cluster, update one host after the other, and wait until `whiterctl status` shows the last one as online.
+- Hosts that were installed with version 0.1.0 are updated in the same way. The package replaces the programs in `/usr/local/bin`, and settings and workloads stay as they are.
+- With a package source of your own, `apt update && apt upgrade` updates WhiteR VE together with Debian. [Below](#a-package-source-of-your-own) is how to make one.
+- Updates of Debian, with a new kernel for example, are best installed in a copy of the system, which the host tries once: **Settings > Hosts > Boot environments** in the desktop app. If it does not work, the old one comes back. The copy gets everything from the package sources of the host. `apt upgrade` works as well, but changes the running system.
+
+Removing the package leaves the workloads in `/var/lib/whiter` and the settings in `/etc/whiter` where they are.
 
 ## Without questions
 
@@ -108,12 +119,24 @@ Until then the host runs and gets updates with the remaining disks.
 This needs Debian or Ubuntu with root, the internet, and about 12 GB. The programs must not need a newer glibc than Debian 13, so build them on Ubuntu 24.04 or Debian 13.
 
 ```bash
-sudo apt install debootstrap debian-archive-keyring curl binutils
-cargo build --release --locked -p whiter-daemon -p whiter-cli -p whiter-mcp -p whiter-installer
+sudo apt install debootstrap debian-archive-keyring curl binutils dpkg-dev
+scripts/package-server.sh                 # target/packages: whiter-ve_<version>_amd64.deb
 sudo scripts/build-whiter-iso.sh          # target/packages: .iso and .sha256
 ```
 
 The ISO contains ZFS as a finished kernel module. The licenses of ZFS (CDDL) and Linux (GPL) are often read as not allowing to pass on both together, so get advice before you publish an ISO. Building one for your own computers is no problem.
+
+## A package source of your own
+
+`scripts/package-repository.sh` puts packages into a directory that `apt` understands, and signs their list with a key of yours. Any web server can offer the directory.
+
+```bash
+gpg --quick-generate-key "WhiteR VE packages" ed25519 sign 3y
+WHITER_APT_KEY="WhiteR VE packages" WHITER_APT_URL=https://packages.example.com \
+    scripts/package-repository.sh ~/packages target/packages/whiter-ve_*.deb
+```
+
+Every host needs the two files that it names, once. `WHITER_APT_DIR=~/packages` puts them into a new ISO. **Whoever has the private key can install anything on these hosts**, so keep it away from them.
 
 ## If something goes wrong
 

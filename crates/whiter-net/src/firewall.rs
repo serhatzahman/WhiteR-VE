@@ -19,10 +19,11 @@ pub const LOG_BYTES: u32 = 128;
 /// Start of the text attached to logged packets, followed by [`log_tag`].
 pub const LOG_PREFIX: &str = "whiter:";
 const LOG_RATE: u32 = 20;
-const TABLES: [&str; 3] = [
+const TABLES: [&str; 4] = [
     "bridge whiter_ports",
     "inet whiter_routed",
     "inet whiter_networks",
+    "bridge whiter_addresses",
 ];
 
 /// `<vmid>:<i|o>:<a|d>`
@@ -330,6 +331,7 @@ pub fn compile(networks: &[Network], workloads: &[Workload]) -> String {
         }
     }
     write_networks(&mut script, networks);
+    write_addresses(&mut script, networks);
     script.0
 }
 
@@ -454,6 +456,29 @@ fn write_networks(script: &mut Script, networks: &[Network]) {
         }
         line!(script, "  }}");
     }
+    line!(script, "}}");
+}
+
+/// Where the host gives addresses to the workloads, nobody else does: a workload could otherwise
+/// become the router of all others.
+fn write_addresses(script: &mut Script, networks: &[Network]) {
+    let served = networks.iter().filter(|network| network.dhcp.is_some());
+    let served: Vec<String> = served.map(|network| quoted(&network.name)).collect();
+    if served.is_empty() {
+        return;
+    }
+    line!(script, "table {} {{", TABLES[3]);
+    line!(script, "  chain forward {{");
+    line!(
+        script,
+        "    type filter hook forward priority -10; policy accept;"
+    );
+    let served = set(served);
+    line!(
+        script,
+        "    meta ibrname {served} udp dport {{ 67, 68 }} drop"
+    );
+    line!(script, "  }}");
     line!(script, "}}");
 }
 
@@ -606,18 +631,23 @@ mod tests {
                 address: Some("10.1.0.1/24".parse()?),
                 nat,
                 mtu: None,
+                dhcp: None,
             })
         };
-        let script = compile(&[network("a1", true)?, network("b1", false)?], &[]);
+        let mut served = network("a1", true)?;
+        served.dhcp = Some(Default::default());
+        let script = compile(&[served, network("b1", false)?], &[]);
         for expected in [
             "iifname . oifname { \"a1\" . \"a1\", \"b1\" . \"b1\" } accept",
             "iifname { \"a1\", \"b1\" } oifname { \"a1\", \"b1\" } drop",
             "oifname { \"a1\" } drop",
+            "meta ibrname { \"a1\" } udp dport { 67, 68 } drop",
             "ip saddr 10.1.0.0/24 ip daddr != 10.1.0.0/24 oifname != \"a1\" masquerade",
         ] {
             assert!(script.contains(expected), "{expected}\n{script}");
         }
-        assert!(!compile(&[network("b1", false)?], &[]).contains("masquerade"));
+        let script = compile(&[network("b1", false)?], &[]);
+        assert!(!script.contains("masquerade") && !script.contains("ibrname"));
         Ok(())
     }
 

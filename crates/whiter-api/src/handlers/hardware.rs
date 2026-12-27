@@ -191,6 +191,7 @@ pub(crate) async fn detach_device(
             if matches!(device, VmDevice::Disk(_)) {
                 let ticket = state.required_jit_ticket(&auth, &headers, query.jit_approval_id)?;
                 ensure_not_moving(&state, &workload, &device_id)?;
+                state.ensure_disk_stays_free(&workload, &device_id)?;
                 if let Some(ticket) = ticket {
                     let target = jit_target(workload.id, Some(&device_id));
                     let project = &workload.project_id;
@@ -358,6 +359,7 @@ pub(crate) async fn begin_disk_move(
             let (guard, workload) = lock_operable(&state, &auth, vmid, ACTION_MOVE_DISK).await?;
             find_disk(&workload, &disk_id)?;
             ensure_changeable(&workload)?;
+            state.ensure_disk_stays_free(&workload, &disk_id)?;
             let target = format!("{}/{disk_id}", audit_target(&workload));
             let scope = AuditScope::begin(
                 &state,

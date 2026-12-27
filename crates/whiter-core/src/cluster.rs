@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ClusterNode, StoragePoolStatus};
+use crate::{ClusterNode, StoragePoolStatus, Traffic};
 
 /// How a host makes sure that its workloads are not running once the others give up on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
@@ -22,6 +22,9 @@ pub struct WorkloadUsage {
     /// In percent of one CPU, so it can exceed 100.
     pub cpu_pct: f32,
     pub memory_mib: u64,
+    /// Per second.
+    #[serde(default)]
+    pub traffic: Traffic,
 }
 
 /// Regular report of a host.

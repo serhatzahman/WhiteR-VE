@@ -25,8 +25,9 @@ use whiter_container::disk::Disks;
 use whiter_container::user_ids::UserIds;
 use whiter_core::{
     ContainerConfig, ContainerNic, CoreError, CoreResult, GuestProvisioning, HypervisorBackend,
-    MemorySpec, MemoryUnit, RootDisk, StaticNetwork, StopMode, TailscaleJoin, TerminalInput,
-    TerminalRequest, WindowsSetup, Workload, WorkloadKind, WorkloadStatus, generate_mac,
+    MemorySpec, MemoryUnit, RootDisk, SnapshotContent, StaticNetwork, StopMode, TailscaleJoin,
+    TerminalInput, TerminalRequest, WindowsSetup, Workload, WorkloadKind, WorkloadStatus,
+    generate_mac,
 };
 use whiter_lxc::{LxcBackend, LxcConfig};
 use whiter_net::AllowedBridges;
@@ -267,6 +268,10 @@ fn containers_live_through_their_whole_life() -> TestResult {
         assert_eq!(limit.trim(), "200000 100000");
 
         shell.run("echo kept > /root/data; sync").await?;
+        let usage = lxc.workload_usage(200, ct.id).await?;
+        let moved = usage.traffic;
+        assert!(moved.disk_read > 0 && moved.disk_written > 0, "{usage:?}");
+        assert!(moved.net_sent > 0 && moved.net_received > 0, "{usage:?}");
         lxc.stop_workload(200, ct.id, StopMode::Graceful, 30)
             .await?;
         assert_eq!(lxc.runtime_state(200).await?, Some(WorkloadStatus::Stopped));
@@ -597,5 +602,49 @@ fn containers_join_a_tailnet_on_their_first_start() -> TestResult {
         lxc.stop_workload(250, ct.id, StopMode::Force, 10).await?;
         lxc.delete_workload(250, ct.id).await?;
         assert_no_traces(&host, 250)
+    })
+}
+
+#[test]
+#[ignore = "needs root and LXC"]
+fn containers_go_back_to_a_snapshot() -> TestResult {
+    run(async {
+        let host = Host::new()?;
+        let lxc = host.daemon().await?;
+        let mut ct = host.container(230, "alpine.tar.xz");
+        if let Some(config) = &mut ct.container {
+            config.disk.encrypted = true;
+        }
+        create(&lxc, &ct, &provisioning()).await?;
+        lxc.start_workload(230, ct.id).await?;
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        // Not written to the disk yet, which a snapshot has to take care of.
+        shell.run("echo one > /root/data").await?;
+        let taken = lxc.take_snapshot(230, ct.id, "one").await;
+        if matches!(host.pool()?, PoolSpec::Directory(_)) {
+            assert!(matches!(taken, Err(CoreError::Conflict(_))), "{taken:?}");
+            shell.run("sync").await?;
+            lxc.stop_workload(230, ct.id, StopMode::Force, 5).await?;
+            let taken = lxc.take_snapshot(230, ct.id, "one").await?;
+            assert_eq!(taken.content, SnapshotContent::Stopped);
+            lxc.start_workload(230, ct.id).await?;
+        } else {
+            assert_eq!(taken?.content, SnapshotContent::FileSystems);
+        }
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        shell.run("echo two > /root/data; sync").await?;
+        let refused = lxc.restore_snapshot(230, ct.id, "one", &[], None).await;
+        assert!(matches!(refused, Err(CoreError::Conflict(_))));
+        lxc.stop_workload(230, ct.id, StopMode::Force, 5).await?;
+        lxc.restore_snapshot(230, ct.id, "one", &[], None).await?;
+        lxc.start_workload(230, ct.id).await?;
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        assert_eq!(shell.run("cat /root/data").await?, "one");
+        lxc.stop_workload(230, ct.id, StopMode::Force, 5).await?;
+        lxc.delete_snapshot(230, ct.id, "one").await?;
+        lxc.delete_snapshot(230, ct.id, "one").await?;
+        lxc.take_snapshot(230, ct.id, "last").await?;
+        lxc.delete_workload(230, ct.id).await?;
+        assert_no_traces(&host, 230)
     })
 }

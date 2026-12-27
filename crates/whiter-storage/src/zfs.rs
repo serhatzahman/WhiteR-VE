@@ -16,6 +16,7 @@ const STATE_PROPERTY: &str = "whiter:state";
 const COMPLETE: &str = "whiter:state=complete";
 const INCOMPLETE: &str = "whiter:state=incomplete";
 const MISSING: &str = "does not exist";
+const NO_SNAPSHOT: &str = "could not find any snapshots to destroy";
 
 pub(crate) struct Zfs {
     dataset: String,
@@ -96,7 +97,7 @@ impl StorageBackend for Zfs {
 
     async fn delete(&self, name: &str) -> CoreResult<()> {
         // `-r` includes the golden snapshot, but fails if there are clones of it.
-        remove_with_retries("zfs", &["destroy", "-r", &self.zvol(name)], MISSING).await
+        remove_with_retries("zfs", &["destroy", "-r", &self.zvol(name)], Some(MISSING)).await
     }
 
     async fn list(&self, prefix: &str) -> CoreResult<Vec<String>> {
@@ -125,6 +126,37 @@ impl StorageBackend for Zfs {
         let snapshot = format!("{}@{GOLDEN_SNAPSHOT}", self.zvol(base));
         zfs(&["clone", "-o", INCOMPLETE, &snapshot, &self.zvol(name)]).await?;
         wait_for_device(&self.device(name)).await
+    }
+
+    async fn snapshots(&self, name: &str) -> CoreResult<Vec<String>> {
+        let args = ["list", "-H", "-t", "snapshot", "-d", "1", "-s", "createtxg"];
+        let output = zfs(&[&args[..], &["-o", "name", &self.zvol(name)]].concat()).await?;
+        let names = output
+            .lines()
+            .filter_map(|line| line.trim().split_once('@'));
+        Ok(names.map(|(_, snapshot)| snapshot.to_owned()).collect())
+    }
+
+    async fn take_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        zfs(&["snapshot", &format!("{}@{snapshot}", self.zvol(name))])
+            .await
+            .map(|_| ())
+    }
+
+    fn restores_only_newest(&self) -> bool {
+        true
+    }
+
+    async fn restore_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        let snapshot = format!("{}@{snapshot}", self.zvol(name));
+        // Nothing is missing here, so no message may count as success.
+        remove_with_retries("zfs", &["rollback", &snapshot], None).await?;
+        wait_for_device(&self.device(name)).await
+    }
+
+    async fn delete_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        let snapshot = format!("{}@{snapshot}", self.zvol(name));
+        remove_with_retries("zfs", &["destroy", &snapshot], Some(NO_SNAPSHOT)).await
     }
 
     async fn usage(&self) -> CoreResult<(u64, u64)> {

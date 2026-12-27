@@ -1,6 +1,7 @@
 //! Networks, tunnels, and the tailnet of the host, which only administrators can change, and the
 //! network policies of workloads.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 use axum::Json;
@@ -9,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use tracing::error;
 use whiter_core::network::Segment;
 use whiter_core::{
-    CoreError, Firewall, IpPrefix, Network, NetworkPolicy, TailnetSettings, TailnetStatus,
-    TrafficControl, Tunnel, TunnelPeer, TunnelPeerStatus, Workload, WorkloadChange,
-    generate_tunnel_keys, validate_workload,
+    CoreError, Dhcp, Firewall, IpPrefix, Network, NetworkLeases, NetworkPolicy, Records,
+    TailnetSettings, TailnetStatus, TrafficControl, Tunnel, TunnelPeer, TunnelPeerStatus, Workload,
+    WorkloadChange, generate_tunnel_keys, validate_workload,
 };
 use zeroize::Zeroizing;
 
@@ -64,16 +65,56 @@ pub(crate) struct NetworkView {
     /// Why it is not active. Only for administrators.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// Addresses the host has given to workloads that the caller may see.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    leases: Vec<LeaseView>,
+}
+
+#[derive(Serialize)]
+struct LeaseView {
+    vmid: u32,
+    name: String,
+    mac: String,
+    address: Ipv4Addr,
 }
 
 impl NetworkView {
-    fn new(state: &AppState, network: Network, is_admin: bool) -> Self {
-        let error = state.runtime.network.failure(&network.name);
-        Self {
+    fn new(state: &AppState, network: Network, auth: &AuthContext) -> Result<Self, ApiError> {
+        let runtime = &state.runtime.network;
+        let error = runtime.failure(&network.name);
+        let active = state.network.is_some() && error.is_none();
+        let error = error.or_else(|| runtime.address_failure(&network.name));
+        Ok(Self {
+            active,
+            error: error.filter(|_| auth.require_admin().is_ok()),
+            leases: Self::leases(state, &network, auth)?,
             network,
-            active: state.network.is_some() && error.is_none(),
-            error: error.filter(|_| is_admin),
+        })
+    }
+
+    fn leases(
+        state: &AppState,
+        network: &Network,
+        auth: &AuthContext,
+    ) -> Result<Vec<LeaseView>, ApiError> {
+        let known = state.store.record::<NetworkLeases>(&network.name)?;
+        let Some(known) = known.filter(|_| network.dhcp.is_some()) else {
+            return Ok(Vec::new());
+        };
+        let mut workloads = state.store.list_workloads()?;
+        workloads.retain(|workload| auth.can_access_project(&workload.project_id));
+        let mut leases = Vec::new();
+        for workload in &workloads {
+            leases.extend(workload.network_ports().filter_map(|port| {
+                Some(LeaseView {
+                    vmid: workload.vmid,
+                    name: workload.name.clone(),
+                    mac: port.mac.to_owned(),
+                    address: known.address_of(port.mac)?,
+                })
+            }));
         }
+        Ok(leases)
     }
 }
 
@@ -82,7 +123,6 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     auth: AuthContext,
 ) -> Result<Json<Vec<NetworkView>>, ApiError> {
-    let is_admin = auth.require_admin().is_ok();
     let mut networks = state.store.list_networks()?;
     networks.retain(|network| {
         let project = network.project_id.as_deref();
@@ -90,8 +130,8 @@ pub(crate) async fn list(
     });
     let views = networks
         .into_iter()
-        .map(|network| NetworkView::new(&state, network, is_admin));
-    Ok(Json(views.collect()))
+        .map(|network| NetworkView::new(&state, network, &auth));
+    Ok(Json(views.collect::<Result<_, _>>()?))
 }
 
 #[derive(Deserialize)]
@@ -111,6 +151,8 @@ pub(crate) struct NetworkRequest {
     nat: bool,
     #[serde(default)]
     mtu: Option<u16>,
+    #[serde(default)]
+    dhcp: Option<Dhcp>,
 }
 
 /// Creates or changes a network. If the host refuses the change, everything stays as it was.
@@ -129,10 +171,12 @@ pub(crate) async fn put(
         address: req.address,
         nat: req.nat,
         mtu: req.mtu,
+        dhcp: req.dhcp,
     };
     // Validate first so that no unchecked input reaches the audit log.
     network.validate()?;
     let target = format!("network/{}", network.name);
+    let viewer = auth.clone();
     change_host(state, auth, "network.apply", target, |state| async move {
         let backend = state.require_network()?;
         let mut stored = state.store.list_networks()?.into_iter();
@@ -146,7 +190,8 @@ pub(crate) async fn put(
         state.runtime.network.record(&network.name, &result);
         state.runtime.network.note_network(&network);
         state.refresh_firewall_or_log().await;
-        Ok(Json(NetworkView::new(&state, network, true)))
+        state.refresh_addresses_or_log().await;
+        NetworkView::new(&state, network, &viewer).map(Json)
     })
     .await
 }
@@ -203,6 +248,7 @@ pub(crate) async fn delete(
         }
         state.runtime.network.forget(&name);
         state.refresh_firewall_or_log().await;
+        state.refresh_addresses_or_log().await;
         Ok(Json(network))
     })
     .await

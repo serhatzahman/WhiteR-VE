@@ -19,6 +19,9 @@ pub(crate) const ACTION_STOP: &str = "workload.stop";
 pub(crate) const ACTION_ISOLATE: &str = "workload.isolate";
 /// Detaching a disk, which destroys its content.
 pub(crate) const ACTION_DETACH: &str = "workload.detach";
+/// Loses what the workload has written since then.
+pub(crate) const ACTION_RESTORE_SNAPSHOT: &str = "workload.restore_snapshot";
+pub(crate) const ACTION_DELETE_SNAPSHOT: &str = "workload.delete_snapshot";
 /// Opening a shell in a container.
 pub(crate) const ACTION_EXEC: &str = "workload.exec";
 
@@ -137,7 +140,8 @@ impl AppState {
 pub(crate) struct CreateJitRequest {
     project_id: String,
     action: String,
-    /// `workload:<uuid>`, or `workload:<uuid>/<disk id>` for detaching a disk. Also `vapp:<uuid>`,
+    /// `workload:<uuid>`, `workload:<uuid>/<disk id>` for detaching a disk, or
+    /// `workload:<uuid>/<name>` for restoring or deleting a snapshot. Also `vapp:<uuid>`,
     /// `schedule:<name>`, or with the project `*` `node:<name>`, `replica:<source>/<uuid>`,
     /// `repository:<name>`, and `backup:<repository>/<workload uuid>/<backup uuid>`.
     target: String,
@@ -213,12 +217,17 @@ impl AppState {
                         ApiError::NotFound(format!("vApp {id} not found in project {project}"))
                     })
             }
-            ACTION_DELETE | ACTION_STOP | ACTION_ISOLATE | ACTION_EXEC | ACTION_DETACH => {
-                self.checked_workload_target(req)
-            }
+            ACTION_DELETE
+            | ACTION_STOP
+            | ACTION_ISOLATE
+            | ACTION_EXEC
+            | ACTION_DETACH
+            | ACTION_RESTORE_SNAPSHOT
+            | ACTION_DELETE_SNAPSHOT => self.checked_workload_target(req),
             _ => Err(ApiError::BadRequest(format!(
                 "JIT action must be {ACTION_DELETE}, {ACTION_STOP}, {ACTION_ISOLATE}, \
-                 {ACTION_EXEC}, {ACTION_DETACH}, {ACTION_STOP_VAPP}, {ACTION_CREATE_SCHEDULE}, \
+                 {ACTION_EXEC}, {ACTION_DETACH}, {ACTION_RESTORE_SNAPSHOT}, \
+                 {ACTION_DELETE_SNAPSHOT}, {ACTION_STOP_VAPP}, {ACTION_CREATE_SCHEDULE}, \
                  {ACTION_POWER_OFF}, {ACTION_REMOVE_NODE}, {ACTION_CONFIRM_DOWN}, \
                  {ACTION_DELETE_REPLICA}, {ACTION_DELETE_BACKUP}, or {ACTION_FORGET_REPOSITORY}"
             ))),
@@ -228,17 +237,22 @@ impl AppState {
     fn checked_workload_target(&self, req: &CreateJitRequest) -> Result<String, ApiError> {
         let target = req.target.strip_prefix(TARGET_PREFIX).unwrap_or_default();
         let is_detach = req.action == ACTION_DETACH;
-        let (workload_id, device_id) = match target.split_once('/') {
-            Some((id, device)) if is_detach => (id, Some(device)),
+        let is_snapshot = [ACTION_RESTORE_SNAPSHOT, ACTION_DELETE_SNAPSHOT]
+            .iter()
+            .any(|action| req.action == *action);
+        // A disk or a snapshot.
+        let (workload_id, part) = match target.split_once('/') {
+            Some((id, part)) if is_detach || is_snapshot => (id, Some(part)),
             _ => (target, None),
         };
         let workload_id = Uuid::parse_str(workload_id)
             .ok()
-            .filter(|_| device_id.is_some() == is_detach)
+            .filter(|_| part.is_some() == (is_detach || is_snapshot))
             .ok_or_else(|| {
                 ApiError::BadRequest(format!(
                     "JIT target must be {TARGET_PREFIX}<uuid>, followed by /<disk id> for \
-                     {ACTION_DETACH}"
+                     {ACTION_DETACH}, or by /<name> for {ACTION_RESTORE_SNAPSHOT} and \
+                     {ACTION_DELETE_SNAPSHOT}"
                 ))
             })?;
         let workload = self
@@ -252,14 +266,17 @@ impl AppState {
                     req.project_id
                 ))
             })?;
-        if let Some(device) = device_id
+        if let Some(name) = part.filter(|_| is_snapshot) {
+            self.snapshots_of(workload_id)?.find(name)?;
+        }
+        if let Some(device) = part.filter(|_| is_detach)
             && workload.vm_config().device(device).is_none()
         {
             return Err(ApiError::NotFound(format!(
                 "workload {workload_id} has no such device"
             )));
         }
-        Ok(jit_target(workload_id, device_id))
+        Ok(jit_target(workload_id, part))
     }
 }
 

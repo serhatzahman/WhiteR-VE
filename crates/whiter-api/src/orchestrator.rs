@@ -19,7 +19,7 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 use whiter_core::{
     CoreError, CoreResult, HostFile, NodeView, Record, Records, StopMode, Workload, WorkloadChange,
-    WorkloadStatus,
+    WorkloadSnapshots, WorkloadStatus,
 };
 use whiter_ha::{
     CalendarAction, DrsMode, DrsSettings, EnergyDay, Maintenance, Move, MoveReason, NodeSettings,
@@ -979,6 +979,7 @@ impl AppState {
     /// Forgets everything that belongs to a deleted workload.
     pub(crate) fn forget_policy(&self, workload: Uuid) -> CoreResult<()> {
         let key = workload.to_string();
+        self.store.delete_record::<WorkloadSnapshots>(&key)?;
         if self.store.delete_record::<WorkloadPolicy>(&key)?.is_some() {
             self.store.delete_record::<HostState>(&key)?;
             self.store

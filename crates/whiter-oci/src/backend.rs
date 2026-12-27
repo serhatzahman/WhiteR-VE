@@ -23,11 +23,14 @@ use whiter_container::{log_tail, terminal};
 use whiter_core::{
     BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, GuestProvisioning, HostFile,
     HypervisorBackend, HypervisorCapabilities, MemorySpec, MemoryUnit, MigrationOffer, Progress,
-    RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode, TerminalRequest,
-    TerminalSession, Workload, WorkloadKind, WorkloadStatus, validate_registry, validate_workload,
+    RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode, TakenSnapshot,
+    TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus, validate_registry,
+    validate_workload,
 };
 use whiter_net::bridge;
-use whiter_storage::arrival::{adopt_state, begin_arrival, read_host_files, state_traces};
+use whiter_storage::arrival::{
+    adopt_state, begin_arrival, read_host_files, state_traces, write_host_files,
+};
 use whiter_storage::process::{create_private_dir, io_error, remove_file, run, write_private};
 use whiter_storage::{image, path_text};
 
@@ -51,6 +54,8 @@ const APPARMOR_RULES: &str = include_str!("apparmor.profile");
 const FILES: [&str; 4] = [PLACE, "deployment.json", "networks/", "slot"];
 /// Names the directories the containers were created for.
 const PLACE: &str = "place";
+/// What has to match the content of the disk, so that snapshots of it contain a copy.
+const DEPLOYED: [&str; 2] = ["deployment.json", "networks/"];
 
 /// Host settings used by [`OciBackend`].
 #[derive(Debug, Clone)]
@@ -183,6 +188,21 @@ impl Container {
         lock(&self.current).clone().ok_or_else(|| {
             CoreError::Conflict("no services have been deployed to this stack yet".to_owned())
         })
+    }
+
+    /// Where the disk has its copy of the files in [`DEPLOYED`].
+    fn deployed_copy(&self) -> PathBuf {
+        self.runtime.mount_point().join("whiter")
+    }
+
+    /// Replaces the files in [`DEPLOYED`] with those on the mounted disk.
+    fn take_deployment_back(&self) -> CoreResult<()> {
+        let files = read_host_files(&self.deployed_copy(), &DEPLOYED)?;
+        remove_file(&self.deployment_file())?;
+        remove_dir(&self.podman().networks)?;
+        write_host_files(&self.state, &files, &DEPLOYED)?;
+        lock(&self.current).take();
+        self.load_deployment()
     }
 
     fn load_deployment(&self) -> CoreResult<()> {
@@ -787,6 +807,7 @@ impl OciBackend {
     /// Continues what a previous daemon was doing.
     async fn resume(&self, container: &Container) -> CoreResult<()> {
         container.load_deployment()?;
+        self.disks.thaw(&container.runtime).await?;
         if container.is_up() && container.runtime.is_mounted()? {
             firewall::admit(container.spec().vmid).await?;
             return container.supervise().await;
@@ -795,6 +816,12 @@ impl OciBackend {
             self.clean_up(container).await?;
         }
         Ok(())
+    }
+
+    /// Makes sure that nothing uses the disk of a stopped stack.
+    async fn release_disk(&self, container: &Container) -> CoreResult<()> {
+        self.clean_up(container).await?;
+        self.disks.end_export(&container.state).await
     }
 
     async fn clean_up(&self, container: &Container) -> CoreResult<()> {
@@ -1209,8 +1236,99 @@ impl HypervisorBackend for OciBackend {
         Ok(())
     }
 
+    async fn take_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+    ) -> CoreResult<TakenSnapshot> {
+        let container = self.container(vmid, workload_id)?;
+        if container.is_isolated() {
+            return conflict("the workload is isolated");
+        }
+        let spec = container.spec();
+        let is_up = container.is_up();
+        if !is_up {
+            self.release_disk(&container).await?;
+            self.disks.mount(&spec, &container.runtime, None).await?;
+        }
+        let copied = async {
+            let files = read_host_files(&container.state, &DEPLOYED)?;
+            let copy = container.deployed_copy();
+            remove_dir(&copy)?;
+            adopt_state(&copy, &files, &DEPLOYED)
+        }
+        .await;
+        if !is_up {
+            self.disks.unmount(&container.runtime).await?;
+        }
+        copied?;
+        self.disks
+            .take_snapshot(&spec, &container.runtime, name)
+            .await
+    }
+
+    async fn restore_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+        _disks: &[String],
+        stack: Option<&StackConfig>,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if container.is_isolated() {
+            return conflict("the workload is isolated");
+        }
+        if container.is_up() {
+            return conflict("the workload has to be stopped");
+        }
+        let result = async {
+            if let Some(config) = stack {
+                // Another stack may have taken its ports in the meantime.
+                let stack = Stack::parse(&config.compose, &config.variables)?;
+                self.check_host_support(&stack, config)?;
+                self.reserve_ports(&container, &stack)?;
+            }
+            self.release_disk(&container).await?;
+            let spec = container.spec();
+            self.disks
+                .restore_snapshot(&spec, &container.runtime, name)
+                .await?;
+            let taken_back = async {
+                self.disks.mount(&spec, &container.runtime, None).await?;
+                let taken_back = container.take_deployment_back();
+                self.disks.unmount(&container.runtime).await?;
+                taken_back
+            };
+            taken_back.await.map_err(|err| {
+                CoreError::Hypervisor(format!("the services were not restored: {err}"))
+            })
+        }
+        .await;
+        lock(&container.planned_ports).clear();
+        result
+    }
+
+    async fn delete_snapshot(&self, vmid: u32, workload_id: Uuid, name: &str) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if !container.is_up() {
+            self.release_disk(&container).await?;
+        }
+        self.disks
+            .delete_snapshot(&container.spec(), &container.runtime, name)
+            .await
+    }
+
     async fn workload_usage(&self, vmid: u32, workload_id: Uuid) -> CoreResult<ContainerUsage> {
-        self.container(vmid, workload_id)?.cgroup.usage()
+        let container = self.container(vmid, workload_id)?;
+        let mut usage = container.cgroup.usage()?;
+        usage.traffic = whiter_net::traffic_of(vmid);
+        if let Some((read, written)) = container.runtime.traffic() {
+            usage.traffic.disk_read = read;
+            usage.traffic.disk_written = written;
+        }
+        Ok(usage)
     }
 
     async fn host_files(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Vec<HostFile>> {

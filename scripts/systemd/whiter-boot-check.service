@@ -9,6 +9,6 @@ FailureAction=reboot
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/whiterd boot-check
+ExecStart=/usr/bin/whiterd boot-check
 Environment=WHITER_DATA_DIR=/var/lib/whiter
 EnvironmentFile=/etc/whiter/whiterd.env

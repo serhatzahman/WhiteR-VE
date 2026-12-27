@@ -15,6 +15,7 @@ WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stac
 | [Ağlar](Aglar.md) | Köprü, VLAN, VXLAN, güvenlik duvarı, WireGuard, Tailscale, ters proxy |
 | [Küme](Kume.md) | Birden çok sunucu, canlı taşıma, yüksek erişilebilirlik, enerji, güncelleme, uzak kopya |
 | [Yedekleme](Yedekleme.md) | Yedek depoları, planlar, anında ve denenmiş geri yükleme |
+| [Anlık görüntüler ve grafikler](Anlik-Goruntu-ve-Grafikler.md) | Eski bir ana dönme ve geçmişteki kullanım |
 | [Otomasyon](Otomasyon.md) | `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu, yapay zekâ asistanları |
 | [Masaüstü uygulaması](Masaustu-Uygulamasi.md) | Windows ve Linux |
 | [Android uygulaması](Android-Uygulamasi.md) | Telefon ve tablet |

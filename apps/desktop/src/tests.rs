@@ -2,13 +2,13 @@
 
 use iced::{Settings, Size, window};
 use iced_test::Simulator;
-use whiter_core::ThemeMode;
+use whiter_core::{HistoryRange, ThemeMode};
 
 use crate::app::{App, Menu, Message, Overlay, Page, Preference};
 use crate::dialogs::{Dialog, New};
 use crate::i18n::Language;
-use crate::pages::{network, settings};
-use crate::{palette, sample, theme};
+use crate::pages::{network, overview, settings};
+use crate::{palette, past, sample, theme};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -132,6 +132,43 @@ fn every_section_is_drawn() -> TestResult {
         sections
             .map(|(name, section)| (name, Message::Settings(section)))
             .into(),
+    )
+}
+
+#[test]
+fn every_tab_of_a_workload_is_drawn() -> TestResult {
+    let tab = |tab| Message::Overview(overview::Message::Tab(tab));
+    let loaded = |subject| {
+        let view = Ok(sample::history());
+        Message::Past(past::Message::Loaded(1, subject, HistoryRange::Day, view))
+    };
+    let hosts = past::Message::HostRange(Some(HistoryRange::Day));
+    let metric = past::Message::HostMetric(past::Metric::Network);
+    let snapshot = "guncelleme-oncesi".to_owned();
+    let mut app = sample::app();
+    let _ = app.update(loaded(past::Subject::Workload(100)));
+    let _ = app.update(loaded(past::Subject::Hosts));
+    let steps = vec![
+        ("dark-1b-graphs", tab(overview::Tab::Graphs)),
+        ("dark-1c-hosts", Message::Past(hosts)),
+        ("dark-1d-hosts-network", Message::Past(metric)),
+        ("dark-1e-snapshots", tab(overview::Tab::Snapshots)),
+        ("dark-1f-backups", tab(overview::Tab::Backups)),
+        ("dark-1g-snapshot", opened(Dialog::Snapshot(100))),
+        (
+            "dark-1h-restore",
+            opened(Dialog::RestoreSnapshot(100, snapshot)),
+        ),
+    ];
+    draw(&mut app, steps)?;
+    let _ = app.update(Message::CloseDialog);
+    let light = Message::Change(Preference::Theme(ThemeMode::LightPureWhite));
+    draw(
+        &mut app,
+        vec![
+            ("light-1b-graphs", light),
+            ("light-1c-graphs", tab(overview::Tab::Graphs)),
+        ],
     )
 }
 

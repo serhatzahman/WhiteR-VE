@@ -45,6 +45,9 @@ pub enum Dialog {
     Memory(u32),
     Limits(u32),
     BackUp(u32),
+    Snapshot(u32),
+    RestoreSnapshot(u32, String),
+    DeleteSnapshot(u32, String),
     /// Remote desktop of a workload, at an address that is already known.
     Desktop(Option<u32>, Option<String>),
 
@@ -135,6 +138,9 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
         Dialog::Memory(vmid) => maker.memory(*vmid),
         Dialog::Limits(vmid) => maker.limits(*vmid),
         Dialog::BackUp(vmid) => maker.back_up(*vmid),
+        Dialog::Snapshot(vmid) => maker.snapshot(*vmid),
+        Dialog::RestoreSnapshot(vmid, name) => maker.restore_snapshot(*vmid, name),
+        Dialog::DeleteSnapshot(vmid, name) => maker.delete_snapshot(*vmid, name),
         Dialog::Desktop(vmid, host) => Some(maker.desktop(*vmid, host.as_deref())),
 
         Dialog::Maintenance(node) => Some(maker.maintenance(node)),

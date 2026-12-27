@@ -15,7 +15,8 @@ use uuid::Uuid;
 use whiter_core::json::object;
 use whiter_core::{
     BoxedStream, ContainerUsage, CoreError, CoreResult, HostFile, HypervisorBackend, MachineLayout,
-    MigrationDisk, MigrationOffer, Progress, SharedLink, Workload, WorkloadKind, validate_workload,
+    MigrationDisk, MigrationOffer, Progress, SharedLink, Traffic, Workload, WorkloadKind,
+    validate_workload,
 };
 use whiter_storage::arrival::{
     adopt_state, arrival, begin_arrival, disk_bytes, end_arrival, read_host_files,
@@ -516,7 +517,13 @@ impl KvmBackend {
         let vm = self.vm(vmid, id)?;
         let usage = find_process(&vm.paths.pid_file(), &vm.uuid()).and_then(|pid| {
             let read = |file: &str| std::fs::read_to_string(format!("/proc/{pid}/{file}")).ok();
-            process_usage(&read("stat")?, &read("statm")?)
+            let mut usage = process_usage(&read("stat")?, &read("statm")?)?;
+            // Of the disks and, which is little, of the program itself.
+            let io = read("io").unwrap_or_default();
+            usage.traffic = whiter_net::traffic_of(vmid);
+            usage.traffic.disk_read = field(&io, "read_bytes: ").unwrap_or_default();
+            usage.traffic.disk_written = field(&io, "write_bytes: ").unwrap_or_default();
+            Some(usage)
         });
         usage.ok_or_else(|| CoreError::Conflict("the workload is not running".to_owned()))
     }
@@ -547,7 +554,13 @@ fn process_usage(stat: &str, statm: &str) -> Option<ContainerUsage> {
         cpu_usec: (user + system).saturating_mul(1_000_000 / TICKS_PER_SEC),
         memory_bytes: resident.saturating_mul(PAGE_BYTES),
         processes: 1,
+        traffic: Traffic::default(),
     })
+}
+
+fn field(text: &str, name: &str) -> Option<u64> {
+    let mut lines = text.lines();
+    lines.find_map(|line| line.strip_prefix(name)?.parse().ok())
 }
 
 async fn machine_layout(vm: &Vm) -> CoreResult<MachineLayout> {
@@ -716,8 +729,12 @@ mod tests {
             cpu_usec: 3_000_000,
             memory_bytes: 300 * 4096,
             processes: 1,
+            traffic: Traffic::default(),
         };
         assert_eq!(usage, Some(expected));
+        let io = "rchar: 9\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 1\n";
+        assert_eq!(field(io, "read_bytes: "), Some(4096));
+        assert_eq!(field(io, "write_bytes: "), Some(8192));
         assert_eq!(process_usage("42 (a) S 1", "1 2"), None);
     }
 }

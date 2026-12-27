@@ -9,6 +9,9 @@ whiterctl login home --endpoint https://node-1:8443 --endpoint https://node-1.ta
 whiterctl status
 whiterctl vm list
 whiterctl vm stop 120
+whiterctl snapshots take 120         # and list, restore, delete
+whiterctl history 120 --range week  # what it has used
+whiterctl networks --addresses      # who has which address
 whiterctl approvals list            # what others want to do
 whiterctl approvals approve 3f2a    # the beginning of the id is enough
 whiterctl api GET storage/pools     # everything that has no command of its own

@@ -12,8 +12,8 @@ use whiter_client::{ApiRequest, Method};
 
 use common::{Server, TestResult, approve_everything, run};
 use whiter_ffi::{
-    Action, ActionWatcher, BridgeError, Change, Kind, Metric, NewWorkload, Profile, Role,
-    SourceFile, Status, WorkloadSource, check_tunnel, log_in, resume,
+    Action, ActionWatcher, BridgeError, Change, Kind, Metric, NewWorkload, PastRange, Profile,
+    Role, SnapshotPhase, SourceFile, Status, WorkloadSource, check_tunnel, log_in, resume,
 };
 
 #[derive(Default)]
@@ -204,10 +204,20 @@ fn workloads_are_made_and_controlled() -> TestResult {
         // Other things happen as well.
         while !matches!(live.next().await?, Some(Change::Workloads)) {}
 
+        let act = |action| cluster.run(action, Arc::clone(&watcher) as _);
+        act(Action::Snapshot {
+            vmid: 102,
+            name: Some("first".to_owned()),
+            description: "before the update".to_owned(),
+        })
+        .await?;
+        let known = cluster.details(102).await?.snapshots;
+        let known: Vec<_> = known.iter().map(|one| (&*one.name, one.phase)).collect();
+        assert_eq!(known, [("first", SnapshotPhase::Ready)]);
+
         // Someone else has to agree.
         let colleague = server.colleague().await?;
-        let approvals = tokio::spawn(approve_everything(colleague, 2));
-        let act = |action| cluster.run(action, Arc::clone(&watcher) as _);
+        let approvals = tokio::spawn(approve_everything(colleague, 5));
         act(Action::Isolate { vmid: 100 }).await?;
         assert!(watcher.asked.load(Ordering::SeqCst));
         let status = async || -> Result<_, BridgeError> {
@@ -218,8 +228,29 @@ fn workloads_are_made_and_controlled() -> TestResult {
         act(Action::Release { vmid: 100 }).await?;
         assert_ne!(status().await?, Some(Status::Isolated));
         act(Action::Delete { vmid: 101 }).await?;
+        let (vmid, name) = (102, "first".to_owned());
+        act(Action::Stop { vmid, force: true }).await?;
+        act(Action::RestoreSnapshot {
+            vmid,
+            name: name.clone(),
+        })
+        .await?;
+        act(Action::DeleteSnapshot { vmid, name }).await?;
+        assert!(cluster.details(vmid).await?.snapshots.is_empty());
         let approved = approvals.await??;
-        assert_eq!(approved, ["workload.isolate", "workload.delete"]);
+        assert_eq!(
+            approved,
+            [
+                "workload.isolate",
+                "workload.delete",
+                "workload.stop",
+                "workload.restore_snapshot",
+                "workload.delete_snapshot"
+            ]
+        );
+        cluster.workload_past(vmid, PastRange::Day).await?;
+        let past = cluster.hosts_past(PastRange::Hour).await?;
+        assert_eq!(past.until - past.since, 60 * 60);
 
         let summary = cluster.summary().await?;
         assert_eq!((summary.total, summary.open_approvals), (2, 0));

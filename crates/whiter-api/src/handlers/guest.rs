@@ -49,6 +49,8 @@ pub(crate) async fn start_rescue(
                     "workload {vmid} must be stopped before a rescue boot"
                 )));
             }
+            let known = state.snapshots_of(workload.id)?;
+            known.ensure_not_restoring()?;
             let spec = RescueBootSpec {
                 vmid,
                 rescue_iso_id: req.iso,

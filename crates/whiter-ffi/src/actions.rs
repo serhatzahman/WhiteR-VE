@@ -100,6 +100,22 @@ pub enum Action {
         /// Starts the backup afterwards without a network, to see whether it works.
         test: bool,
     },
+    /// Remembers the disks as they are, on the same storage. That is no backup.
+    Snapshot {
+        vmid: u32,
+        /// Without it, the server chooses one from the time.
+        name: Option<String>,
+        description: String,
+    },
+    /// Everything that was written since then is lost. The workload has to be stopped.
+    RestoreSnapshot {
+        vmid: u32,
+        name: String,
+    },
+    DeleteSnapshot {
+        vmid: u32,
+        name: String,
+    },
     /// Starts a VM from another system, so that it can be repaired.
     Rescue {
         vmid: u32,
@@ -325,6 +341,22 @@ impl Cluster {
                     ("test", is_tested.then(test).into()),
                 ]);
                 Call::Plain(on_workload(vmid, Method::POST, "backup").body(body))
+            }
+            Action::Snapshot {
+                vmid,
+                name,
+                description,
+            } => {
+                let body = object([("name", name.into()), ("description", description.into())]);
+                Call::Plain(on_workload(vmid, Method::POST, "snapshots").body(body))
+            }
+            Action::RestoreSnapshot { vmid, name } => {
+                let workload = self.client().workload(vmid).await?;
+                Call::Guarded(Guarded::restore_snapshot(&workload, &name))
+            }
+            Action::DeleteSnapshot { vmid, name } => {
+                let workload = self.client().workload(vmid).await?;
+                Call::Guarded(Guarded::delete_snapshot(&workload, &name))
             }
             Action::Rescue { vmid, iso } => {
                 let mut calls = Vec::new();

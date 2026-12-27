@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::history::Traffic;
 use crate::vm::{
     MAX_DISK_GIB, MAX_MEMORY_MIB, ensure, validate_image_name, validate_interface_name,
     validate_mac, validate_pool_name, validate_static_network,
@@ -126,6 +127,9 @@ pub struct ContainerUsage {
     pub cpu_usec: u64,
     pub memory_bytes: u64,
     pub processes: u64,
+    /// In total since the start.
+    #[serde(default)]
+    pub traffic: Traffic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

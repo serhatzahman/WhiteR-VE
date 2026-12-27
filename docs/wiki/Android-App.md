@@ -12,8 +12,8 @@
 The app in `apps/android` manages a cluster from a phone or tablet with Android 8 or newer. It is written with Jetpack Compose and draws everything itself, so there is no web view. Everything that talks to `whiterd` is the same Rust code as in the desktop client: `whiter-ffi` makes `whiter-client` and `whiter-console` available to Kotlin.
 
 - **Overview**: load of the cluster, what needs attention, open approvals, consoles, and **Panic isolation**. The slider cuts a guest off from every network at once.
-- **VM / CT**: start, stop, snapshots, restore points, audit log, and consoles of every workload. New machines and containers are created with the **VM/CT** button at the top.
-- **Net & DR**: Tailscale and Headscale, WireGuard, backups, rescue boot, the approvals of AI assistants, storage, energy, and hosts.
+- **VM / CT**: start, stop, graphs, [snapshots](Snapshots-and-Graphs.md), backups, audit log, and consoles of every workload. New machines and containers are created with the **VM/CT** button at the top.
+- **Net & DR**: Tailscale and Headscale, WireGuard, networks with the addresses they have given out, backups, rescue boot, the approvals of AI assistants, storage, energy, and hosts with their graphs.
 - **Settings**: account, clusters, alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
 - A widget for the home screen shows the workloads, the load, and the open approvals.
 - Logins and tunnels are encrypted with a key of the Android Keystore. With **Lock with fingerprint or face** nobody can read the login before that check. Whatever could do harm asks for the fingerprint, face, or screen lock again.

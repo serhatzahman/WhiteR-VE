@@ -5,7 +5,9 @@
 mod backup;
 mod connect;
 mod describe;
+mod history;
 mod output;
+mod snapshots;
 mod status;
 mod workloads;
 
@@ -82,6 +84,16 @@ enum Commands {
     /// Virtual machines, containers, and stacks.
     #[command(subcommand, alias = "vm")]
     Workloads(workloads::WorkloadsCommand),
+    /// Earlier states of the disks of a workload.
+    #[command(subcommand)]
+    Snapshots(snapshots::SnapshotsCommand),
+    /// Show what a workload or a host has used.
+    History(history::HistoryArgs),
+    /// Show the networks, or the addresses they have given to workloads.
+    Networks {
+        #[arg(long)]
+        addresses: bool,
+    },
     /// Backups and restores.
     #[command(subcommand)]
     Backup(backup::BackupCommand),
@@ -304,6 +316,41 @@ fn advice(err: &anyhow::Error) -> Option<&'static str> {
     }
 }
 
+async fn networks(session: &Session, addresses: bool) -> Result<()> {
+    let answer = session.client.call(&ApiRequest::get(&["networks"])).await?;
+    if !addresses {
+        let columns = [
+            ("NAME", "/name"),
+            ("PROJECT", "/project_id"),
+            ("TYPE", "/segment/type"),
+            ("ADDRESS", "/address"),
+            ("NAT", "/nat"),
+            ("ACTIVE", "/active"),
+            ("DESCRIPTION", "/description"),
+        ];
+        return session.format.list(&columns, &answer);
+    }
+    let mut leases = Vec::new();
+    for network in answer.as_array().into_iter().flatten() {
+        let known = network.get("leases").and_then(Value::as_array);
+        for lease in known.into_iter().flatten() {
+            let mut lease = lease.clone();
+            if let (Value::Object(lease), Some(name)) = (&mut lease, network.get("name")) {
+                lease.insert("network".to_owned(), name.clone());
+            }
+            leases.push(lease);
+        }
+    }
+    let columns = [
+        ("NETWORK", "/network"),
+        ("VMID", "/vmid"),
+        ("NAME", "/name"),
+        ("ADDRESS", "/address"),
+        ("MAC", "/mac"),
+    ];
+    session.format.list(&columns, &Value::from(leases))
+}
+
 async fn run(session: &Session, command: Commands) -> Result<()> {
     let (client, format) = (&session.client, session.format);
     match command {
@@ -321,6 +368,9 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
             })
         }
         Commands::Workloads(command) => workloads::run(session, command).await,
+        Commands::Snapshots(command) => snapshots::run(session, command).await,
+        Commands::History(args) => history::run(session, args).await,
+        Commands::Networks { addresses } => networks(session, addresses).await,
         Commands::Backup(command) => backup::run(session, command).await,
         Commands::Plan(args) => describe::plan(session, &args).await,
         Commands::Apply(args) => describe::apply(session, &args).await,

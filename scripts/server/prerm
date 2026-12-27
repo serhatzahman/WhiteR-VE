@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ]; then
+    for unit in whiter-boot-check.timer whiterd.service; do
+        if [ -d /run/systemd/system ]; then
+            # Workloads keep running, but nobody looks after them any more.
+            systemctl stop "${unit}" || true
+        fi
+        systemctl disable --quiet "${unit}" 2> /dev/null || true
+    done
+fi

@@ -261,6 +261,45 @@ fn a_description_is_applied_and_exported() -> TestResult {
 }
 
 #[test]
+fn a_workload_goes_back_to_a_snapshot() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        std::fs::write(desk.path("shop.yaml"), SHOP)?;
+        desk.run(&["apply", "-f", "shop.yaml", "--yes"]).await?;
+        let list = ["snapshots", "list", "211"];
+        assert_eq!(desk.run(&list).await?.trim(), "Nothing.");
+
+        let about = ["--description", "before the update"];
+        let take = [&["snapshots", "take", "211", "first"], &about[..]].concat();
+        assert!(desk.run(&take).await?.contains("first of 211 is ready"));
+        let known = desk.run(&list).await?;
+        assert!(
+            known.contains("before the update") && known.contains("stopped"),
+            "{known}"
+        );
+        let restore = ["snapshots", "restore", "211", "first"];
+        // Nobody can be asked here.
+        assert!(desk.fail(&restore).await?.contains("--yes"));
+        desk.run(&[&restore[..], &["--yes"]].concat()).await?;
+        desk.run(&["snapshots", "delete", "211", "first", "--yes"])
+            .await?;
+        assert_eq!(desk.run(&list).await?.trim(), "Nothing.");
+
+        // Nothing has been recorded yet, which is no error.
+        let past = desk.run(&["history", "211", "--range", "week"]).await?;
+        assert_eq!(past.trim(), "Nothing.");
+        desk.run(&["history"]).await?;
+        assert_eq!(
+            desk.run(&["networks", "--addresses"]).await?.trim(),
+            "Nothing."
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn a_workload_comes_back_from_its_backup() -> TestResult {
     run(async {
         let server = Server::start(false).await?;

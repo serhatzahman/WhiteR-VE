@@ -73,6 +73,7 @@ impl SettingKind {
                 "vlan_aware",
                 "address",
                 "nat",
+                "dhcp",
                 "mtu",
             ],
             Self::HostProfile => &["toml"],

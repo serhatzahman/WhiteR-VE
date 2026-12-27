@@ -7,7 +7,10 @@ export DEBIAN_FRONTEND=noninteractive
 echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian trixie main" \
     > /etc/apt/sources.list.d/tailscale.list
 apt-get update
-apt-get install --assume-yes --no-install-recommends tailscale
+apt-get install --assume-yes --no-install-recommends tailscale /var/tmp/whiter-ve.deb
+rm /var/tmp/whiter-ve.deb
+# The installer writes the options of each host.
+rm /etc/whiter/whiterd.env
 
 # ZFS exists only as source code. Without its module nothing would start.
 for dir in /lib/modules/*; do

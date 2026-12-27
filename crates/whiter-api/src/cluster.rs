@@ -19,8 +19,8 @@ use uuid::Uuid;
 use whiter_cluster::{Cluster, Peer};
 use whiter_core::{
     ClusterNode, CoreResult, CpuModel, Network, NodeStatus, NodeView, ProxyRoute, Records,
-    SelfFencing, StoragePoolStatus, Tunnel, Workload, WorkloadKind, WorkloadStatus, WorkloadUsage,
-    validate_node_name,
+    SelfFencing, StoragePoolStatus, Tunnel, Workload, WorkloadKind, WorkloadSnapshots,
+    WorkloadStatus, WorkloadUsage, validate_node_name,
 };
 use whiter_ha::{
     Guest, Host, HostPool, NodeSettings, Placement, PlacementRule, Priority, WorkloadPolicy,
@@ -185,6 +185,7 @@ impl AppState {
             watts: self.host_os.watts(),
         };
         self.runtime.note_status(&status);
+        self.note_history(&status)?;
         Ok(status)
     }
 
@@ -192,7 +193,7 @@ impl AppState {
         let mut workloads = self.local_workloads()?;
         workloads.retain(|workload| workload.status == WorkloadStatus::Running);
         let present: Vec<Uuid> = workloads.iter().map(|workload| workload.id).collect();
-        self.runtime.forget_other_cpu_times(&present);
+        self.runtime.forget_other_usages(&present);
         let mut usages = Vec::new();
         for workload in workloads {
             let usage = self
@@ -201,11 +202,12 @@ impl AppState {
                 .await;
             // It may just have ended.
             let Ok(usage) = usage else { continue };
-            if let Some(cpu_pct) = self.runtime.cpu_pct(workload.id, usage.cpu_usec) {
+            if let Some((cpu_pct, traffic)) = self.runtime.rates(workload.id, usage) {
                 usages.push(WorkloadUsage {
                     vmid: workload.vmid,
                     cpu_pct,
                     memory_mib: usage.memory_bytes / (1024 * 1024),
+                    traffic,
                 });
             }
         }
@@ -245,20 +247,32 @@ impl AppState {
             .collect();
         let workloads = self.store.list_workloads()?;
         let policies: Vec<WorkloadPolicy> = self.store.records()?;
+        let snapshots: Vec<WorkloadSnapshots> = self.store.records()?;
+        let is_shared = |host: &str, pool: &String| {
+            let host = hosts.iter().find(|known: &&Host| known.name == host);
+            let mut pools = host.iter().flat_map(|host| &host.pools);
+            pools.any(|known| known.name == *pool && known.shared)
+        };
         let guests = workloads.iter().map(|workload| {
             let usage = usages.iter().find(|usage| usage.vmid == workload.vmid);
             let policy = policies
                 .iter()
                 .find(|policy| policy.workload == workload.id);
-            describe_guest(
-                workload,
-                usage.map(|usage| usage.cpu_pct),
-                policy,
-                &workloads,
-            )
+            let cpu_pct = usage.map(|usage| usage.cpu_pct);
+            let mut guest = describe_guest(workload, cpu_pct, policy, &workloads);
+            let mut kept = snapshots.iter().filter(|known| known.workload == guest.id);
+            if guest.stuck.is_none()
+                && kept.any(|known| !known.snapshots.is_empty())
+                && !guest.pools.keys().all(|pool| is_shared(&guest.host, pool))
+            {
+                // Copies of the disks would not contain them.
+                guest.stuck = Some("has snapshots that only its host has".to_owned());
+            }
+            guest
         });
         let rules: Vec<PlacementRule> = self.store.records()?;
-        Ok(Placement::new(hosts, guests.collect(), rules))
+        let guests = guests.collect();
+        Ok(Placement::new(hosts, guests, rules))
     }
 
     /// Reacts to what other hosts have changed, until the daemon ends.
@@ -444,6 +458,8 @@ impl AppState {
             }
             // Known everywhere, and most important while the workload's host is down.
             (Some("workloads"), Some(_), Some("policy")) => None,
+            // Every host on which the workload has been knows a part of it.
+            (Some("workloads"), Some(_), Some("history")) => None,
             (Some("workloads"), Some(vmid), action)
                 if action.is_some() || request.method() != Method::GET =>
             {

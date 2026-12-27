@@ -883,6 +883,7 @@ fn network(name: &str, project: Option<&str>, address: Option<&str>) -> CoreResu
         address: address.map(str::parse).transpose()?,
         nat: false,
         mtu: None,
+        dhcp: None,
     })
 }
 

@@ -2,7 +2,9 @@
 
 use serde::de::DeserializeOwned;
 use whiter_client::{ClusterProfile, LiveEvent, Profiles, UserPublicView, WhiteRClient};
-use whiter_core::{ClusterNode, Workload, WorkloadUsage};
+use whiter_core::{
+    ClusterNode, HistoryPoint, HistoryRange, HistoryView, Traffic, Workload, WorkloadUsage,
+};
 
 use crate::app::{App, Paths};
 use crate::data::{Details, Loaded};
@@ -92,6 +94,7 @@ fn fill(app: &mut App) {
             vmid: workload.vmid,
             cpu_pct: 12.0 + (workload.vmid % 7) as f32 * 11.0,
             memory_mib: workload.memory.to_mib() * u64::from(3 + workload.vmid % 6) / 10,
+            traffic: Traffic::default(),
         });
         app.data.note(LiveEvent::ClusterSnapshot {
             cluster: "whiter-prod-01".to_owned(),
@@ -111,6 +114,7 @@ fn fill(app: &mut App) {
         addresses: vec!["10.10.0.20".to_owned()],
         services: Vec::new(),
         policy: part(CLUSTER, "policy").ok(),
+        snapshots: part(CLUSTER, "snapshots").ok(),
         backups: stored
             .unwrap_or_default()
             .into_iter()
@@ -119,6 +123,40 @@ fn fill(app: &mut App) {
         audit: Vec::new(),
     };
     app.details = Some((100, details));
+}
+
+/// A day with a quiet night and a pause.
+pub fn history() -> HistoryView {
+    let range = HistoryRange::Day;
+    let step_secs = range.step_secs();
+    let since = 1_789_970_400;
+    let points = (0..288).filter(|index| !(96..104).contains(index));
+    let points = points.map(|index| {
+        let hour = index as f32 / 12.0;
+        let busy = 0.55 - 0.45 * (hour / 24.0 * std::f32::consts::TAU).cos();
+        let noise = 0.5 + 0.5 * (index as f32 * 1.7).sin() * (index as f32 * 0.31).cos();
+        let bytes = |scale: f32| ((busy * 0.7 + noise * 0.3) * scale) as u64;
+        let traffic = Traffic {
+            disk_read: bytes(9e6),
+            disk_written: bytes(4e6),
+            net_received: bytes(21e5),
+            net_sent: bytes(63e5),
+        };
+        let load = busy * 62.0 + noise * 12.0;
+        let at = since + index * step_secs;
+        let memory = 5200 + bytes(1400.0);
+        HistoryPoint {
+            cpu_max_pct: Some(load * 1.25 + 4.0),
+            ..HistoryPoint::new(at, load, memory, Some(traffic), Some(70.0 + load))
+        }
+    });
+    HistoryView {
+        range,
+        step_secs,
+        since,
+        until: since + range.secs(),
+        points: points.collect(),
+    }
 }
 
 #[test]
@@ -162,6 +200,12 @@ fn everything_in_the_sample_can_be_read() {
     assert!(matches!(&app.repository, Some((_, Some(Ok(stored)))) if !stored.is_empty()));
     assert!(
         app.details
-            .is_some_and(|(_, details)| details.policy.is_some())
+            .is_some_and(|(_, details)| details.policy.is_some() && details.snapshots().count() > 1)
+    );
+    assert!(
+        data.networks
+            .all()
+            .iter()
+            .any(|known| !known.leases.is_empty())
     );
 }

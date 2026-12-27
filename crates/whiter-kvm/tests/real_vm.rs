@@ -48,6 +48,8 @@ use zeroize::Zeroizing;
 mod moves;
 #[path = "real_vm/screen.rs"]
 mod screen;
+#[path = "real_vm/snapshots.rs"]
+mod snapshots;
 
 type TestError = Box<dyn std::error::Error>;
 type TestResult = Result<(), TestError>;
@@ -1019,6 +1021,10 @@ fn bridge_separates_vlans_and_isolated_workloads() -> TestResult {
         .await?;
         assert_eq!(taps()?, ["wt6en1", "wt6fn1", "wt70n1"]);
         assert!(reaches(&mut a, 111).await?, "same VLAN");
+        let usage = kvm.workload_usage(110, first.id).await?;
+        let moved = usage.traffic;
+        assert!(usage.cpu_usec > 0 && moved.disk_read > 0, "{usage:?}");
+        assert!(moved.net_sent > 0 && moved.net_received > 0, "{usage:?}");
         assert!(!reaches(&mut a, 112).await?, "other VLAN");
         assert!(!reaches(&mut c, 110).await?, "other VLAN");
 

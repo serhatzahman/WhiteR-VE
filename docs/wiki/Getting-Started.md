@@ -54,7 +54,7 @@ whiterd --storage-pool fast=/srv/nvme --storage-pool slow=/srv/hdd --bridge vmbr
 
 ## Installing the daemon as a service
 
-[`scripts/systemd`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts/systemd) has units for `whiterd` and for the check of new boot environments. Put the program into `/usr/local/bin`, the units into `/etc/systemd/system`, and the options into `/etc/whiter/whiterd.env`. Enable `whiter-boot-check.timer` only on hosts that use boot environments.
+[`scripts/systemd`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts/systemd) has the services, which the package `whiter-ve` contains together with the programs. `scripts/package-server.sh` builds it, and `apt install ./whiter-ve_<version>_amd64.deb` installs it on Debian and Ubuntu. Put the options into `/etc/whiter/whiterd.env` and run `systemctl enable --now whiterd`. Enable `whiter-boot-check.timer` only on hosts that use boot environments. [Updates](Installation.md#updates) work in the same way.
 
 A first `/etc/whiter/whiterd.env`:
 

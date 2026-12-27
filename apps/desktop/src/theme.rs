@@ -55,6 +55,8 @@ pub struct Tokens {
     pub warn: Color,
     pub err: Color,
     pub accent: Color,
+    /// Tells a second line in a graph from one in the accent color.
+    pub second: Color,
     /// Text on the accent.
     pub on_accent: Color,
 }
@@ -70,6 +72,18 @@ pub fn accent_color(accent: AccentColor, is_dark: bool) -> Color {
         (AccentColor::Violet, _) => 0xA7_8BFA,
         (AccentColor::Amber, _) => 0xF5_9E0B,
         (AccentColor::Crimson, _) => 0xF4_3F5E,
+    };
+    color(rgb)
+}
+
+fn second_color(accent: AccentColor, is_dark: bool) -> Color {
+    let rgb = match (accent, is_dark) {
+        (AccentColor::IceBlue | AccentColor::Violet, true) => 0xF5_9E0B,
+        (AccentColor::IceBlue | AccentColor::Violet, false) => 0xB4_5309,
+        (AccentColor::Emerald, true) => 0xA7_8BFA,
+        (AccentColor::Emerald, false) => 0x7C_3AED,
+        (_, true) => 0x38_BDF8,
+        (_, false) => 0x02_84C7,
     };
     color(rgb)
 }
@@ -90,6 +104,7 @@ impl Tokens {
             ThemeMode::LightPureWhite => false,
             ThemeMode::System => system_is_dark,
         };
+        let second = second_color(accent, is_dark);
         let accent = accent_color(accent, is_dark);
         let brightness = accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114;
         let on_accent = color(if brightness > 0.5 {
@@ -112,6 +127,7 @@ impl Tokens {
                 warn: color(0xF5_9E0B),
                 err: color(0xEF_4444),
                 accent,
+                second,
                 on_accent,
             }
         } else {
@@ -129,6 +145,7 @@ impl Tokens {
                 warn: color(0xD9_7706),
                 err: color(0xDC_2626),
                 accent,
+                second,
                 on_accent,
             }
         }

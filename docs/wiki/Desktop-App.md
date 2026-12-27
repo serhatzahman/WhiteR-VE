@@ -11,6 +11,7 @@ cargo run --release -p whiter-desktop
 ```
 
 - **Overview**: load of all hosts, workloads by project with their CPU and memory, everything about the one that is selected, and what is running below in **Live Tasks**. What happens in the cluster is shown at once, without asking for it again and again.
+- A workload has tabs for its hardware, [graphs, snapshots](Snapshots-and-Graphs.md), backups, and the audit log. The card of the hosts shows the load right now or in the last hour, day, week, month, or year.
 - **Topology**: hosts, networks, and workloads. A running VM that is dropped on another host moves there.
 - **Create**: machines from images, installation media, or empty, system containers, and Compose stacks. Memory is entered in `GB` or `MB`. Keys and passwords come from the vault. Images of the catalog are loaded and checked if they are missing.
 - **Backup**, **Network**, and **Settings** cover repositories, plans, restores, bridges, WireGuard, Tailscale, reverse proxy, API tokens, accounts, quotas, alerts, calendar, library, and boot environments.
@@ -56,7 +57,6 @@ Packages for Linux run on systems that are at least as new as the one that build
 
 - There is no SPICE. The screen of a VM comes through `whiterd` instead, without sound, shared clipboard, or USB redirection.
 - Remote desktop has no sound, shared clipboard, or drives. Several monitors mean several windows, not one session across all of them.
-- Restore points come from backups. There are no snapshots without a repository yet.
 - **Restart** shuts a VM down and starts it again, so the program has to stay open until then.
 - The API has no list of accounts, so accounts are disabled by name.
 - Firewall rules of single workloads are changed with `whiterctl` or a description.

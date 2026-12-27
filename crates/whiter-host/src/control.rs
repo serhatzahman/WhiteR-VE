@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use whiter_core::{ClusterNode, CoreResult, HostOsAdapter};
+use whiter_core::{ClusterNode, CoreResult, HostOsAdapter, Traffic};
 use whiter_ha::{Bmc, WakeOnLan};
 
 use crate::benchmark::{self, NetworkBenchmark};
@@ -319,6 +319,18 @@ impl HostOsAdapter for LinuxHost {
     fn watts(&self) -> Option<f32> {
         self.measured().watts
     }
+
+    fn traffic(&self) -> Option<Traffic> {
+        let stats = std::fs::read_to_string("/proc/diskstats").ok()?;
+        let (disk_read, disk_written) = count_disk_bytes(&stats);
+        let (net_received, net_sent) = count_network_bytes(Path::new("/sys/class/net"));
+        Some(Traffic {
+            disk_read,
+            disk_written,
+            net_received,
+            net_sent,
+        })
+    }
 }
 
 /// Total and available memory in KiB.
@@ -362,6 +374,48 @@ fn count_disk_requests(text: &str) -> u64 {
         Some(reads.saturating_add(writes))
     });
     requests.fold(0, u64::saturating_add)
+}
+
+/// Bytes read and written by the same disks.
+fn count_disk_bytes(text: &str) -> (u64, u64) {
+    // Whatever the disk uses itself.
+    const SECTOR: u64 = 512;
+    let disks = text.lines().filter_map(|line| {
+        let fields: Vec<&str> = line.split_ascii_whitespace().collect();
+        let sectors = |index: usize| fields.get(index)?.parse::<u64>().ok();
+        if !is_whole_disk(fields.get(2)?) {
+            return None;
+        }
+        Some((sectors(5)?, sectors(9)?))
+    });
+    let (read, written) = disks.fold((0u64, 0u64), |(read, written), disk| {
+        (read.saturating_add(disk.0), written.saturating_add(disk.1))
+    });
+    (read.saturating_mul(SECTOR), written.saturating_mul(SECTOR))
+}
+
+/// Bytes received and sent by all network cards. Bridges, tunnels, and ports of workloads do not
+/// count, because what leaves the host passes a card as well.
+fn count_network_bytes(interfaces: &Path) -> (u64, u64) {
+    let entries = std::fs::read_dir(interfaces)
+        .into_iter()
+        .flatten()
+        .flatten();
+    let cards = entries
+        .map(|entry| entry.path())
+        .filter(|path| path.join("device").exists());
+    cards.fold((0u64, 0u64), |(received, sent), card| {
+        let count = |file: &str| {
+            let text = std::fs::read_to_string(card.join("statistics").join(file));
+            text.ok()
+                .and_then(|text| text.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        (
+            received.saturating_add(count("rx_bytes")),
+            sent.saturating_add(count("tx_bytes")),
+        )
+    })
 }
 
 fn is_whole_disk(name: &str) -> bool {
@@ -428,6 +482,28 @@ mod tests {
                      253 0 dm-0 7 0 0 0 7 0 0 0 0 0 0\n230 0 zd0 7 0 0 0 7 0 0 0 0 0 0\n";
         assert_eq!(count_disk_requests(stats), 131);
         assert_eq!(count_disk_requests("8 0 sda x"), 0);
+    }
+
+    #[test]
+    fn bytes_of_disks_and_cards_are_counted() -> std::io::Result<()> {
+        let stats = "8 0 sda 10 1 200 5 20 2 400 5 0 5 5\n\
+                     8 1 sda1 10 1 200 5 20 2 400 5 0 5 5\n\
+                     259 0 nvme0n1 1 0 2 0 1 0 4 0 0 0 0\n\
+                     43 0 nbd0 9 9 9 9 9 9 9 9 9 9 9\n";
+        assert_eq!(count_disk_bytes(stats), (202 * 512, 404 * 512));
+
+        let dir = tempfile::tempdir()?;
+        for (name, is_card) in [("enp1s0", true), ("enp2s0", true), ("vmbr0", false)] {
+            let interface = dir.path().join(name);
+            std::fs::create_dir_all(interface.join("statistics"))?;
+            std::fs::write(interface.join("statistics/rx_bytes"), "100\n")?;
+            std::fs::write(interface.join("statistics/tx_bytes"), "7\n")?;
+            if is_card {
+                std::fs::create_dir(interface.join("device"))?;
+            }
+        }
+        assert_eq!(count_network_bytes(dir.path()), (200, 14));
+        Ok(())
     }
 
     #[test]

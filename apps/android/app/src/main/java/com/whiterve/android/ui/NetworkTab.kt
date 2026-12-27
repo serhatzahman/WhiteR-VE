@@ -3,6 +3,7 @@ package com.whiterve.android.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,12 +39,14 @@ private const val HANDSHAKE_SECONDS = 180
 fun NetworkTab(model: AppModel, session: Session) = Refreshed(session, Topic.NETWORK) {
     item(key = "tailnet") { TailnetCard(model, session) }
     item(key = "tunnels") { TunnelsCard(model, session) }
+    item(key = "networks") { NetworksCard(session) }
     item(key = "mcp") { McpCard(model, session) }
     item(key = "storage-heading") { Heading(stringResource(R.string.storage), R.drawable.ic_hard_drive) }
     item(key = "storage") { StorageCard(session) }
     item(key = "energy") { EnergyCard(session) }
     item(key = "hosts-heading") { Heading(stringResource(R.string.hosts), R.drawable.ic_server) }
     item(key = "hosts") { HostsCard(model, session) }
+    if (session.isAdmin) item(key = "hosts-past") { PastCard(session, PastMetric.entries, "hosts") { session.cluster.hostsPast(it) } }
     item(key = "backups-heading") { Heading(stringResource(R.string.backups), R.drawable.ic_database) }
     item(key = "backups") { BackupsCard(model, session) }
     if (session.canOperate) item(key = "rescue") { RescueCard(model, session) }
@@ -238,6 +241,30 @@ private fun EnergyCard(session: Session) = Card {
         value(R.string.energy_cost, energy.cost?.let { "%.2f %s".format(locale, it, energy.currency.orEmpty()) } ?: "-")
     }
     if (energy.watts == null) Muted(stringResource(R.string.energy_unknown), Modifier.padding(top = 6.dp))
+}
+
+/** The networks of WhiteR VE, with the addresses they have given out. */
+@Composable
+private fun NetworksCard(session: Session) = Card {
+    CardTitle(stringResource(R.string.networks), R.drawable.ic_network)
+    Trouble(session.networks.problem)
+    val networks = session.networks.value ?: return@Card
+    if (networks.isEmpty()) Muted(stringResource(R.string.networks_empty))
+    networks.forEach { network ->
+        val facts = listOfNotNull(network.segment, network.address, network.description.ifBlank { null })
+        Entry(
+            network.name,
+            detail = facts.joinToString(", "),
+            left = { Dot(if (network.active) WhiteR.colors.ok else WhiteR.colors.err) },
+        ) { if (network.hasDhcp) Badge("DHCP", WhiteR.colors.accent) }
+        Trouble(network.error)
+        network.leases.forEach { lease ->
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, bottom = 4.dp), Arrangement.SpaceBetween) {
+                Muted("${lease.name}.internal", Modifier.weight(1f), lines = 1)
+                Number(lease.address, color = WhiteR.colors.secondary, size = 12)
+            }
+        }
+    }
 }
 
 @Composable

@@ -12,9 +12,10 @@ WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linu
 | [Getting started](Getting-Started.md) | Trying it out, or using a Linux that is already installed |
 | [Storage and imports](Storage-and-Imports.md) | Pools, templates, clones, catalog, moving from VMware, Proxmox VE, and Hyper-V |
 | [Containers and stacks](Containers-and-Stacks.md) | System containers and Compose files |
-| [Networks](Networks.md) | Bridges, VLAN, VXLAN, firewall, WireGuard, Tailscale, reverse proxy |
+| [Networks](Networks.md) | Bridges, VLAN, VXLAN, DHCP and DNS, firewall, WireGuard, Tailscale, reverse proxy |
 | [Cluster](Cluster.md) | Several hosts, live migration, high availability, energy, updates, off-site copies |
 | [Backups](Backups.md) | Repositories, plans, instant and tested restores |
+| [Snapshots and graphs](Snapshots-and-Graphs.md) | Going back to an earlier state, and what was used in the past |
 | [Automation](Automation.md) | `whiterctl`, YAML descriptions, Terraform and OpenTofu, AI assistants |
 | [Desktop app](Desktop-App.md) | Windows and Linux |
 | [Android app](Android-App.md) | Phones and tablets |

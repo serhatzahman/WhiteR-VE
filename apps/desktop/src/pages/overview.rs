@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use iced::widget::{column, container, mouse_area, row, space};
+use iced::widget::{column, container, mouse_area, responsive, row, space};
 use iced::{Alignment, Length, Padding};
 use whiter_client::{ApiRequest, BackupRef, Guarded, Method, NodeOverview};
-use whiter_core::{NicNetwork, Workload, WorkloadKind, WorkloadStatus};
+use whiter_core::{
+    NicNetwork, Snapshot, SnapshotContent, SnapshotState, Workload, WorkloadKind, WorkloadStatus,
+};
 
 use crate::app::{self, App};
 use crate::consoles::Target;
@@ -14,7 +16,7 @@ use crate::dialogs::Dialog;
 use crate::icons::Icon;
 use crate::ui::{Kind, Tone, Ui, View, framed, local_time, mebibytes, share};
 use crate::work::{Call, Operation};
-use crate::{chart, say};
+use crate::{past, say};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Filter {
@@ -28,7 +30,9 @@ pub enum Filter {
 pub enum Tab {
     #[default]
     Hardware,
+    Graphs,
     Snapshots,
+    Backups,
     Audit,
 }
 
@@ -60,6 +64,11 @@ impl Overview {
             }
             Message::Tab(tab) => self.tab = tab,
         }
+    }
+
+    /// Whether the past of the selected workload is visible.
+    pub fn shows_graphs(&self) -> bool {
+        self.tab == Tab::Graphs
     }
 
     fn shows(&self, workload: &Workload) -> bool {
@@ -107,6 +116,22 @@ pub fn status(ui: Ui<'_>, status: WorkloadStatus) -> (Tone, String) {
 }
 
 pub fn view(app: &App) -> View<'_> {
+    // In a small window the page is scrolled, instead of hiding the details of a workload.
+    let least = if app.is_drawer_open { 480.0 } else { 700.0 };
+    responsive(move |size| {
+        let page = view_page(app);
+        if size.height >= least {
+            return page;
+        }
+        let page = container(page)
+            .height(least)
+            .padding(Padding::ZERO.right(10));
+        iced::widget::scrollable(page).into()
+    })
+    .into()
+}
+
+fn view_page(app: &App) -> View<'_> {
     let list = container(view_list(app)).width(Length::FillPortion(5));
     let detail = container(view_detail(app)).width(Length::FillPortion(6));
     let page = column![
@@ -443,7 +468,9 @@ fn view_detail(app: &App) -> View<'_> {
     }
     let tabs = [
         (say!(ui, "detail-hardware"), Tab::Hardware),
+        (say!(ui, "detail-graphs"), Tab::Graphs),
         (say!(ui, "detail-snapshots"), Tab::Snapshots),
+        (say!(ui, "detail-backups"), Tab::Backups),
         (say!(ui, "detail-audit"), Tab::Audit),
     ]
     .map(|(name, tab)| {
@@ -452,7 +479,9 @@ fn view_detail(app: &App) -> View<'_> {
     });
     let content = match app.overview.tab {
         Tab::Hardware => view_hardware(app, workload, details),
+        Tab::Graphs => past::view_workload(app, workload.vmid),
         Tab::Snapshots => view_snapshots(app, workload, details),
+        Tab::Backups => view_backups(app, workload, details),
         Tab::Audit => view_audit(ui, details),
     };
     let mut body = column![head].spacing(12);
@@ -568,6 +597,12 @@ fn view_actions<'a>(
             .push(button(
                 Icon::Camera,
                 say!(ui, "snapshot"),
+                workload.status != WorkloadStatus::Isolated,
+                ask(Dialog::Snapshot(vmid)),
+            ))
+            .push(button(
+                Icon::Archive,
+                say!(ui, "back-up"),
                 true,
                 ask(Dialog::BackUp(vmid)),
             ));
@@ -802,7 +837,89 @@ pub fn describe_network(ui: Ui<'_>, network: &NicNetwork) -> String {
     }
 }
 
+/// Stay in the storage pools of the disks.
 fn view_snapshots<'a>(
+    app: &'a App,
+    workload: &'a Workload,
+    details: Option<&'a Details>,
+) -> View<'a> {
+    let ui = app.ui();
+    let Some(details) = details else {
+        return ui.empty(Icon::Loader, say!(ui, "loading"));
+    };
+    let mut page = column![].spacing(12);
+    let known = details.snapshots.as_ref();
+    if let Some(name) = known.and_then(|known| known.restoring.as_ref()) {
+        let note = say!(ui, "snapshot-restoring", name = name);
+        page = page.push(ui.notice(Icon::TriangleAlert, Tone::Warn, note));
+    }
+    let entries: Vec<_> = details
+        .snapshots()
+        .map(|snapshot| view_snapshot(app, workload, snapshot))
+        .collect();
+    if entries.is_empty() {
+        return page
+            .push(ui.empty(Icon::Camera, say!(ui, "snapshots-empty")))
+            .into();
+    }
+    page.push(ui.list(entries)).into()
+}
+
+fn view_snapshot<'a>(app: &'a App, workload: &Workload, snapshot: &'a Snapshot) -> View<'a> {
+    let ui = app.ui();
+    let is_ready = snapshot.state == SnapshotState::Ready;
+    let (tone, badge, hint) = match snapshot.content {
+        _ if !is_ready => (
+            Tone::Err,
+            say!(ui, "snapshot-incomplete"),
+            say!(ui, "snapshot-incomplete-hint"),
+        ),
+        SnapshotContent::Stopped => (
+            Tone::Ok,
+            say!(ui, "snapshot-stopped"),
+            say!(ui, "snapshot-stopped-hint"),
+        ),
+        SnapshotContent::FileSystems => (
+            Tone::Ok,
+            say!(ui, "snapshot-files"),
+            say!(ui, "snapshot-files-hint"),
+        ),
+        SnapshotContent::PowerLoss => (
+            Tone::Neutral,
+            say!(ui, "snapshot-power-loss"),
+            say!(ui, "snapshot-power-loss-hint"),
+        ),
+    };
+    let mut right = vec![ui.with_hint(ui.badge(badge, tone), hint)];
+    if app.can_operate() {
+        let is_stopped = matches!(
+            workload.status,
+            WorkloadStatus::Stopped | WorkloadStatus::Error
+        );
+        let ask = |dialog: fn(u32, String) -> Dialog| {
+            app::Message::Ask(dialog(workload.vmid, snapshot.name.clone()))
+        };
+        let restore = (is_ready && is_stopped).then(|| ask(Dialog::RestoreSnapshot));
+        let hint = if is_stopped {
+            say!(ui, "snapshot-restore")
+        } else {
+            say!(ui, "snapshot-restore-stopped")
+        };
+        right.push(ui.icon_button(Icon::RotateCcw, hint, restore));
+        let delete = Some(ask(Dialog::DeleteSnapshot));
+        right.push(ui.icon_button(Icon::Trash2, say!(ui, "delete"), delete));
+    }
+    let taken = local_time(&snapshot.created_at.to_rfc3339());
+    let mut detail = format!("{taken} - {}", snapshot.created_by);
+    if !snapshot.description.is_empty() {
+        detail = format!("{} - {detail}", snapshot.description);
+    }
+    let name = snapshot.name.clone();
+    ui.entry(Icon::Camera, Tone::Neutral, name, detail, right)
+}
+
+/// Restore points in the repositories.
+fn view_backups<'a>(
     app: &'a App,
     workload: &'a Workload,
     details: Option<&'a Details>,
@@ -829,7 +946,7 @@ fn view_snapshots<'a>(
         }
     }
     if entries.is_empty() {
-        return ui.empty(Icon::Camera, say!(ui, "snapshots-empty"));
+        return ui.empty(Icon::Archive, say!(ui, "restore-points-empty"));
     }
     ui.list(entries)
 }
@@ -865,28 +982,7 @@ fn view_audit<'a>(ui: Ui<'a>, details: Option<&'a Details>) -> View<'a> {
 
 fn view_hosts(app: &App) -> View<'_> {
     let ui = app.ui();
-    let history = &app.data.live.history;
-    let cpu = history.iter().map(|sample| sample.cpu_pct).collect();
-    let iops = history.iter().map(|sample| sample.iops).collect();
-    let graphs = row![
-        chart::line(
-            ui,
-            say!(ui, "chart-cpu"),
-            cpu,
-            crate::data::HISTORY,
-            Some(100.0),
-            "%"
-        ),
-        chart::line(
-            ui,
-            say!(ui, "chart-iops"),
-            iops,
-            crate::data::HISTORY,
-            None,
-            ""
-        ),
-    ]
-    .spacing(18);
+    let graphs = past::view_hosts(app);
     let graphs = ui
         .card(graphs)
         .height(Length::Fill)
@@ -911,7 +1007,7 @@ fn view_hosts(app: &App) -> View<'_> {
         .height(Length::Fill);
     row![graphs, container(cards).width(Length::FillPortion(6))]
         .spacing(14)
-        .height(192)
+        .height(212)
         .into()
 }
 

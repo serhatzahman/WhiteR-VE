@@ -12,8 +12,8 @@
 Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İçinde tarayıcı yoktur. Sunucuyla konuşan kısım masaüstü uygulamasındaki Rust kodunun aynısıdır.
 
 - **Genel Bakış**: kümenin yükü, dikkat isteyenler, bekleyen onaylar, konsollar ve **Acil yalıtım**. Kaydırınca konuk sistemin bütün ağ bağlantısı anında kesilir.
-- **VM / CT**: başlatma, durdurma, anlık görüntü, geri yükleme noktaları, denetim kaydı ve konsollar. Yeni makine ve konteyner üstteki düğmeyle oluşturulur.
-- **Ağ ve DR**: Tailscale ve Headscale, WireGuard, yedekler, kurtarma açılışı, yapay zekâ asistanlarının onayları, depolama, enerji ve sunucular.
+- **VM / CT**: başlatma, durdurma, grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler, denetim kaydı ve konsollar. Yeni makine ve konteyner üstteki düğmeyle oluşturulur.
+- **Ağ ve DR**: Tailscale ve Headscale, WireGuard, ağlar ve dağıttıkları adresler, yedekler, kurtarma açılışı, yapay zekâ asistanlarının onayları, depolama, enerji ve grafikleriyle sunucular.
 - **Ayarlar**: hesap, kümeler, uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
 - Ana ekran widget'ı iş yüklerini, yükü ve bekleyen onayları gösterir.
 - Giriş bilgileri ve tüneller telefonun anahtar deposuyla şifrelenir. **Parmak izi veya yüzle kilitle** açıkken bu denetim yapılmadan giriş okunamaz. Zarar verebilecek işlemler parmak izi, yüz veya ekran kilidini yeniden sorar.

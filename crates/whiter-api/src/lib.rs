@@ -39,9 +39,9 @@ use whiter_audit::{AuditSink, RedbAuditSink};
 use whiter_backup::{CHUNK_BYTES, HostConfig, PointStore};
 use whiter_cluster::Cluster;
 use whiter_core::{
-    CoreResult, HostOsAdapter, HypervisorBackend, LocalHostOsAdapter, MemorySpec, MemoryUnit,
-    NetworkBackend, ProjectQuota, RedbStateStore, StateStore, StubHypervisorBackend, UserAccount,
-    UserRole, VaultArgon2Params, VaultCipher, Workload, WorkloadChange, WorkloadKind,
+    CoreResult, History, HostOsAdapter, HypervisorBackend, LocalHostOsAdapter, MemorySpec,
+    MemoryUnit, NetworkBackend, ProjectQuota, RedbStateStore, StateStore, StubHypervisorBackend,
+    UserAccount, UserRole, VaultArgon2Params, VaultCipher, Workload, WorkloadChange, WorkloadKind,
     WorkloadStatus, hash_password_argon2id,
 };
 use whiter_host::HostControl;
@@ -54,9 +54,9 @@ use crate::backup::{config as host_config, plans, points, recovery};
 pub use crate::duties::Pace;
 use crate::error::ApiError;
 use crate::handlers::{
-    accounts, automation, cluster as cluster_handlers, containers, guest, hardware, host, imports,
-    jit, library, network as network_handlers, proxy, resources, tasks as task_handlers, templates,
-    workloads,
+    accounts, automation, cluster as cluster_handlers, containers, guest, hardware, history, host,
+    imports, jit, library, network as network_handlers, proxy, resources, snapshots,
+    tasks as task_handlers, templates, workloads,
 };
 use crate::metrics::prometheus_metrics;
 pub use crate::network::Flow;
@@ -120,6 +120,8 @@ pub struct AppState {
     pub recovery_dir: Option<PathBuf>,
     /// Set after [`AppState::new`], like `library`. Blocks.
     pub config_source: Option<Arc<ConfigSource>>,
+    /// Set after [`AppState::new`], like `library`.
+    pub history: Option<Arc<History>>,
     /// Name of this host in the shared state.
     pub node: String,
     /// Set after [`AppState::new`] on members of a cluster, together with `node`.
@@ -178,6 +180,7 @@ impl AppState {
             replicas: None,
             recovery_dir: None,
             config_source: None,
+            history: None,
             node,
             cluster: None,
             metrics_bearer_token: config.metrics_bearer_token.clone(),
@@ -438,6 +441,18 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/workloads/{vmid}/template",
             post(templates::convert),
         )
+        .route(
+            "/api/v1/workloads/{vmid}/snapshots",
+            get(snapshots::list).post(snapshots::take),
+        )
+        .route(
+            "/api/v1/workloads/{vmid}/snapshots/{name}",
+            delete(snapshots::delete),
+        )
+        .route(
+            "/api/v1/workloads/{vmid}/snapshots/{name}/restore",
+            post(snapshots::restore),
+        )
         .route("/api/v1/workloads/{vmid}/clone", post(templates::clone))
         .route("/api/v1/workloads/{vmid}/rescue", post(guest::start_rescue))
         .route(
@@ -491,6 +506,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/workloads/{vmid}/policy",
             get(automation::get_policy).put(automation::put_policy),
+        )
+        .route(
+            "/api/v1/workloads/{vmid}/history",
+            get(history::of_workload),
         )
         .route("/api/v1/terminal", get(ws_terminal))
         .route("/api/v1/display", get(ws_display))
@@ -741,6 +760,7 @@ fn host_routes() -> Router<AppState> {
     let environment = "/api/v1/host/boot-environments/{name}";
     Router::new()
         .route("/api/v1/host/health", get(host::health))
+        .route("/api/v1/host/history", get(history::of_host))
         .route("/api/v1/host/power", post(host::power))
         .route("/api/v1/host/pci-devices", get(host::list_pci_devices))
         .route("/api/v1/host/benchmarks/disk", post(host::measure_disk))

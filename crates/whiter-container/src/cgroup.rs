@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use whiter_core::{ContainerUsage, CoreError, CoreResult};
+use whiter_core::{ContainerUsage, CoreError, CoreResult, Traffic};
 use whiter_storage::process::io_error;
 
 const MOUNT: &str = "/sys/fs/cgroup";
@@ -102,6 +102,7 @@ impl Cgroup {
             cpu_usec: field(&self.read("cpu.stat")?, "usage_usec").unwrap_or(0),
             memory_bytes: number(&self.read("memory.current")?),
             processes: number(&self.read("pids.current")?),
+            traffic: Traffic::default(),
         })
     }
 

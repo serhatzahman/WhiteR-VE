@@ -34,8 +34,8 @@ use whiter_audit::{AuditSink, RedbAuditSink};
 use whiter_backup::PointStore;
 use whiter_cluster::{Cluster, ClusterConfig, Identity, LeaseConfig};
 use whiter_core::{
-    CoreError, CoreResult, HostOsAdapter, HypervisorBackend, LocalHostOsAdapter, NetworkBackend,
-    NodeMetricsSample, RedbStateStore, SelfFencing, StateStore, StoragePoolStatus,
+    CoreError, CoreResult, History, HostOsAdapter, HypervisorBackend, LocalHostOsAdapter,
+    NetworkBackend, NodeMetricsSample, RedbStateStore, SelfFencing, StateStore, StoragePoolStatus,
     StubHypervisorBackend, StubNetworkBackend, evaluate_alert_rules,
 };
 use whiter_host::{HostControl, SimulatedHost};
@@ -51,6 +51,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const STORAGE_INTERVAL: Duration = Duration::from_secs(60);
 const NETWORK_INTERVAL: Duration = Duration::from_secs(60);
 const ROUTES_INTERVAL: Duration = Duration::from_secs(10);
+const ADDRESSES_INTERVAL: Duration = Duration::from_secs(10);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(60);
 /// A cluster without a majority cannot tell this host what has changed.
 const CATCH_UP_TIMEOUT: Duration = Duration::from_secs(45);
@@ -288,11 +289,23 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
         let dir = std::path::absolute(args.data_dir.join("recovery"))?;
         state.recovery_dir = Some(dir);
     }
+    state.history = Some(Arc::new(open_history(&args.data_dir.join("history.redb"))?));
     if let Some(dir) = &args.replica_dir {
         let replicas = open_replicas(&state, dir).context("failed to open the replica store")?;
         state.replicas = Some(Arc::new(replicas));
     }
     Ok(state)
+}
+
+/// Starts a new history if the file is damaged, because nothing else depends on it.
+fn open_history(path: &Path) -> CoreResult<History> {
+    History::open(path).or_else(|err| {
+        warn!(error = %err, "starting a new history");
+        std::fs::rename(path, path.with_extension("damaged")).map_err(|err| {
+            CoreError::Storage(format!("failed to set the old history aside: {err}"))
+        })?;
+        History::open(path)
+    })
 }
 
 /// The copies are encrypted with a key that only this host uses.
@@ -484,6 +497,15 @@ async fn run_network_loops(state: AppState, shutdown_rx: watch::Receiver<bool>) 
             }
         }
     };
+    let addresses = async {
+        loop {
+            // Workloads of other hosts have names here, too.
+            if let Err(err) = state.refresh_addresses().await {
+                warn!(error = %err, "failed to give addresses to workloads");
+            }
+            tokio::time::sleep(ADDRESSES_INTERVAL).await;
+        }
+    };
     let routes = async {
         loop {
             if let Err(err) = state.refresh_routes().await {
@@ -495,6 +517,7 @@ async fn run_network_loops(state: AppState, shutdown_rx: watch::Receiver<bool>) 
     tokio::select! {
         () = shutdown_requested(shutdown_rx) => {}
         () = repair => {}
+        () = addresses => {}
         () = routes => {}
         () = state.collect_flows() => {}
     }

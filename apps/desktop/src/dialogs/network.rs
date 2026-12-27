@@ -52,6 +52,14 @@ impl Maker<'_> {
                 .placeholder("10.10.0.1/24")
                 .hint(say!(ui, "host-address-hint")),
             Field::toggle("nat", "NAT".to_owned(), false).hint(say!(ui, "nat-hint")),
+            Field::toggle("dhcp", say!(ui, "dhcp"), false).hint(say!(ui, "dhcp-hint")),
+            Field::text("first", say!(ui, "dhcp-first"), "")
+                .placeholder("10.10.0.100")
+                .hint(say!(ui, "dhcp-range-hint"))
+                .when("dhcp", &["true"]),
+            Field::text("last", say!(ui, "dhcp-last"), "")
+                .placeholder("10.10.0.199")
+                .when("dhcp", &["true"]),
             Field::toggle("aware", say!(ui, "vlan-aware"), false),
             Field::text("mtu", "MTU".to_owned(), "").placeholder(&say!(ui, "automatic")),
         ];
@@ -78,6 +86,14 @@ impl Maker<'_> {
                 ]),
                 _ => object([("type", kind.into())]),
             };
+            let dhcp = if form.is_on("dhcp") {
+                object([
+                    ("first", optional(form.get("first"))),
+                    ("last", optional(form.get("last"))),
+                ])
+            } else {
+                Value::Null
+            };
             let body = object([
                 ("project_id", optional(form.get("project"))),
                 ("description", form.get("about").into()),
@@ -85,6 +101,7 @@ impl Maker<'_> {
                 ("vlan_aware", form.is_on("aware").into()),
                 ("address", optional(form.get("address"))),
                 ("nat", form.is_on("nat").into()),
+                ("dhcp", dhcp),
                 ("mtu", optional_number(form, "mtu", &texts)?),
             ]);
             let request = ApiRequest::new(Method::PUT, &["networks", &name]).body(body);

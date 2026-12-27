@@ -5,17 +5,19 @@ set -euo pipefail
 #
 # usage: sudo scripts/build-whiter-iso.sh [output directory]
 #
-# The programs have to be built before, as an ordinary user and on a system whose glibc is not
-# newer than that of Debian 13 (2.41), such as Ubuntu 24.04:
-#
-#   cargo build --release --locked -p whiter-daemon -p whiter-cli -p whiter-mcp -p whiter-installer
+# The package for hosts and the installer have to be built before with scripts/package-server.sh, as
+# an ordinary user and on a system whose glibc is not newer than that of Debian 13 (2.41), such as
+# Ubuntu 24.04.
 #
 # Runs on Debian and Ubuntu and needs root, the internet, about 12 GB of space, and: debootstrap
 # curl binutils. Debian's live-build runs in a Debian 13 of its own, so that the result does not
 # depend on this system.
 #
 # Environment:
-#   WHITER_BIN_DIR    where the programs are (default: target/release)
+#   WHITER_DEB        the package (default: the one in the output directory)
+#   WHITER_BIN_DIR    where whiter-installer is (default: target/release)
+#   WHITER_APT_DIR    directory with whiter-ve.gpg and whiter-ve.sources from
+#                     scripts/package-repository.sh, if new hosts shall update WhiteR VE from there
 #   WHITER_WORK_DIR   where to work (default: a temporary directory). Kept if given, which makes
 #                     the next build faster.
 #   DEBIAN_MIRROR     (default: http://deb.debian.org/debian, whose packages are signed)
@@ -24,7 +26,6 @@ suite=trixie
 newest_glibc=2.41
 tailscale_key_url=https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
 tailscale_key_sha256=3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
-programs=(whiterd whiterctl whiter-mcp whiter-installer)
 
 cd "$(dirname "$0")/.."
 source_dir="${PWD}"
@@ -33,6 +34,8 @@ bin_dir="$(realpath -m "${WHITER_BIN_DIR:-target/release}")"
 mirror="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"
 version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
 iso="${out}/whiter-ve-${version}-amd64.iso"
+deb="$(realpath -m "${WHITER_DEB:-${out}/whiter-ve_${version}_amd64.deb}")"
+installer="${bin_dir}/whiter-installer"
 
 fail() {
     echo "$*" >&2
@@ -40,17 +43,26 @@ fail() {
 }
 [ "$(id -u)" = 0 ] || fail "This has to run as root."
 [ "$(uname -m)" = x86_64 ] || fail "Only x86_64 is supported."
-for tool in debootstrap curl objdump; do
+for tool in debootstrap curl dpkg-deb objdump; do
     command -v "${tool}" > /dev/null || fail "${tool} is missing."
 done
-for program in "${programs[@]}"; do
-    file="${bin_dir}/${program}"
-    [ -x "${file}" ] || fail "${file} is missing. The beginning of this script says how to build it."
-    needed="$(objdump -T "${file}" | grep -oE 'GLIBC_[0-9.]+' | sed 's/GLIBC_//' | sort -Vu | tail -1)"
+for file in "${deb}" "${installer}"; do
+    [ -f "${file}" ] || fail "${file} is missing. Run scripts/package-server.sh before."
+done
+[ "$(dpkg-deb --field "${deb}" Version)" = "${version}" ] || fail "${deb} is not version ${version}."
+for needed in \
+    "$(objdump -T "${installer}" | grep -oE 'GLIBC_[0-9.]+' | sed 's/GLIBC_//' | sort -Vu | tail -1)" \
+    "$(dpkg-deb --field "${deb}" Depends | sed -n 's/.*libc6 (>= \([0-9.]*\)).*/\1/p')"; do
     if [ "$(printf '%s\n' "${needed}" "${newest_glibc}" | sort -V | tail -1)" != "${newest_glibc}" ]; then
-        fail "${file} needs glibc ${needed}, but Debian 13 has ${newest_glibc}. Build it on an older system."
+        fail "This needs glibc ${needed}, but Debian 13 has ${newest_glibc}. Build it on an older system."
     fi
 done
+if [ -n "${WHITER_APT_DIR:-}" ]; then
+    apt_dir="$(realpath "${WHITER_APT_DIR}")"
+    for file in whiter-ve.gpg whiter-ve.sources; do
+        [ -f "${apt_dir}/${file}" ] || fail "${apt_dir}/${file} is missing."
+    done
+fi
 
 if [ -n "${WHITER_WORK_DIR:-}" ]; then
     work="$(realpath -m "${WHITER_WORK_DIR}")"
@@ -108,11 +120,14 @@ cp scripts/iso/grub.cfg "${image}/config/bootloaders/grub-pc/grub.cfg"
 
 root="${image}/config/includes.chroot_after_packages"
 units="${root}/etc/systemd/system"
-for program in whiterd whiterctl whiter-mcp; do
-    install -Dm755 "${bin_dir}/${program}" "${root}/usr/local/bin/${program}"
-done
-install -Dm755 "${bin_dir}/whiter-installer" "${root}/usr/local/sbin/whiter-installer"
-for unit in scripts/systemd/* scripts/iso/system/*.service scripts/iso/live/*.service; do
+# The hook installs it, and it does not stay.
+install -Dm644 "${deb}" "${root}/var/tmp/whiter-ve.deb"
+if [ -n "${apt_dir:-}" ]; then
+    install -Dm644 "${apt_dir}/whiter-ve.gpg" "${root}/usr/share/keyrings/whiter-ve.gpg"
+    install -Dm644 "${apt_dir}/whiter-ve.sources" "${root}/etc/apt/sources.list.d/whiter-ve.sources"
+fi
+install -Dm755 "${installer}" "${root}/usr/local/sbin/whiter-installer"
+for unit in scripts/iso/system/*.service scripts/iso/live/*.service; do
     install -Dm644 "${unit}" "${units}/$(basename "${unit}")"
 done
 install -Dm644 scripts/iso/live/getty.conf "${units}/getty@.service.d/whiter-live.conf"
@@ -125,8 +140,6 @@ install -Dm644 scripts/iso/system/networkd.conf "${root}/etc/systemd/networkd.co
 install -Dm644 scripts/iso/system/resolved.conf "${root}/etc/systemd/resolved.conf.d/whiter.conf"
 install -Dm644 scripts/iso/system/wait-online.conf \
     "${units}/systemd-networkd-wait-online.service.d/whiter.conf"
-install -Dm755 scripts/iso/system/zz-whiter "${root}/etc/initramfs/post-update.d/zz-whiter"
-install -Dm644 LICENSE "${root}/usr/share/doc/whiter-ve/copyright"
 key="${root}/usr/share/keyrings/tailscale-archive-keyring.gpg"
 mkdir -p "$(dirname "${key}")"
 curl -fsSL "${tailscale_key_url}" -o "${key}"

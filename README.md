@@ -39,12 +39,13 @@ The pictures show sample data. More are in the [documentation](docs/wiki/Home.md
 
 ## Features
 
-- **Installation**: an ISO that turns an empty computer into a host with ZFS on one or several disks, with or without questions.
+- **Installation**: an ISO that turns an empty computer into a host with ZFS on one or several disks, with or without questions. Updates come as a package, while all workloads keep running.
 - **Workloads**: KVM machines with UEFI, vTPM, cloud-init, and PCI passthrough; unprivileged LXC containers; Compose stacks with Podman.
 - **Storage**: directories, ZFS, LVM-thin, and Ceph RBD. Disks move between them while a VM runs.
 - **Moving in**: imports from VMware, Proxmox VE, and Hyper-V.
-- **Networks**: VLAN, VXLAN, firewall with live traffic, WireGuard, Tailscale and Headscale, reverse proxy with Let's Encrypt.
+- **Networks**: VLAN, VXLAN, automatic addresses and names, firewall with live traffic, WireGuard, Tailscale and Headscale, reverse proxy with Let's Encrypt.
 - **Cluster**: live migration, high availability, balancing, and switching off hosts that are not needed.
+- **Snapshots and graphs**: back to an earlier state within seconds, and the load of up to a year.
 - **Backups**: encrypted, storing only what is new, with instant restores, automatic test restores, single files, and copies at another site.
 - **Security**: a second administrator approves whatever destroys something, every change is in a signed audit log, secrets are in an encrypted vault, and projects are separated.
 - **Automation**: `whiterctl`, YAML descriptions, a Terraform and OpenTofu provider, and an MCP server for AI assistants.
@@ -96,6 +97,7 @@ Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiter
 | [Containers and stacks](docs/wiki/Containers-and-Stacks.md) | [Android app](docs/wiki/Android-App.md) |
 | [Networks](docs/wiki/Networks.md) | [Development](docs/wiki/Development.md) |
 | [Cluster](docs/wiki/Cluster.md) | [Home](docs/wiki/Home.md) |
+| [Snapshots and graphs](docs/wiki/Snapshots-and-Graphs.md) | |
 
 ## Status
 

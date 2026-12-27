@@ -9,6 +9,9 @@ whiterctl login ev --endpoint https://node-1:8443 -u admin
 whiterctl status
 whiterctl vm list
 whiterctl vm stop 120
+whiterctl snapshots take 120         # list, restore ve delete de var
+whiterctl history 120 --range week  # ne kadar kaynak kullandığı
+whiterctl networks --addresses      # hangi adresin kimde olduğu
 whiterctl approvals list            # başkalarının onay bekleyen istekleri
 whiterctl approvals approve 3f2a    # kimliğin başı yeterli
 whiterctl api GET storage/pools     # kendi komutu olmayan her şey

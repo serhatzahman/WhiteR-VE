@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, Semaphore};
 use uuid::Uuid;
-use whiter_core::{CoreResult, NodeStatus, TerminalRequest, hash_password_argon2id};
+use whiter_core::{
+    ContainerUsage, CoreResult, NodeStatus, TerminalRequest, Traffic, hash_password_argon2id,
+};
 use zeroize::Zeroizing;
 
 use crate::auth::Session;
@@ -52,8 +54,12 @@ pub(crate) struct RuntimeState {
     pub(crate) recoveries: Recoveries,
     pub(crate) started: Instant,
     last_status: Mutex<Option<NodeStatus>>,
-    /// CPU time each workload had used when it was last looked at.
-    cpu_times: Mutex<HashMap<Uuid, (Instant, u64)>>,
+    /// What each workload had used when it was last looked at.
+    last_usages: Mutex<HashMap<Uuid, (Instant, ContainerUsage)>>,
+    /// The same for the host.
+    last_traffic: Mutex<Option<(Instant, Traffic)>>,
+    /// When the history was last tidied up, in seconds since 1970.
+    history_tidied: AtomicU64,
     workload_locks: WorkloadLocks,
 }
 
@@ -78,7 +84,9 @@ impl RuntimeState {
             recoveries: Recoveries::default(),
             started: Instant::now(),
             last_status: Mutex::default(),
-            cpu_times: Mutex::default(),
+            last_usages: Mutex::default(),
+            last_traffic: Mutex::default(),
+            history_tidied: AtomicU64::default(),
             workload_locks: WorkloadLocks::default(),
         })
     }
@@ -96,19 +104,39 @@ impl RuntimeState {
         *lock(&self.last_status) = Some(status.clone());
     }
 
-    /// Load since the last call in percent of one CPU. `None` the first time.
-    pub(crate) fn cpu_pct(&self, workload: Uuid, cpu_usec: u64) -> Option<f32> {
+    /// Load in percent of one CPU and bytes per second since the last call. `None` the first
+    /// time.
+    pub(crate) fn rates(&self, workload: Uuid, usage: ContainerUsage) -> Option<(f32, Traffic)> {
         let now = Instant::now();
-        let last = lock(&self.cpu_times).insert(workload, (now, cpu_usec));
+        let last = lock(&self.last_usages).insert(workload, (now, usage));
         let (since, before) = last?;
-        let elapsed = now.duration_since(since).as_micros() as f64;
+        let elapsed = now.duration_since(since).as_secs_f64();
         // The counter starts again with the workload.
-        let used = cpu_usec.checked_sub(before)? as f64;
-        (elapsed > 0.0).then(|| (used / elapsed * 100.0) as f32)
+        let used = usage.cpu_usec.checked_sub(before.cpu_usec)? as f64;
+        let traffic = usage.traffic.per_second(before.traffic, elapsed);
+        (elapsed > 0.0).then(|| ((used / elapsed / 10_000.0) as f32, traffic))
     }
 
-    pub(crate) fn forget_other_cpu_times(&self, present: &[Uuid]) {
-        lock(&self.cpu_times).retain(|id, _| present.contains(id));
+    pub(crate) fn forget_other_usages(&self, present: &[Uuid]) {
+        lock(&self.last_usages).retain(|id, _| present.contains(id));
+    }
+
+    /// Bytes per second that the host moved since the last call. `None` the first time.
+    pub(crate) fn host_rate(&self, traffic: Traffic) -> Option<Traffic> {
+        let now = Instant::now();
+        let last = lock(&self.last_traffic).replace((now, traffic));
+        let (since, before) = last?;
+        Some(traffic.per_second(before, now.duration_since(since).as_secs_f64()))
+    }
+
+    /// Whether tidying up is due. From then on it counts as done.
+    pub(crate) fn is_history_untidy(&self, now: u64, interval: u64) -> bool {
+        let last = self.history_tidied.load(Ordering::Relaxed);
+        let is_due = now.abs_diff(last) >= interval;
+        if is_due {
+            self.history_tidied.store(now, Ordering::Relaxed);
+        }
+        is_due
     }
 
     /// Whether a lifecycle operation is running.

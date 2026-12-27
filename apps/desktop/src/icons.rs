@@ -31,6 +31,7 @@ macro_rules! icons {
 
 icons! {
     Activity = "activity",
+    Archive = "archive",
     ArchiveRestore = "archive-restore",
     ArrowRightLeft = "arrow-right-left",
     Ban = "ban",

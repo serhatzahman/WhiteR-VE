@@ -3,7 +3,7 @@
 use chrono::Utc;
 use iced::widget::{column, row, space};
 use iced::{Alignment, Length};
-use whiter_core::{FlowDirection, FlowVerdict, Segment};
+use whiter_core::{FlowDirection, FlowVerdict, LOCAL_DOMAIN, Segment};
 
 use crate::app::{App, Message};
 use crate::data::{AuditRecord, Certificate, NetworkState, RouteState, TunnelState};
@@ -114,6 +114,10 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
     if network.nat {
         right.push(ui.badge("NAT", Tone::Accent));
     }
+    if network.dhcp.is_some() {
+        let count = say!(ui, "dhcp-leases", count = state.leases.len());
+        right.push(ui.badge(count, Tone::Accent));
+    }
     if network.vlan_aware {
         right.push(ui.badge(say!(ui, "vlan-aware"), Tone::Neutral));
     }
@@ -127,7 +131,24 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
         app.is_admin(),
         Dialog::DeleteNetwork(network.name.clone()),
     ));
-    ui.entry(Icon::Network, tone, network.name.clone(), detail, right)
+    let entry = ui.entry(Icon::Network, tone, network.name.clone(), detail, right);
+    if state.leases.is_empty() {
+        return entry;
+    }
+    let mut lines = column![entry].spacing(5);
+    for lease in &state.leases {
+        let name = format!("{}.{LOCAL_DOMAIN}", lease.name);
+        let line = row![
+            space::horizontal().width(22),
+            ui.body(name).width(Length::Fill),
+            ui.mono(lease.mac.as_str()).size(11).width(150),
+            ui.mono(lease.address.to_string()).size(11).width(110),
+        ]
+        .spacing(9)
+        .align_y(Alignment::Center);
+        lines = lines.push(line);
+    }
+    lines.into()
 }
 
 fn state_tone(is_active: bool, error: Option<&String>) -> Tone {

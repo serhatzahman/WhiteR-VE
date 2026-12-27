@@ -13,8 +13,8 @@ use tracing::{error, warn};
 use uuid::Uuid;
 use whiter_core::network::is_workload_address;
 use whiter_core::{
-    CoreError, CoreResult, FlowEvent, Network, NetworkBackend, ProxyRoute, TailnetServe, Tunnel,
-    Workload, WorkloadKind, WorkloadStatus,
+    CoreError, CoreResult, FlowEvent, Network, NetworkBackend, NetworkLeases, ProxyRoute, Records,
+    TailnetServe, Tunnel, Workload, WorkloadKind, WorkloadStatus,
 };
 use whiter_proxy::ActiveRoute;
 use zeroize::Zeroizing;
@@ -43,6 +43,8 @@ pub(crate) struct NetworkRuntime {
     pub(crate) changes: tokio::sync::Mutex<()>,
     routing: tokio::sync::Mutex<Routing>,
     pub(crate) routes_changed: Notify,
+    /// Changes to what the workloads get told about their addresses.
+    addresses: tokio::sync::Mutex<()>,
     /// Networks and tunnels that could not be set up, with the reason.
     failures: Mutex<HashMap<String, String>>,
     /// What was last set up on this host. Other hosts can change what is wanted at any time.
@@ -76,6 +78,7 @@ impl Default for NetworkRuntime {
             changes: tokio::sync::Mutex::default(),
             routing: tokio::sync::Mutex::default(),
             routes_changed: Notify::new(),
+            addresses: tokio::sync::Mutex::default(),
             failures: Mutex::default(),
             applied: Mutex::default(),
             flows: Mutex::default(),
@@ -112,10 +115,18 @@ impl NetworkRuntime {
     }
 
     pub(crate) fn forget(&self, name: &str) {
-        lock(&self.failures).remove(name);
+        let mut failures = lock(&self.failures);
+        failures.remove(name);
+        failures.remove(&address_key(name));
+        drop(failures);
         let mut applied = lock(&self.applied);
         applied.networks.remove(name);
         applied.tunnels.remove(name);
+    }
+
+    /// Why the workloads of a network do not get their addresses.
+    pub(crate) fn address_failure(&self, network: &str) -> Option<String> {
+        self.failure(&address_key(network))
     }
 
     pub(crate) fn note_network(&self, network: &Network) {
@@ -164,6 +175,11 @@ impl NetworkRuntime {
     pub(crate) fn tailnet_failure(&self) -> Option<String> {
         lock(&self.tailnet_failure).clone()
     }
+}
+
+/// Cannot be the name of a network or tunnel.
+fn address_key(network: &str) -> String {
+    format!("{network}/addresses")
 }
 
 /// Private key of a tunnel in the vault of the host.
@@ -271,6 +287,84 @@ impl AppState {
         network.apply_firewall(&networks, &workloads).await
     }
 
+    /// Gives every network card its address, and lets the host tell it to the workloads.
+    pub async fn refresh_addresses(&self) -> CoreResult<()> {
+        let Some(backend) = &self.network else {
+            return Ok(());
+        };
+        let runtime = &self.runtime.network;
+        let _guard = runtime.addresses.lock().await;
+        let networks = self.store.list_networks()?;
+        let mut stored: Vec<NetworkLeases> = self.store.records()?;
+        // Read after the leases, so that nobody is missing whose address is already known.
+        let workloads = self.store.list_workloads()?;
+        let is_served = |leases: &NetworkLeases| {
+            let mut served = networks.iter().filter(|network| network.dhcp.is_some());
+            served.any(|network| network.name == leases.network)
+        };
+        for leases in stored.iter().filter(|leases| !is_served(leases)) {
+            backend.stop_addresses(&leases.network).await;
+            self.store.delete_record::<NetworkLeases>(&leases.network)?;
+            runtime.record(&address_key(&leases.network), &Ok(()));
+        }
+        for network in networks.iter().filter(|network| network.dhcp.is_some()) {
+            let known = stored
+                .iter()
+                .position(|known| known.network == network.name);
+            let known = known.map(|position| stored.swap_remove(position));
+            let result = self.serve_network(backend.as_ref(), network, known, &workloads);
+            let result = result.await;
+            let key = address_key(&network.name);
+            if let Err(err) = &result
+                && runtime.failure(&key).as_ref() != Some(&explain(err))
+            {
+                warn!(network = network.name, error = %err, "workloads do not get their addresses");
+            }
+            runtime.record(&key, &result);
+        }
+        Ok(())
+    }
+
+    async fn serve_network(
+        &self,
+        backend: &dyn NetworkBackend,
+        network: &Network,
+        known: Option<NetworkLeases>,
+        workloads: &[Workload],
+    ) -> CoreResult<()> {
+        let empty = NetworkLeases::new(&network.name);
+        let mut leases = known.clone().unwrap_or_else(|| empty.clone());
+        network.assign_addresses(&mut leases, workloads);
+        let mut stored = Ok(());
+        if known.as_ref() != Some(&leases) {
+            // Another host may do the same at the moment.
+            let assigned = self.store.upsert_record(empty.clone(), |leases| {
+                network.assign_addresses(leases, &self.store.list_workloads()?);
+                Ok(())
+            });
+            match assigned {
+                Ok(assigned) => leases = assigned,
+                Err(err) => {
+                    // Those that already have an address can still be told.
+                    leases = known.unwrap_or(empty);
+                    stored = Err(err);
+                }
+            }
+        }
+        let is_here = |workload: &Workload| self.is_local(workload) || self.is_arriving(workload);
+        if let Some(service) = network.address_service(&leases, workloads, is_here) {
+            backend.serve_addresses(&service).await?;
+        }
+        stored
+    }
+
+    /// The daemon repeats this regularly.
+    pub(crate) async fn refresh_addresses_or_log(&self) {
+        if let Err(err) = self.refresh_addresses().await {
+            warn!(error = %err, "failed to give addresses to workloads");
+        }
+    }
+
     /// For changes that have already happened. The daemon repeats this regularly.
     pub(crate) async fn refresh_firewall_or_log(&self) {
         if let Err(err) = self.refresh_firewall().await {
@@ -281,6 +375,8 @@ impl AppState {
     /// Makes sure that the rules of a workload are in effect before it can send anything.
     pub(crate) async fn guard_workload(&self, workload: &Workload) -> Result<(), ApiError> {
         self.ensure_in_contact()?;
+        // It asks for its address as soon as it starts.
+        self.refresh_addresses_or_log().await;
         if workload.network_policy.firewall.is_none() {
             return Ok(());
         }
@@ -456,6 +552,12 @@ impl AppState {
                 .iter()
                 .filter_map(|text| text.parse::<IpAddr>().ok()),
         );
+        let leases: Vec<NetworkLeases> = self.store.records().unwrap_or_default();
+        let given = macs.iter().flat_map(|mac| {
+            let given = leases.iter().filter_map(|known| known.address_of(mac));
+            given.map(IpAddr::V4)
+        });
+        candidates.extend(given);
         let nics = workload.container.iter().flat_map(|c| &c.nics);
         candidates.extend(nics.filter_map(|nic| Some(nic.address.as_ref()?.address)));
         let mut tried = Vec::new();

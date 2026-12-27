@@ -87,6 +87,10 @@ impl VmPaths {
     pub fn nats(&self) -> PathBuf {
         self.dir.join("nats")
     }
+    /// Exists while the guest pauses for a snapshot.
+    pub fn pause_marker(&self) -> PathBuf {
+        self.dir.join("paused")
+    }
     /// Exists while the workload is isolated.
     pub fn isolation_marker(&self) -> PathBuf {
         self.dir.join("isolated")

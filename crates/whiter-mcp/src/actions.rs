@@ -5,7 +5,7 @@ use whiter_client::{
     ApiRequest, ClientError, ConnectionOptions, Consent, Guarded, Method, OpenRequests,
     WhiteRClient,
 };
-use whiter_core::Workload;
+use whiter_core::{HistoryRange, HistoryView, Workload, condense};
 use whiter_iac::{Context, Document, IacError, Plan};
 
 use crate::Mode;
@@ -75,6 +75,7 @@ fn target(arguments: &Map<String, Value>) -> Option<String> {
         "vmids",
         "repository",
         "workload",
+        "snapshot",
         "plan",
         "node",
         "kind",
@@ -168,6 +169,11 @@ async fn run(
         }
         Action::WorkloadUsage => {
             let request = on(arguments.vmid()?, Method::GET, &["usage"]);
+            client.call(&request).await?
+        }
+        Action::History => history(client, arguments).await?,
+        Action::ListSnapshots => {
+            let request = on(arguments.vmid()?, Method::GET, &["snapshots"]);
             client.call(&request).await?
         }
         Action::ReadLogs => {
@@ -281,6 +287,31 @@ async fn run(
                 false => format!("{node} is used again."),
             })
         }
+        Action::TakeSnapshot => {
+            let body = Value::from_iter([
+                ("name", Value::from(arguments.text("snapshot"))),
+                (
+                    "description",
+                    Value::from(arguments.text("about").unwrap_or_default()),
+                ),
+            ]);
+            let request = on(arguments.vmid()?, Method::POST, &["snapshots"]).body(body);
+            context.run(&request).await?
+        }
+        Action::RestoreSnapshot => {
+            let workload = client.workload(arguments.vmid()?).await?;
+            let name = arguments.need_text("snapshot")?;
+            let guarded = Guarded::restore_snapshot(&workload, name);
+            context.run_guarded(&guarded).await?;
+            done(format!("Workload {} is back at {name}.", workload.vmid))
+        }
+        Action::DeleteSnapshot => {
+            let workload = client.workload(arguments.vmid()?).await?;
+            let name = arguments.need_text("snapshot")?;
+            let guarded = Guarded::delete_snapshot(&workload, name);
+            context.run_guarded(&guarded).await?;
+            done(format!("Snapshot {name} is deleted."))
+        }
         Action::BackUpWorkload => {
             let body = Value::from_iter([("repository", arguments.need_text("repository")?)]);
             let request = on(arguments.vmid()?, Method::POST, &["backup"]).body(body);
@@ -347,6 +378,49 @@ async fn run(
         }
     };
     Ok(answer)
+}
+
+async fn history(client: &WhiteRClient, arguments: Arguments<'_>) -> Result<Value, Failure> {
+    let wanted = arguments.text("range").unwrap_or("day");
+    let mut ranges = HistoryRange::ALL.into_iter();
+    let range = ranges.find(|range| range.as_str() == wanted);
+    let range = range.ok_or_else(|| format!("there is no range {wanted}"))?;
+    let view = match arguments.number("vmid") {
+        Some(_) => client.workload_history(arguments.vmid()?, range).await?,
+        None => client.host_history(arguments.text("node"), range).await?,
+    };
+    Ok(Value::from(in_lines(view)))
+}
+
+/// One line for about every fiftieth of the time, which is enough to see what has happened.
+fn in_lines(view: HistoryView) -> String {
+    /// Between these, a time is easy to read.
+    const STEPS: [u64; 6] = [120, 1800, 14_400, 43_200, 604_800, u64::MAX];
+    let least = view.until.saturating_sub(view.since) / 60;
+    let mut steps = STEPS.into_iter();
+    let step = steps.find(|step| *step >= least).unwrap_or(least);
+    let mut text =
+        "time_utc,cpu,cpu_peak,memory_mib,disk_read,disk_written,received,sent,watts\n".to_owned();
+    for point in condense(view.points, step.max(view.step_secs)) {
+        let at = i64::try_from(point.at).unwrap_or_default();
+        let at = chrono::DateTime::from_timestamp(at, 0).unwrap_or_default();
+        text += &at.format("%Y-%m-%dT%H:%M").to_string();
+        for value in [
+            point.cpu_pct,
+            point.cpu_max_pct,
+            point.memory_mib,
+            point.disk_read,
+            point.disk_written,
+            point.net_received,
+            point.net_sent,
+            point.watts,
+        ] {
+            text.push(',');
+            text += &value.map_or_else(String::new, |value| format!("{value:.0}"));
+        }
+        text.push('\n');
+    }
+    text
 }
 
 async fn status(client: &WhiteRClient) -> Result<Value, Failure> {
@@ -437,6 +511,8 @@ async fn apply(context: Context<'_>, arguments: Arguments<'_>) -> Result<Value, 
 
 #[cfg(test)]
 mod tests {
+    use whiter_core::HistoryPoint;
+
     use super::*;
 
     #[test]
@@ -456,6 +532,28 @@ mod tests {
         }
         let arguments = Map::from_iter([("plan".to_owned(), Value::from(long))]);
         assert!(target(&arguments).is_some_and(|text| text.len() <= MAX_TARGET));
+    }
+
+    #[test]
+    fn the_past_is_short() {
+        for range in HistoryRange::ALL {
+            let (step, until) = (range.step_secs(), 1_800_000_000);
+            let since = until - range.secs();
+            let times = (since..until).step_by(usize::try_from(step).unwrap_or(1));
+            let points = times.map(|at| HistoryPoint::new(at, 5.0, 100, None, None));
+            let view = HistoryView {
+                range,
+                step_secs: step,
+                since,
+                until,
+                points: points.collect(),
+            };
+            let text = in_lines(view);
+            let lines: Vec<&str> = text.lines().collect();
+            assert!((25..=65).contains(&lines.len()), "{}", lines.len());
+            let line = lines.get(1).copied().unwrap_or_default();
+            assert!(line.ends_with(",5,5,100,,,,,"), "{line}");
+        }
     }
 
     #[test]

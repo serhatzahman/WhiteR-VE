@@ -9,11 +9,12 @@ use async_trait::async_trait;
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::JoinHandle;
 use whiter_core::{
-    CoreResult, FlowEvent, IpPrefix, Network, NetworkBackend, TailnetServe, TailnetSettings,
-    TailnetStatus, Tunnel, TunnelPeerStatus, Workload,
+    AddressService, CoreResult, FlowEvent, IpPrefix, Network, NetworkBackend, TailnetServe,
+    TailnetSettings, TailnetStatus, Tunnel, TunnelPeerStatus, Workload,
 };
 use whiter_storage::process::run;
 
+use crate::addresses::AddressServers;
 use crate::allowed::AllowedBridges;
 use crate::traffic::Traffic;
 use crate::{firewall, flows, link, networks, tailnet, tunnel};
@@ -32,6 +33,7 @@ pub struct LinuxNetworkBackend {
     reserved: Vec<IpPrefix>,
     /// Only one change at a time.
     traffic: Mutex<Traffic>,
+    addresses: Mutex<AddressServers>,
     links: Mutex<()>,
     tailnet: Mutex<()>,
     flows: broadcast::Sender<FlowEvent>,
@@ -51,6 +53,7 @@ impl LinuxNetworkBackend {
             bridges,
             reserved,
             traffic: Mutex::default(),
+            addresses: Mutex::default(),
             links: Mutex::default(),
             tailnet: Mutex::default(),
             flows,
@@ -81,6 +84,7 @@ impl NetworkBackend for LinuxNetworkBackend {
     async fn remove_network(&self, name: &str) -> CoreResult<()> {
         let _guard = self.links.lock().await;
         networks::remove(name).await?;
+        self.addresses.lock().await.stop(name).await;
         self.bridges.remove(name);
         Ok(())
     }
@@ -90,6 +94,14 @@ impl NetworkBackend for LinuxNetworkBackend {
         run(Path::new("nft"), &["-f", "-"], Some(&script))
             .await
             .map(|_| ())
+    }
+
+    async fn serve_addresses(&self, service: &AddressService) -> CoreResult<()> {
+        self.addresses.lock().await.serve(service).await
+    }
+
+    async fn stop_addresses(&self, network: &str) {
+        self.addresses.lock().await.stop(network).await;
     }
 
     async fn apply_traffic(&self, workloads: &[Workload]) -> CoreResult<()> {

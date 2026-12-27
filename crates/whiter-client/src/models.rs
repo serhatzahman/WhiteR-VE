@@ -4,7 +4,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use uuid::Uuid;
 use whiter_core::{
-    Network, ProxyRoute, ServiceStatus, Tunnel, TunnelPeerStatus, Workload, WorkloadStatus,
+    Network, ProxyRoute, ServiceStatus, Snapshot, Tunnel, TunnelPeerStatus, Workload,
+    WorkloadSnapshots, WorkloadStatus,
 };
 
 use crate::{ApiRequest, StoredBackups, TaskState, WhiteRClient};
@@ -80,6 +81,17 @@ pub struct NetworkState {
     pub network: Network,
     pub active: bool,
     pub error: Option<String>,
+    #[serde(default)]
+    pub leases: Vec<Lease>,
+}
+
+/// An address that a network has given to a workload.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Lease {
+    pub vmid: u32,
+    pub name: String,
+    pub mac: String,
+    pub address: std::net::Ipv4Addr,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -199,6 +211,7 @@ pub struct Details {
     pub addresses: Vec<String>,
     pub services: Vec<ServiceStatus>,
     pub policy: Option<Policy>,
+    pub snapshots: Option<WorkloadSnapshots>,
     /// Backups by repository.
     pub backups: Vec<(String, StoredBackups)>,
     pub audit: Vec<AuditRecord>,
@@ -213,6 +226,12 @@ pub struct Policy {
 }
 
 impl Details {
+    /// Newest first.
+    pub fn snapshots(&self) -> impl Iterator<Item = &Snapshot> {
+        let all = self.snapshots.iter().flat_map(|known| &known.snapshots);
+        all.rev()
+    }
+
     /// Leaves out what the workload does not have or the user may not see.
     pub async fn load(client: &WhiteRClient, workload: &Workload) -> Self {
         let vmid = workload.vmid.to_string();
@@ -232,10 +251,19 @@ impl Details {
             let interfaces = interfaces.unwrap_or_default().into_iter();
             details.addresses = interfaces.flat_map(|card| card.addresses).collect();
         }
+        if details.addresses.is_empty() {
+            // Those that the host gives out itself are known without the help of the guest.
+            let networks: Result<Vec<NetworkState>, _> = client.get(&["networks"]).await;
+            let networks = networks.unwrap_or_default().into_iter();
+            let leases = networks.flat_map(|network| network.leases);
+            let own = leases.filter(|lease| lease.vmid == workload.vmid);
+            details.addresses = own.map(|lease| lease.address.to_string()).collect();
+        }
         if is_running && workload.stack.is_some() {
             details.services = client.read(&path(&["services"])).await.unwrap_or_default();
         }
         details.policy = client.read(&path(&["policy"])).await.ok();
+        details.snapshots = client.read(&path(&["snapshots"])).await.ok();
         let repositories: Result<Vec<Repository>, _> = client
             .read(&ApiRequest::get(&["backup", "repositories"]))
             .await;

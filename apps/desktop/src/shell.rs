@@ -1,6 +1,8 @@
 //! What surrounds every page: the header, the tabs, the running tasks, and what lies on top.
 
-use iced::widget::{Column, column, container, mouse_area, opaque, row, space, stack, text};
+use iced::widget::{
+    Column, column, container, mouse_area, opaque, responsive, row, space, stack, text,
+};
 use iced::{Alignment, Length, Padding, Size, window};
 use whiter_client::TaskState;
 use whiter_core::{ThemeMode, UserRole};
@@ -230,14 +232,13 @@ fn view_tabs(app: &App) -> View<'_> {
         line = line.push(tab);
     }
 
-    line = line.push(space::horizontal());
-    let mut badges = row![].spacing(8).align_y(Alignment::Center);
+    let mut badges = Vec::new();
     let tunnels = app.data.tunnels.all();
     if let Some(first) = tunnels.first() {
         let is_active = tunnels.iter().all(|tunnel| tunnel.active);
         let tone = if is_active { Tone::Ok } else { Tone::Err };
         let label = format!("WireGuard {}", first.tunnel.name);
-        badges = badges.push(ui.status(Icon::Shield, label, tone));
+        badges.push((Icon::Shield, label, tone));
     }
     if let Some(tailnet) = &app.data.tailnet.value
         && tailnet.state != "NoState"
@@ -248,7 +249,7 @@ fn view_tabs(app: &App) -> View<'_> {
             Some(name) if is_running => format!("Tailscale {}", name.trim_end_matches('.')),
             _ => format!("Tailscale {}", tailnet.state),
         };
-        badges = badges.push(ui.status(Icon::Waypoints, label, tone));
+        badges.push((Icon::Waypoints, label, tone));
     }
     if let Some(cluster) = &app.data.cluster.value {
         let asleep = cluster.nodes.iter().filter(|node| node.standby).count();
@@ -261,9 +262,29 @@ fn view_tabs(app: &App) -> View<'_> {
             label.push(' ');
             label.push_str(&say!(ui, "nodes-asleep", count = asleep));
         }
-        badges = badges.push(ui.status(Icon::Leaf, label, Tone::Ok));
+        badges.push((Icon::Leaf, label, Tone::Ok));
     }
-    line = line.push(container(badges).padding(Padding::ZERO.bottom(7)));
+    // A small window shows only those that fit.
+    let badges = responsive(move |size| {
+        let mut left = size.width;
+        let mut shown = row![space::horizontal()]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        for (icon, label, tone) in &badges {
+            // All characters of this font have the same width.
+            let width = 48.0 + label.chars().map(|_| 6.95).sum::<f32>();
+            if width <= left {
+                left -= width;
+                shown = shown.push(ui.status(*icon, label.clone(), *tone));
+            }
+        }
+        shown.into()
+    });
+    line = line.push(
+        container(badges)
+            .height(31)
+            .padding(Padding::ZERO.bottom(7)),
+    );
     container(line).padding(Padding::from([0, 18])).into()
 }
 

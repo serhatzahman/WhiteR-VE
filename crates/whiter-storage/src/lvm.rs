@@ -12,6 +12,11 @@ use crate::volume::Volume;
 const COMPLETE_TAG: &str = "whiter.complete";
 const MISSING: &str = "Failed to find logical volume";
 
+/// Separates the name of a volume from that of its snapshot, which is a volume of its own.
+const SNAPSHOT_SEPARATOR: char = '.';
+/// Stands in for the name of a snapshot while a volume is being replaced.
+const RESTORED: &str = "restored";
+
 pub(crate) struct LvmThin {
     volume_group: String,
     thin_pool: String,
@@ -31,6 +36,25 @@ impl LvmThin {
 
     fn device(&self, name: &str) -> PathBuf {
         Path::new("/dev").join(&self.volume_group).join(name)
+    }
+
+    /// Name of a volume that belongs to another one.
+    fn companion(name: &str, suffix: &str) -> String {
+        format!("{name}{SNAPSHOT_SEPARATOR}{suffix}")
+    }
+
+    /// Names of all volumes, oldest first.
+    async fn names(&self) -> CoreResult<Vec<String>> {
+        let filter = format!("pool_lv={}", self.thin_pool);
+        let args = ["--noheadings", "-o", "lv_name", "-O", "lv_time", "-S"];
+        let args = [&args[..], &[&filter, &self.volume_group]].concat();
+        let output = lvm("lvs", &args).await?;
+        Ok(output.lines().map(|line| line.trim().to_owned()).collect())
+    }
+
+    async fn remove(&self, name: &str) -> CoreResult<()> {
+        let args = ["--yes", "--quiet", &self.full_name(name)];
+        remove_with_retries("lvremove", &args, Some(MISSING)).await
     }
 
     /// Fields of one volume.
@@ -116,20 +140,27 @@ impl StorageBackend for LvmThin {
     }
 
     async fn delete(&self, name: &str) -> CoreResult<()> {
-        let args = ["--yes", "--quiet", &self.full_name(name)];
-        remove_with_retries("lvremove", &args, MISSING).await
+        let prefix = Self::companion(name, "");
+        for companion in self.names().await? {
+            if companion.starts_with(&prefix) {
+                self.remove(&companion).await?;
+            }
+        }
+        self.remove(name).await
     }
 
     async fn list(&self, prefix: &str) -> CoreResult<Vec<String>> {
-        let filter = format!("pool_lv={}", self.thin_pool);
-        let args = ["--noheadings", "-o", "lv_name", "-S", &filter];
-        let output = lvm("lvs", &[&args[..], &[&self.volume_group]].concat()).await?;
-        Ok(output
-            .lines()
-            .map(str::trim)
-            .filter(|name| name.starts_with(prefix))
-            .map(str::to_owned)
-            .collect())
+        let mut names: Vec<String> = Vec::new();
+        for name in self.names().await? {
+            // The volume itself can be missing after an interrupted attempt to restore it.
+            let (volume, _) = name.split_once(SNAPSHOT_SEPARATOR).unwrap_or((&name, ""));
+            if volume.starts_with(prefix) {
+                names.push(volume.to_owned());
+            }
+        }
+        names.sort();
+        names.dedup();
+        Ok(names)
     }
 
     async fn seal(&self, name: &str) -> CoreResult<()> {
@@ -148,6 +179,52 @@ impl StorageBackend for LvmThin {
         let args = ["--yes", "--quiet", "-kn", "-ay", "-prw", "-n", name, "-s"];
         lvm("lvcreate", &[&args[..], &[&self.full_name(base)]].concat()).await?;
         wait_for_device(&self.device(name)).await
+    }
+
+    async fn snapshots(&self, name: &str) -> CoreResult<Vec<String>> {
+        let prefix = Self::companion(name, "");
+        let names = self.names().await?;
+        Ok(names
+            .iter()
+            .filter_map(|name| name.strip_prefix(&prefix))
+            .filter(|snapshot| *snapshot != RESTORED)
+            .map(str::to_owned)
+            .collect())
+    }
+
+    async fn take_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        // It is never used directly, so it does not have to become a device.
+        let snapshot = Self::companion(name, snapshot);
+        let args = ["--yes", "--quiet", "-ky", "-an", "-pr", "-n", &snapshot];
+        let origin = self.full_name(name);
+        lvm("lvcreate", &[&args[..], &["-s", &origin]].concat())
+            .await
+            .map(|_| ())
+    }
+
+    /// The old volume only goes once there is another one to take its place.
+    async fn restore_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        let restored = Self::companion(name, RESTORED);
+        self.remove(&restored).await?;
+        let source = self.full_name(&Self::companion(name, snapshot));
+        let args = ["--yes", "--quiet", "-kn", "-ay", "-prw", "--addtag"];
+        let names = [COMPLETE_TAG, "-n", &restored, "-s", &source];
+        lvm("lvcreate", &[&args[..], &names].concat()).await?;
+        self.remove(name).await?;
+        self.finish_restore(name).await
+    }
+
+    async fn finish_restore(&self, name: &str) -> CoreResult<()> {
+        if self.state(name).await? != VolumeState::Missing {
+            return Ok(());
+        }
+        let restored = self.full_name(&Self::companion(name, RESTORED));
+        lvm("lvrename", &[&restored, &self.full_name(name)]).await?;
+        wait_for_device(&self.device(name)).await
+    }
+
+    async fn delete_snapshot(&self, name: &str, snapshot: &str) -> CoreResult<()> {
+        self.remove(&Self::companion(name, snapshot)).await
     }
 
     async fn usage(&self) -> CoreResult<(u64, u64)> {

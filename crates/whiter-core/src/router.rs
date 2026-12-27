@@ -10,8 +10,8 @@ use crate::{
     BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, DiskMoveProgress, DiskMoveStart,
     GuestInterface, GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend,
     HypervisorCapabilities, MigrationOffer, PoolBenchmark, Progress, RescueBootSpec, ServiceStatus,
-    SharedLink, StackConfig, StackSecrets, StopMode, StoragePoolStatus, TerminalRequest,
-    TerminalSession, VmDevice, Workload, WorkloadKind, WorkloadStatus,
+    SharedLink, StackConfig, StackSecrets, StopMode, StoragePoolStatus, TakenSnapshot,
+    TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadKind, WorkloadStatus,
 };
 
 /// Runs virtual machines, system containers, and Compose stacks on one host.
@@ -215,6 +215,10 @@ route! {
     detach_device(vmid, id: Uuid, device_id: &str) -> ();
     update_device(vmid, id: Uuid, device: &VmDevice) -> ();
     convert_to_template(vmid, id: Uuid) -> ();
+    take_snapshot(vmid, id: Uuid, name: &str) -> TakenSnapshot;
+    restore_snapshot(vmid, id: Uuid, name: &str, disks: &[String], stack: Option<&StackConfig>)
+        -> ();
+    delete_snapshot(vmid, id: Uuid, name: &str) -> ();
     resize_memory(vmid, id: Uuid, target_mib: u64) -> ();
     begin_disk_move(vmid, id: Uuid, disk_id: &str, target_pool: &str) -> DiskMoveStart;
     disk_move_progress(vmid, id: Uuid, disk_id: &str) -> DiskMoveProgress;

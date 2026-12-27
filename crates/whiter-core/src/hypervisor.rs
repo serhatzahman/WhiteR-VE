@@ -15,8 +15,9 @@ use crate::{
     BlockAccess, BoxedDisk, BoxedStream, ClusterNode, ContainerUsage, CoreError, CoreResult,
     DiskMoveStart, GuestProvisioning, HostOsAdapter, HypervisorBackend, HypervisorCapabilities,
     MachineLayout, MigrationDisk, MigrationOffer, PoolBenchmark, Progress, RescueBootSpec,
-    ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode, StorageKind, StoragePoolStatus,
-    TerminalInput, TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadStatus,
+    ServiceStatus, SharedLink, SnapshotContent, StackConfig, StackSecrets, StopMode, StorageKind,
+    StoragePoolStatus, TakenSnapshot, TerminalInput, TerminalRequest, TerminalSession, VmDevice,
+    Workload, WorkloadStatus,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +30,8 @@ struct StubWorkload {
 }
 
 type StubDisks = HashMap<(Uuid, String), Vec<u8>>;
+/// Disks of a workload by the name of the snapshot.
+type StubSnapshots = HashMap<(Uuid, String), HashMap<String, Vec<u8>>>;
 
 /// Much smaller than its settings say.
 struct StubDisk {
@@ -90,6 +93,7 @@ pub struct StubHypervisorBackend {
     specs: Mutex<HashMap<u32, Workload>>,
     shared_pool: Option<String>,
     disks: Arc<Mutex<StubDisks>>,
+    snapshots: Mutex<StubSnapshots>,
 }
 
 impl StubHypervisorBackend {
@@ -127,6 +131,10 @@ impl StubHypervisorBackend {
 
     fn specs(&self) -> CoreResult<MutexGuard<'_, HashMap<u32, Workload>>> {
         self.specs.lock().map_err(|_| lock_poisoned())
+    }
+
+    fn snapshots(&self) -> CoreResult<MutexGuard<'_, StubSnapshots>> {
+        self.snapshots.lock().map_err(|_| lock_poisoned())
     }
 
     fn read_states(&self) -> CoreResult<RwLockReadGuard<'_, StubStates>> {
@@ -255,6 +263,7 @@ impl HypervisorBackend for StubHypervisorBackend {
             ensure_same_workload(vmid, existing.get().id, workload_id)?;
             existing.remove();
         }
+        self.snapshots()?.retain(|(id, _), _| *id != workload_id);
         Ok(())
     }
 
@@ -325,6 +334,65 @@ impl HypervisorBackend for StubHypervisorBackend {
 
     async fn convert_to_template(&self, vmid: u32, workload_id: Uuid) -> CoreResult<()> {
         self.expect_defined(vmid, workload_id)
+    }
+
+    async fn take_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+    ) -> CoreResult<TakenSnapshot> {
+        self.expect_defined(vmid, workload_id)?;
+        let spec = self.specs()?.get(&vmid).cloned();
+        let ids: Vec<String> = match spec.as_ref().and_then(|spec| spec.vm.as_ref()) {
+            Some(vm) => vm.disks.iter().map(|disk| disk.id.clone()).collect(),
+            None => vec!["rootfs".to_owned()],
+        };
+        let disks = self.disks.lock().map_err(|_| lock_poisoned())?;
+        let content = ids.iter().map(|id| {
+            let content = disks.get(&(workload_id, id.clone())).cloned();
+            (
+                id.clone(),
+                content.unwrap_or_else(|| vec![0; Self::DISK_BYTES]),
+            )
+        });
+        self.snapshots()?
+            .insert((workload_id, name.to_owned()), content.collect());
+        let is_running = self.recorded_state(vmid)? == Some(WorkloadStatus::Running);
+        Ok(TakenSnapshot {
+            disks: ids,
+            content: if is_running {
+                SnapshotContent::PowerLoss
+            } else {
+                SnapshotContent::Stopped
+            },
+        })
+    }
+
+    async fn restore_snapshot(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        name: &str,
+        disks: &[String],
+        _stack: Option<&StackConfig>,
+    ) -> CoreResult<()> {
+        self.expect_defined(vmid, workload_id)?;
+        let snapshots = self.snapshots()?;
+        let snapshot = snapshots
+            .get(&(workload_id, name.to_owned()))
+            .ok_or_else(|| CoreError::NotFound(format!("there is no snapshot {name}")))?;
+        let mut current = self.disks.lock().map_err(|_| lock_poisoned())?;
+        for (id, content) in snapshot.iter().filter(|(id, _)| disks.contains(id)) {
+            current.insert((workload_id, id.clone()), content.clone());
+        }
+        Ok(())
+    }
+
+    async fn delete_snapshot(&self, vmid: u32, workload_id: Uuid, name: &str) -> CoreResult<()> {
+        self.expect_defined(vmid, workload_id)?;
+        self.snapshots()?.remove(&(workload_id, name.to_owned()));
+        Ok(())
     }
 
     async fn storage_pools(&self) -> CoreResult<Vec<StoragePoolStatus>> {
