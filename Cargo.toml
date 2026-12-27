@@ -20,6 +20,7 @@ members = [
     "crates/whiter-host",
     "crates/whiter-backup",
     "crates/whiter-api",
+    "crates/whiter-web",
     "crates/whiter-daemon",
     "crates/whiter-cli",
     "crates/whiter-mcp",
@@ -29,7 +30,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["WhiteR VE Team"]

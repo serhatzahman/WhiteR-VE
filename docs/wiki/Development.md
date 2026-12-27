@@ -15,11 +15,12 @@
 | `scripts/server`, `scripts/systemd` | What the package for hosts does when it is installed, and its services |
 | `crates/whiter-cli`, `whiter-iac`, `whiter-mcp` | `whiterctl`, the Terraform provider, the MCP server |
 | `crates/whiter-client`, `whiter-console`, `whiter-ffi` | What the apps share |
+| `crates/whiter-web` | The web interface |
 | `apps/desktop`, `apps/android` | The apps |
 
 ## Rules
 
-The project has no web interface, no web view, and no Go. Production code and tests do not use `.unwrap()` or `.expect()`, and `unsafe` is only for interfaces of the operating system. [`whiter-rules.md`](https://github.com/serhatzahman/WhiteR-VE/blob/master/.agent/rules/whiter-rules.md) has all rules, and [`.agent/workflows`](https://github.com/serhatzahman/WhiteR-VE/tree/master/.agent/workflows) the architecture, the design, and the roadmap. They are also written for coding assistants, which [`PHASE_1_PROMPT.md`](https://github.com/serhatzahman/WhiteR-VE/blob/master/PHASE_1_PROMPT.md) once started.
+The project has no web view and no Go. The [web interface](Web-Interface.md) in `crates/whiter-web` is written by hand without a build step, and `whiterd` contains its files. Production code and tests do not use `.unwrap()` or `.expect()`, and `unsafe` is only for interfaces of the operating system. [`whiter-rules.md`](https://github.com/serhatzahman/WhiteR-VE/blob/master/.agent/rules/whiter-rules.md) has all rules, and [`.agent/workflows`](https://github.com/serhatzahman/WhiteR-VE/tree/master/.agent/workflows) the architecture, the design, and the roadmap. They are also written for coding assistants, which [`PHASE_1_PROMPT.md`](https://github.com/serhatzahman/WhiteR-VE/blob/master/PHASE_1_PROMPT.md) once started.
 
 ## Checks before every change
 

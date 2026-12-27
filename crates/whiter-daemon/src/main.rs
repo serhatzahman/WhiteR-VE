@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod config;
+mod connection;
 mod fencing;
 #[cfg(target_os = "linux")]
 mod hypervisor;
@@ -18,7 +19,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow, bail};
 use axum::Router;
 use axum::extract::connect_info::Connected;
-use axum::serve::{IncomingStream, Listener, ListenerExt};
+use axum::middleware;
+use axum::serve::{IncomingStream, Listener};
 use clap::Parser;
 use rand::RngCore;
 use rand::rngs::OsRng;
@@ -40,9 +42,11 @@ use whiter_core::{
 };
 use whiter_host::{HostControl, SimulatedHost};
 use whiter_proxy::Proxy;
+use whiter_web::{Gate, WebAccess};
 use zeroize::Zeroizing;
 
 use crate::config::{DaemonArgs, HypervisorKind};
+use crate::connection::Ends;
 use crate::tls::TlsListener;
 
 /// How long open requests may take to finish after a shutdown signal.
@@ -122,6 +126,11 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
     if let Some(cluster) = &state.cluster {
         cluster.serve_requests(app.clone());
     }
+    if args.web_access == WebAccess::Lan {
+        warn!("the web interface can be opened without a VPN");
+    }
+    let gate = Gate::new(args.web_access, state.store.clone(), state.network.clone());
+    let app = app.merge(whiter_web::router(gate));
 
     let listener = TcpListener::bind(args.bind)
         .await
@@ -181,6 +190,7 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
         cluster = %args.cluster_name,
         node = %state.node,
         clustered = state.cluster.is_some(),
+        web_access = args.web_access.name(),
         data_dir = %args.data_dir.display(),
         "whiterd started"
     );
@@ -188,8 +198,7 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
         Some(acceptor) => {
             let listener =
                 TlsListener::new(listener, acceptor).context("failed to start the TLS listener")?;
-            // axum provides the peer address of custom listeners only through `tap_io`.
-            serve(listener.tap_io(|_| ()), app, shutdown_rx).await?;
+            serve(listener, app, shutdown_rx).await?;
         }
         None => serve(listener, app, shutdown_rx).await?,
     }
@@ -444,9 +453,10 @@ fn verify_audit_chain(audit: &dyn AuditSink) -> anyhow::Result<()> {
 async fn serve<L>(listener: L, app: Router, shutdown: watch::Receiver<bool>) -> anyhow::Result<()>
 where
     L: Listener<Addr = SocketAddr>,
-    SocketAddr: for<'a> Connected<IncomingStream<'a, L>>,
+    Ends: for<'a> Connected<IncomingStream<'a, L>>,
 {
-    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    let app = app.layer(middleware::from_fn(connection::describe));
+    let service = app.into_make_service_with_connect_info::<Ends>();
     let server =
         axum::serve(listener, service).with_graceful_shutdown(shutdown_requested(shutdown.clone()));
     tokio::select! {

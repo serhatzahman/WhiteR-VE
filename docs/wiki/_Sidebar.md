@@ -14,6 +14,7 @@
 - [Automation](Automation.md)
 - [Desktop app](Desktop-App.md)
 - [Android app](Android-App.md)
+- [Web interface](Web-Interface.md)
 - [Development](Development.md)
 
 **Türkçe**
@@ -32,4 +33,5 @@
 - [Otomasyon](Otomasyon.md)
 - [Masaüstü uygulaması](Masaustu-Uygulamasi.md)
 - [Android uygulaması](Android-Uygulamasi.md)
+- [Web arayüzü](Web-Arayuzu.md)
 - [Geliştirme](Gelistirme.md)

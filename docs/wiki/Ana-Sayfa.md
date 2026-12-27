@@ -4,7 +4,7 @@
 
 ![Masaüstü uygulamasında bir kümenin genel görünümü](images/tr/desktop-overview.webp)
 
-WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stack'i çalıştırır. Sunucu tarafı Rust ile yazılmıştır. Yönetim tarayıcıdan değil; Windows ve Linux uygulamasından, Android uygulamasından veya komut satırından yapılır.
+WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stack'i çalıştırır. Sunucu tarafı Rust ile yazılmıştır. Windows ve Linux uygulamasından, Android uygulamasından veya komut satırından yönetilir. Küçük bir [web arayüzü](Web-Arayuzu.md) de Tailscale veya WireGuard üzerinden açılır.
 
 | Sayfa | Konusu |
 | --- | --- |
@@ -21,6 +21,7 @@ WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stac
 | [Otomasyon](Otomasyon.md) | `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu, yapay zekâ asistanları |
 | [Masaüstü uygulaması](Masaustu-Uygulamasi.md) | Windows ve Linux |
 | [Android uygulaması](Android-Uygulamasi.md) | Telefon ve tablet |
+| [Web arayüzü](Web-Arayuzu.md) | Tarayıcıda, Tailscale veya WireGuard üzerinden |
 | [Geliştirme](Gelistirme.md) | Kod düzeni, kurallar, testler |
 
 Çoğu sayfanın sonunda bilinmesi gereken sınırlar yazar. WhiteR VE yeni bir projedir ve henüz gerçek bir işletmede kullanılmamıştır.

@@ -4,7 +4,7 @@
 
 ![Overview of a cluster in the desktop app](images/en/desktop-overview.webp)
 
-WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linux hosts. The server is written in Rust. It is managed with an app for Windows and Linux, an app for Android, or the command line, but not in a browser.
+WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linux hosts. The server is written in Rust. It is managed with an app for Windows and Linux, an app for Android, or the command line. A small [web interface](Web-Interface.md) opens through Tailscale or WireGuard.
 
 | Page | What it is about |
 | --- | --- |
@@ -21,6 +21,7 @@ WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linu
 | [Automation](Automation.md) | `whiterctl`, YAML descriptions, Terraform and OpenTofu, AI assistants |
 | [Desktop app](Desktop-App.md) | Windows and Linux |
 | [Android app](Android-App.md) | Phones and tablets |
+| [Web interface](Web-Interface.md) | In the browser, through Tailscale or WireGuard |
 | [Development](Development.md) | Structure, rules, tests |
 
 Most pages end with the limits to know. WhiteR VE is young and has not been used in production yet.

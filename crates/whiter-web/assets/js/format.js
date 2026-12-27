@@ -1,0 +1,98 @@
+// Numbers and times as people read them.
+
+import { language, t, has } from './i18n.js';
+
+const locale = () => (language === 'tr' ? 'tr-TR' : 'en-GB');
+
+export function number(value, digits = 0) {
+  return new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+}
+
+export function percent(value, digits = 0) {
+  return language === 'tr' ? `%${number(value, digits)}` : `${number(value, digits)}%`;
+}
+
+export function bytes(value) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let at = 0;
+  while (value >= 1024 && at < units.length - 1) {
+    value /= 1024;
+    at += 1;
+  }
+  return `${number(value, value < 10 && at > 1 ? 1 : 0)} ${units[at]}`;
+}
+
+export const mebibytes = (value) => bytes(value * 1024 * 1024);
+
+export function mib(memory) {
+  return memory.unit === 'GB' ? memory.value * 1024 : memory.value;
+}
+
+export function time(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
+}
+
+export function clock(value) {
+  return new Date(value).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+}
+
+export function minutesUntil(value) {
+  return Math.max(0, Math.ceil((new Date(value) - Date.now()) / 60000));
+}
+
+export const KINDS = { kvm_vm: 'KVM', lxc_ct: 'LXC', oci_compose: 'OCI' };
+
+/** Tone and text of a workload's state. */
+export function status(workload) {
+  if (workload.vm?.template) return ['muted', t('template')];
+  const tones = { running: 'ok', isolated: 'err', error: 'err', stopped: 'muted', unknown: 'muted' };
+  return [tones[workload.status] ?? 'warn', t(`status-${workload.status}`)];
+}
+
+/** What someone wants to do, such as `workload.stop`. */
+export function askedAction(action) {
+  const names = {
+    'workload.stop': 'asks-workload-stop',
+    'workload.delete': 'asks-workload-delete',
+    'workload.isolate': 'asks-workload-isolate',
+    'workload.exec': 'asks-workload-exec',
+    'workload.detach': 'asks-workload-detach',
+    'workload.restore_snapshot': 'asks-workload-restore',
+    'workload.delete_snapshot': 'asks-snapshot-delete',
+    'vapp.stop': 'asks-vapp-stop',
+    'schedule.create': 'asks-schedule-create',
+    'node.power_off': 'asks-node-power-off',
+    'node.remove': 'asks-node-remove',
+    'node.confirm_down': 'asks-node-confirm-down',
+    'replica.delete': 'asks-replica-delete',
+    'backup.delete': 'asks-backup-delete',
+    'backup.forget_repository': 'asks-backup-forget',
+  };
+  const key = names[action];
+  return key && has(key) ? t(key) : action;
+}
+
+export function noticeText(notice) {
+  const { kind, node: host, name, pool, reason, value, threshold, metric } = notice;
+  const metrics = { cpu_pct: 'metric-cpu', zfs_capacity_pct: 'metric-storage', nvme_temp_c: 'metric-temperature' };
+  const measured = metrics[metric] ? t(metrics[metric]) : metric;
+  const amount = (amount) => (metric === 'nvme_temp_c' ? `${number(amount)} °C` : percent(amount));
+  switch (kind) {
+    case 'alert': return [`${host}: ${measured} ${amount(value)}`, t('notice-limit', { limit: amount(threshold) })];
+    case 'alert_over': return [t('notice-alert-over', { host, name: measured, value: amount(value) })];
+    case 'host_lost': return [t('notice-host-lost', { host })];
+    case 'host_back': return [t('notice-host-back', { host })];
+    case 'disk_failing': return [t('notice-disk-failing', { host }), `${notice.device} ${notice.model}`];
+    case 'storage_lost': return [t('notice-storage-lost', { host, name: pool })];
+    case 'storage_back': return [t('notice-storage-back', { host, name: pool })];
+    case 'workload_down': return [t('notice-workload-down', { name })];
+    case 'backup_failed': return [t('notice-backup-failed', { name }), reason];
+    case 'copy_failed': return [t('notice-copy-failed', { name }), reason];
+    case 'test_failed': return [t('notice-test-failed', { name }), reason];
+    case 'approval_waiting': return [`${notice.requested_by}: ${askedAction(notice.action)}`, notice.target];
+    case 'attention': return [notice.problem];
+    default: return [kind];
+  }
+}

@@ -4,7 +4,7 @@
 
 ## Mission
 
-Build **WhiteR VE (`Virtual Environment`)**, an open-source (Apache-2.0) Rust virtualization platform combining Proxmox VE, vSphere/ESXi, Veeam, Hyper-V, Zero-Trust networking, and MCP automation — with **zero Web UI and zero WebView**:
+Build **WhiteR VE (`Virtual Environment`)**, an open-source (Apache-2.0) Rust virtualization platform combining Proxmox VE, vSphere/ESXi, Veeam, Hyper-V, Zero-Trust networking, and MCP automation — with native clients first, zero WebView, and an optional embedded web interface that is only reachable through Tailscale, WireGuard, or the host itself:
 
 1. **Hypervisor & Server Core (Linux):** Pure Rust (`whiterd`, REST/WebSocket + mTLS gRPC API, embedded `redb` KV store).
 2. **Desktop Client (Windows & Linux):** Pure Rust (`iced` + `wgpu` + multi-monitor native `ironrdp`/SPICE/VNC/PTY + drag-and-drop file transfer).
@@ -66,6 +66,7 @@ whiter-ve/
 │   ├── whiter-backup/
 │   ├── whiter-api/
 │   ├── whiter-daemon/
+│   ├── whiter-web/
 │   ├── whiter-cli/
 │   ├── whiter-mcp/
 │   └── whiter-iac/

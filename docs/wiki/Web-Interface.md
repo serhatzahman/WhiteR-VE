@@ -1,0 +1,97 @@
+# Web interface
+
+[Türkçe](Web-Arayuzu.md)
+
+![Overview of a cluster in the browser](images/en/web-overview.webp)
+
+`whiterd` has a small web interface built in, for a computer or a phone without the app. Nothing has to be installed for it, and it loads nothing from other servers. The [desktop](Desktop-App.md) and [Android](Android-App.md) apps can do more and remain the usual way.
+
+## Connecting
+
+The web interface opens **only through Tailscale or WireGuard, or on the host itself**. In the local network and on the internet it answers with a page that says so. The address is always `https://<address in the VPN>:8443`.
+
+The VPN is set up once, in the desktop app under **Network** or on the host.
+
+### Tailscale
+
+1. Install Tailscale on the computer or phone that you want to use, and log in.
+2. Create an auth key in the [admin console](https://login.tailscale.com/admin/settings/keys) of Tailscale.
+3. In the desktop app, choose **Network > Tailscale > Set up** and paste the key. Hosts from the ISO already have the program. On others, install it first: `curl -fsSL https://tailscale.com/install.sh | sh`
+4. Open `https://<name or 100.x address of the host>:8443`.
+
+### WireGuard
+
+1. In the desktop app, choose **Network > WireGuard > New tunnel**. `wg0`, `10.99.0.1/24`, and port `51820` can stay as they are.
+2. In the [WireGuard app](https://www.wireguard.com/install/), create an empty tunnel. It makes up its own keys. Enter its public key as the other side, with the network `10.99.0.2/32`.
+3. Complete the tunnel in the app, with the public key that WhiteR VE shows:
+
+```ini
+[Interface]
+PrivateKey = (made up by the app)
+Address = 10.99.0.2/32
+
+[Peer]
+PublicKey = (key of the host)
+Endpoint = 192.168.1.10:51820
+AllowedIPs = 10.99.0.1/32
+PersistentKeepalive = 25
+```
+
+4. Turn the tunnel on and open `https://10.99.0.1:8443`.
+
+`Endpoint` is the address of the host. From outside of your home it is your public address or a dynamic DNS name, and the router has to pass UDP port 51820 on to the host. Do not pass on port 8443.
+
+More devices are added later in the web interface itself: **Network > WireGuard and Tailscale > Add device**.
+
+### Without a VPN
+
+An SSH tunnel counts as the host itself, which also helps if the VPN is not set up yet:
+
+```bash
+ssh -L 8443:127.0.0.1:8443 root@192.168.1.10
+```
+
+Then open `https://127.0.0.1:8443`.
+
+### The warning about the certificate
+
+A new host has a certificate that it has made itself, so the browser warns the first time. Compare the SHA-256 fingerprint that the browser shows with the one on the host before you go on:
+
+```bash
+openssl x509 -in /etc/whiter/tls.crt -noout -fingerprint -sha256
+```
+
+The warning goes away with a certificate that the browser knows, set with `WHITER_TLS_CERT` and `WHITER_TLS_KEY`. `tailscale cert` creates one for the name of the host in the tailnet.
+
+## What it can do
+
+- **Overview**: load, workloads, starting and stopping, snapshots, backups, cloning, isolating, audit log, and creating machines, containers, and stacks.
+- **Console**: shell of containers and stacks, serial console and screen of virtual machines.
+- **Topology**: hosts, workloads, and bridges, and moving a workload to another host.
+- **Applications**: installing and updating from the [app store](Apps.md).
+- **Backup**: repositories, plans, checking, testing, and restoring.
+- **Network**: bridges, WireGuard, Tailscale, published services, and access tokens.
+- **Settings**: look, language, password, second factor, and projects.
+
+<table><tr>
+<td width="40%" align="center"><img src="images/en/web-create.webp" alt="Creating a workload"><br><sub>Creating a workload</sub></td>
+<td width="40%" align="center"><img src="images/en/web-console.webp" alt="Shell of a container"><br><sub>Shell of a container</sub></td>
+<td width="20%" align="center"><img src="images/en/web-phone.webp" alt="On a phone"><br><sub>On a phone</sub></td>
+</tr></table>
+
+## Security
+
+- `WHITER_WEB_ACCESS` in `/etc/whiter/whiterd.env` decides who sees the page: `vpn` is the default, `lan` opens it for the local network too, and `off` switches it off. Restart the service afterwards: `systemctl restart whiterd`
+- `lan` opens it for everyone who can reach port 8443. Never use it on a host that is reachable from the internet.
+- The setting is about the page. The API of the apps stays reachable as before and always needs a login.
+- Dangerous actions need the same approval as in the apps, and everything is in the audit log.
+- The login is kept for the open tab only. It ends after an hour, or after 15 minutes without use.
+- The browser only runs scripts that come from `whiterd`.
+
+## Limits to know
+
+- Users, the vault, the firewall, alerts, uploads, PCI devices, changes to the hardware, and the remote desktop of Windows (RDP) are in the desktop app only.
+- Security keys (FIDO2) cannot be used in the browser yet. Password and second factor work.
+- Tailscale and WireGuard are set up for the host that you are connected to.
+- Removing the tunnel that you are using ends your connection.
+- A reverse proxy in front of `whiterd` on the same host counts as the host itself, and opens the page for everyone who can reach the proxy.

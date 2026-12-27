@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/wiki/images/logo.webp" alt="WhiteR VE" width="520"></p>
 
-<p align="center">Kendi sunucularınızda sanal makine, konteyner ve Compose stack'i.<br>Tarayıcıdan değil, gerçek uygulamalardan yönetilir.</p>
+<p align="center">Kendi sunucularınızda sanal makine, konteyner ve Compose stack'i.<br>Gerçek uygulamalardan, kendi VPN'iniz üzerinden tarayıcıdan da yönetilir.</p>
 
 [![Lisans: Apache-2.0](https://img.shields.io/badge/Lisans-Apache--2.0-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/Rust-2024-b7410e.svg)
@@ -11,7 +11,7 @@
 
 [![Bir kümenin genel görünümü](docs/wiki/images/tr/desktop-overview.webp)](docs/wiki/Masaustu-Uygulamasi.md)
 
-WhiteR VE, Proxmox VE benzeri bir sanallaştırma platformudur. Sunucu programı `whiterd` ile Windows ve Linux uygulaması Rust, Android uygulaması Kotlin ile yazılmıştır. Web arayüzü yoktur.
+WhiteR VE, Proxmox VE benzeri bir sanallaştırma platformudur. Sunucu programı `whiterd` ile Windows ve Linux uygulaması Rust, Android uygulaması Kotlin ile yazılmıştır. `whiterd` içinde, yalnızca Tailscale veya WireGuard üzerinden açılan küçük bir [web arayüzü](docs/wiki/Web-Arayuzu.md) de vardır.
 
 ## Resimler
 
@@ -52,6 +52,7 @@ Resimlerde örnek veriler vardır. Daha fazlası [belgelerde](docs/wiki/Ana-Sayf
 - **Güvenlik**: yok edici işlemleri ikinci bir yönetici onaylar, her değişiklik imzalı denetim kaydına geçer, gizli bilgiler şifreli kasada durur, projeler birbirinden ayrıdır.
 - **Otomasyon**: `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu sağlayıcısı, yapay zekâ asistanları için MCP sunucusu.
 - **Uygulamalar**: Türkçe ve İngilizce, siyah ve beyaz tema, ekran, kabuk ve uzak masaüstü. Telefon uygulamasında WireGuard hazır gelir.
+- **Web arayüzü**: iş yükleri, konsollar, yedekler, ağlar ve uygulama mağazası, hiçbir şey kurmadan tarayıcıda.
 
 ## Parçalar
 
@@ -81,7 +82,7 @@ cd WhiteR-VE
 cargo run --release -p whiter-daemon --bin whiterd -- --dev
 ```
 
-İkinci bir pencerede:
+Web arayüzü `http://127.0.0.1:8443` adresinde açılır. Masaüstü uygulaması için ikinci bir pencerede:
 
 ```bash
 cargo run --release -p whiter-desktop
@@ -100,11 +101,11 @@ cargo run --release -p whiter-desktop
 | [Konteynerler ve stack'ler](docs/wiki/Konteynerler-ve-Stackler.md) | [Android uygulaması](docs/wiki/Android-Uygulamasi.md) |
 | [Ağlar](docs/wiki/Aglar.md) | [Geliştirme](docs/wiki/Gelistirme.md) |
 | [Küme](docs/wiki/Kume.md) | [Ana sayfa](docs/wiki/Ana-Sayfa.md) |
-| [Anlık görüntüler ve grafikler](docs/wiki/Anlik-Goruntu-ve-Grafikler.md) | |
+| [Anlık görüntüler ve grafikler](docs/wiki/Anlik-Goruntu-ve-Grafikler.md) | [Web arayüzü](docs/wiki/Web-Arayuzu.md) |
 
 ## Durum
 
-Sunucu, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Uygulamaların hazır paketleri henüz yoktur; onları [`scripts`](scripts) klasöründeki betikler oluşturur.
+Sunucu, web arayüzü, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Uygulamaların hazır paketleri henüz yoktur; onları [`scripts`](scripts) klasöründeki betikler oluşturur.
 
 ## Lisans
 

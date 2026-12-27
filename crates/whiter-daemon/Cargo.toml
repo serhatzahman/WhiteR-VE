@@ -19,6 +19,7 @@ whiter-host = { path = "../whiter-host" }
 whiter-migrate = { path = "../whiter-migrate" }
 whiter-proxy = { path = "../whiter-proxy" }
 whiter-storage = { path = "../whiter-storage" }
+whiter-web = { path = "../whiter-web" }
 anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true

@@ -55,6 +55,12 @@ mkdir -p "$(dirname "${notices}")"
     printf '\n---- Libraries ----\n\n'
     cargo tree --locked -p whiter-daemon -p whiter-cli -p whiter-mcp -e normal --prefix none \
         -f '{p}: {l}' | sed 's/ (\/[^)]*)//; s/ (\*)$//' | sed '/^$/d' | sort -u
+    printf '\n---- Parts of the web interface ----\n'
+    find crates/whiter-web/assets \( -iname '*license*' -o -name 'OFL.txt' -o -name AUTHORS \) -type f \
+        | LC_ALL=C sort | while read -r file; do
+        printf '\n-- %s\n\n' "${file#crates/whiter-web/assets/}"
+        cat "${file}"
+    done
 } > "${notices}"
 chmod 644 "${notices}"
 

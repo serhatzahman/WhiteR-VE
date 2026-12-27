@@ -6,9 +6,10 @@ mod cluster;
 mod settings;
 
 use std::fs;
-use std::net::TcpListener;
+use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::StatusCode;
@@ -32,6 +33,27 @@ fn whiterd() -> Command {
     }
     command.stdin(Stdio::null());
     command
+}
+
+/// A port for a daemon that is started afterwards. Ports that the system chooses do not work well
+/// for that: it may give them to an outgoing connection of another test before the daemon starts.
+fn free_port(address: IpAddr) -> std::io::Result<u16> {
+    // Below the ranges for outgoing connections of Linux and Windows.
+    const FIRST: u16 = 20_000;
+    const COUNT: u16 = 12_000;
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = std::process::id() % u32::from(COUNT);
+    let start = u16::try_from(start).unwrap_or_default();
+    let mut result = Err(std::io::ErrorKind::AddrInUse.into());
+    for _ in 0..100 {
+        let step = NEXT.fetch_add(1, Ordering::Relaxed) % COUNT;
+        let port = FIRST + (start + step) % COUNT;
+        result = TcpListener::bind((address, port)).map(|_| port);
+        if result.is_ok() {
+            break;
+        }
+    }
+    result
 }
 
 fn output_text(output: &Output) -> String {
@@ -140,7 +162,7 @@ fn production_start_serves_https_and_forces_password_change() -> TestResult {
     let data_dir = dir.path().join("data");
     let generated = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()])?;
     let certificate = generated.cert.pem();
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let port = free_port(Ipv4Addr::LOCALHOST.into())?;
     let base = format!("https://127.0.0.1:{port}");
 
     let child = whiterd()
@@ -222,8 +244,72 @@ fn production_start_serves_https_and_forces_password_change() -> TestResult {
                 .and_then(Value::as_str),
             Some("127.0.0.1")
         );
+
+        let page = client.get(&base).send().await?.error_for_status()?;
+        assert!(page.headers().contains_key("content-security-policy"));
+        assert!(page.text().await?.contains("WhiteR VE"));
         Ok(())
     })
+}
+
+/// An address of this computer that others can reach, if it has one.
+fn outside_address() -> Option<IpAddr> {
+    // Only chooses a route, nothing is sent.
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let address = socket.local_addr().ok()?.ip();
+    (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+}
+
+#[test]
+fn the_web_interface_stays_in_the_vpn() -> TestResult {
+    let Some(address) = outside_address() else {
+        return Ok(());
+    };
+    let dir = tempfile::tempdir()?;
+    let generated = rcgen::generate_simple_self_signed(vec![address.to_string()])?;
+    let certificate = generated.cert.pem();
+    let cert = write(dir.path(), "cert.pem", &certificate)?;
+    let key = write(dir.path(), "key.pem", &generated.key_pair.serialize_pem())?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    for (access, expected) in [
+        (None, StatusCode::FORBIDDEN),
+        (Some("lan"), StatusCode::OK),
+        (Some("off"), StatusCode::NOT_FOUND),
+    ] {
+        let port = free_port(address)?;
+        let mut command = whiterd();
+        command
+            .env("WHITER_BIND", format!("{address}:{port}"))
+            .env("WHITER_DATA_DIR", dir.path().join("data"))
+            .env("WHITER_HYPERVISOR", "stub")
+            .env("WHITER_TLS_CERT", &cert)
+            .env("WHITER_TLS_KEY", &key)
+            .env("WHITER_VAULT_PASSPHRASE", "test vault passphrase")
+            .env("WHITER_ADMIN_PASSWORD", ADMIN_PASSWORD)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(access) = access {
+            command.env("WHITER_WEB_ACCESS", access);
+        }
+        let _daemon = Daemon(command.spawn()?);
+        runtime.block_on(async {
+            let client = reqwest::Client::builder()
+                .use_rustls_tls()
+                .no_proxy()
+                .add_root_certificate(reqwest::Certificate::from_pem(certificate.as_bytes())?)
+                .build()?;
+            let base = format!("https://{address}:{port}");
+            // The API answers in any case.
+            wait_until_ready(&client, &base).await?;
+            let status = client.get(&base).send().await?.status();
+            assert_eq!(status, expected, "{access:?}");
+            Ok::<_, TestError>(())
+        })?;
+    }
+    Ok(())
 }
 
 /// Runs a real VM through the HTTP API. Uses the same variables as the tests of `whiter-kvm`.
@@ -495,7 +581,7 @@ mod kvm {
     {
         let dir = tempfile::tempdir()?;
         let data_dir = dir.path().join("data");
-        let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+        let port = free_port(Ipv4Addr::LOCALHOST.into())?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()?;
@@ -705,11 +791,7 @@ mod containers {
     }
 
     async fn network(data_dir: &Path, port: u16) -> TestResult {
-        let free = || {
-            TcpListener::bind("127.0.0.1:0")?
-                .local_addr()
-                .map(|a| a.port())
-        };
+        let free = || free_port(Ipv4Addr::LOCALHOST.into());
         let (proxy, published) = (free()?, free()?);
         let options = ["--proxy-http".to_owned(), format!("127.0.0.1:{proxy}")];
         let daemon = start_daemon(data_dir, port, &options)?;
@@ -832,7 +914,7 @@ mod containers {
         static TURN: Mutex<()> = Mutex::new(());
         let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = tempfile::tempdir_in("/var/tmp")?;
-        let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+        let port = free_port(Ipv4Addr::LOCALHOST.into())?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()?;

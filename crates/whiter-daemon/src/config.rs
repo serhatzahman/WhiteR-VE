@@ -18,6 +18,7 @@ use whiter_core::{CoreError, validate_pool_name};
 use whiter_migrate::{Catalog, Library, LibraryDirs, Mirror};
 use whiter_proxy::{AcmeConfig, LETS_ENCRYPT, ProxyConfig};
 use whiter_storage::PoolSpec;
+use whiter_web::WebAccess;
 use zeroize::Zeroizing;
 
 use crate::fencing::MIN_GRACE_SECS;
@@ -102,6 +103,17 @@ pub struct DaemonArgs {
     /// PEM private key for HTTPS.
     #[arg(long, env = "WHITER_TLS_KEY")]
     pub tls_key: Option<PathBuf>,
+
+    /// From where the web interface can be opened: `vpn` for Tailscale, WireGuard, and this host
+    /// itself, `lan` for every address the API can be reached at, or `off`. Desktop, Android, and
+    /// the command line do not depend on it.
+    #[arg(
+        long,
+        env = "WHITER_WEB_ACCESS",
+        default_value = "vpn",
+        value_name = "vpn|lan|off"
+    )]
+    pub web_access: WebAccess,
 
     /// JWT signing secret, at least 32 bytes. If neither this nor the file is set, a random secret
     /// is kept in <data-dir>/jwt.key.

@@ -14,17 +14,13 @@ struct Host {
     daemon: Option<Daemon>,
 }
 
-fn free_port() -> Result<u16, std::io::Error> {
-    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
-}
-
 impl Host {
     fn new(dir: &Path, name: &'static str) -> Result<Self, std::io::Error> {
         Ok(Self {
             name,
             data_dir: dir.join(name),
-            port: free_port()?,
-            cluster_port: free_port()?,
+            port: free_port(Ipv4Addr::LOCALHOST.into())?,
+            cluster_port: free_port(Ipv4Addr::LOCALHOST.into())?,
             daemon: None,
         })
     }

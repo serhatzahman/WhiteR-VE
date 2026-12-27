@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/wiki/images/logo.webp" alt="WhiteR VE" width="520"></p>
 
-<p align="center">Virtual machines, containers, and Compose stacks on your own hosts.<br>Managed with real apps, not in a browser.</p>
+<p align="center">Virtual machines, containers, and Compose stacks on your own hosts.<br>Managed with real apps, and in the browser through your own VPN.</p>
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 ![Rust 2024](https://img.shields.io/badge/Rust-2024-b7410e.svg)
@@ -11,7 +11,7 @@
 
 [![Overview of a cluster](docs/wiki/images/en/desktop-overview.webp)](docs/wiki/Desktop-App.md)
 
-WhiteR VE is a virtualization platform like Proxmox VE. The server `whiterd` is written in Rust, the desktop app for Windows and Linux too, and the Android app in Kotlin. There is no web interface.
+WhiteR VE is a virtualization platform like Proxmox VE. The server `whiterd` is written in Rust, the desktop app for Windows and Linux too, and the Android app in Kotlin. `whiterd` also contains a small [web interface](docs/wiki/Web-Interface.md) that opens only through Tailscale or WireGuard.
 
 ## Pictures
 
@@ -52,6 +52,7 @@ The pictures show sample data. More are in the [documentation](docs/wiki/Home.md
 - **Security**: a second administrator approves whatever destroys something, every change is in a signed audit log, secrets are in an encrypted vault, and projects are separated.
 - **Automation**: `whiterctl`, YAML descriptions, a Terraform and OpenTofu provider, and an MCP server for AI assistants.
 - **Apps**: English and Turkish, black and white themes, screen, shell, and remote desktop. The phone app has WireGuard built in.
+- **Web interface**: workloads, consoles, backups, networks, and the app store in the browser, without anything to install.
 
 ## How it fits together
 
@@ -81,7 +82,7 @@ cd WhiteR-VE
 cargo run --release -p whiter-daemon --bin whiterd -- --dev
 ```
 
-In a second window:
+The web interface is then at `http://127.0.0.1:8443`. For the desktop app, in a second window:
 
 ```bash
 cargo run --release -p whiter-desktop
@@ -100,11 +101,11 @@ Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiter
 | [Containers and stacks](docs/wiki/Containers-and-Stacks.md) | [Android app](docs/wiki/Android-App.md) |
 | [Networks](docs/wiki/Networks.md) | [Development](docs/wiki/Development.md) |
 | [Cluster](docs/wiki/Cluster.md) | [Home](docs/wiki/Home.md) |
-| [Snapshots and graphs](docs/wiki/Snapshots-and-Graphs.md) | |
+| [Snapshots and graphs](docs/wiki/Snapshots-and-Graphs.md) | [Web interface](docs/wiki/Web-Interface.md) |
 
 ## Status
 
-The server, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). There are no finished packages of the apps yet; the scripts in [`scripts`](scripts) build them.
+The server, its web interface, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). There are no finished packages of the apps yet; the scripts in [`scripts`](scripts) build them.
 
 ## License
 

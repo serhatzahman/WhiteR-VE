@@ -19,7 +19,7 @@ fn host(dir: &Path) -> Command {
 }
 
 async fn start(dir: &Path, client: &reqwest::Client) -> Result<(Daemon, String), TestError> {
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let port = free_port(Ipv4Addr::LOCALHOST.into())?;
     let child = host(dir)
         .args(["--bind", &format!("127.0.0.1:{port}")])
         .stdout(Stdio::null())

@@ -40,3 +40,10 @@
 ## Phase 11: Updates, Snapshots, Automatic Addresses & History
 - `whiter-ve` `.deb` (`scripts/package-server.sh`) with a signed APT repository (`scripts/package-repository.sh`), and the ISO built from the same package. Updates restart only the daemon.
 - Snapshots of VMs, containers, and stacks on all pools, DHCP + DNS inside `whiterd` for managed networks, and one year of usage history (`redb`, condensed per level) with graphs in both apps, `whiterctl`, and `whiter-mcp`.
+
+## Phase 12: Cloud Backups, App Store & Notifications
+- Backup repositories on S3 and SFTP and on removable disks, 17 applications with a few questions (`whiter-core` app store), and notices on the phone, the desktop, and through chat services.
+
+## Phase 13: Embedded Web Interface (`crates/whiter-web`)
+- Hand-written HTML, CSS, and JavaScript modules inside `whiterd` without a build step, with xterm.js and noVNC for consoles. Same themes, accent colors, and languages as the native clients.
+- Pages are only served through Tailscale, WireGuard, or the host itself (`WHITER_WEB_ACCESS=vpn|lan|off`), with a strict Content Security Policy, sessions per tab, an idle limit, and JIT approvals.

@@ -1,10 +1,11 @@
 # WhiteR VE — Antigravity Neon & Opus 5.6 Workspace Rules
 
-This file serves as `.agent/rules/whiter-rules.md` inside **Antigravity Neon**. **WhiteR VE (`Virtual Environment`)** is an open-source (Apache-2.0), pure-Rust Proxmox VE alternative with zero Web UI and strictly native clients:
+This file serves as `.agent/rules/whiter-rules.md` inside **Antigravity Neon**. **WhiteR VE (`Virtual Environment`)** is an open-source (Apache-2.0), pure-Rust Proxmox VE alternative with native clients first and an optional web interface behind the VPN:
 
 - **Hypervisor / Server Core (Linux):** Pure Rust (`whiterd`, `axum`, `tokio`, `redb`, `openraft`)
 - **Desktop Client (Windows & Linux):** Pure Rust (`iced` + `wgpu` GPU-accelerated native GUI — zero WebView/browser)
 - **Mobile Client (Android):** Native Kotlin + Jetpack Compose (`whiter-ffi` via `uniffi` — zero WebView)
+- **Web Interface (optional):** Hand-written HTML, CSS, and JavaScript modules embedded in `whiterd` (`crates/whiter-web`), reachable only through Tailscale, WireGuard, or the host itself
 
 ## 1. Antigravity Neon & Opus 5.6 Role Split
 
@@ -18,14 +19,17 @@ This file serves as `.agent/rules/whiter-rules.md` inside **Antigravity Neon**. 
 
 ## 2. Mandatory Engineering Rules
 
-1. **Zero Web UI & Zero WebView:** No HTML, CSS, JavaScript, TypeScript, React, Electron, or Tauri WebView anywhere in the repository. Desktop is pure Rust (`iced` + `wgpu`); Android is native Kotlin + Jetpack Compose.
-2. **Zero Go Policy:** The Terraform / OpenTofu provider (`tfplugin6` gRPC via `tonic`) and declarative `whiterctl apply` IaC engine live in `crates/whiter-iac` in **pure Rust**. Only Rust, Kotlin (Android), and shell setup/ISO scripts are permitted.
+1. **Native Clients First, Zero WebView:** Desktop is pure Rust (`iced` + `wgpu`); Android is native Kotlin + Jetpack Compose. Neither contains a WebView, Electron, or Tauri. HTML, CSS, and JavaScript exist only in `crates/whiter-web`, under these conditions:
+   - It is optional (`WHITER_WEB_ACCESS=vpn|lan|off`). The default `vpn` answers only connections through Tailscale or WireGuard and from the host itself.
+   - Files are written by hand and embedded in `whiterd`. No Node.js, no build step, no TypeScript, no framework, and nothing loaded from other servers. Third-party code (xterm.js, noVNC) is included unmodified in `assets/vendor` together with its license.
+   - It uses only the public API with the rights of the account, including JIT approvals, under a strict Content-Security-Policy. Text from the server is never inserted as HTML.
+2. **Zero Go Policy:** The Terraform / OpenTofu provider (`tfplugin6` gRPC via `tonic`) and declarative `whiterctl apply` IaC engine live in `crates/whiter-iac` in **pure Rust**. Only Rust, Kotlin (Android), shell setup/ISO scripts, and the web files of `crates/whiter-web` are permitted.
 3. **Zero Panics (Rust):** Production crates strictly forbid `.unwrap()` and `.expect()`. Libraries use `thiserror`; binaries use `anyhow` or typed domain errors.
 4. **Isolated `unsafe` Policy:** `unsafe` is allowed only for low-level Linux FFI/ioctl/KVM calls, and every block requires an explicit `// SAFETY: ...` justification comment.
 5. **Command Injection Prevention:** Never invoke external binaries (`qemu-system-x86_64`, `zfs`, `zpool`, `lvs`, `ip`, `nft`, `fio`, `iperf3`) via `sh -c`; always use `tokio::process::Command` with explicit argument arrays and strict input validation.
 6. **Shared Client Core (`whiter-client` + `whiter-ffi`):** API/WS communication, multi-cluster profiles, TLS pinning, WireGuard, and Tailscale/Headscale MagicDNS resolution live centrally in `whiter-client` and are consumed directly by desktop/CLI/MCP and via `uniffi` by Android.
-7. **Brand, Theme & i18n Consistency:** Both Desktop and Android implement Pure Neutral Black (`#000000` canvas, `#0A0A0A` surface, `#141414` elevated — zero blue tint) Dark Theme, Pure White (`#F2F5F9` / `#FFFFFF`) Light Theme, 7 live Accent Colors (Platinum, Silver `#C0C0C0`, Ice Blue, Emerald, Violet, Amber, Crimson), full Turkish (`tr`) and English (`en`) localization, circuit-free rabbit emblem (`assets/brand/whiter-emblem.webp`), and `WhiteR VE` wordmark (`assets/brand/whiter-wordmark.webp`) with a tight `Virtual Environment` subtitle not wider than `WhiteR VE`.
-8. **Strict Zero-Emoji Rule:** Never use emojis anywhere in documentation, code comments, Desktop UI, or Android UI. Use only crisp vector icons (**Lucide SVG** on Desktop, **Material Symbols / Lucide VectorDrawable** on Android).
+7. **Brand, Theme & i18n Consistency:** Desktop, Android, and the web interface implement Pure Neutral Black (`#000000` canvas, `#0A0A0A` surface, `#141414` elevated — zero blue tint) Dark Theme, Pure White (`#F2F5F9` / `#FFFFFF`) Light Theme, 7 live Accent Colors (Platinum, Silver `#C0C0C0`, Ice Blue, Emerald, Violet, Amber, Crimson), full Turkish (`tr`) and English (`en`) localization, circuit-free rabbit emblem (`assets/brand/whiter-emblem.webp`), and `WhiteR VE` wordmark (`assets/brand/whiter-wordmark.webp`) with a tight `Virtual Environment` subtitle not wider than `WhiteR VE`.
+8. **Strict Zero-Emoji Rule:** Never use emojis anywhere in documentation, code comments, Desktop UI, Android UI, or the web interface. Use only crisp vector icons (**Lucide SVG** on Desktop and the web, **Material Symbols / Lucide VectorDrawable** on Android).
 9. **MCP Security & Audit (`whiter-mcp`):** The local Rust MCP server for Antigravity Neon and Opus 5.6 runs with scoped tokens (`read-only` / `operator`), guards destructive actions (`stop`, `delete`, `isolate`, `exec`) with optional FIDO2/Android JIT approval, and logs every call to the Ed25519-signed Audit Log.
 10. **Multi-Tenancy & Atomic Host Updates:** All workload, storage, and network models carry `project_id` and enforce vCPU/RAM/ZFS/VLAN quotas. Host updates use ZFS Boot Environments (A/B) with automatic rollback.
 11. **Ubuntu Dev Target, Embedded `redb`, Open Source & Future Pure-Rust Kernel Boundary:**

@@ -1,7 +1,7 @@
 //! Simulated networking of the host, for tests and development.
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
@@ -153,6 +153,10 @@ impl NetworkBackend for StubNetworkBackend {
         let is_member = self.state().tailnet.is_some();
         Ok(TailnetStatus {
             state: if is_member { "Running" } else { "NeedsLogin" }.to_owned(),
+            addresses: is_member
+                .then_some(Ipv4Addr::new(100, 64, 0, 1).into())
+                .into_iter()
+                .collect(),
             ..TailnetStatus::default()
         })
     }

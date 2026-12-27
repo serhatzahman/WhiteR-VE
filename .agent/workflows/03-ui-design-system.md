@@ -1,6 +1,6 @@
 # WhiteR VE — Native UI Design System (Pure Rust `iced` Desktop & Kotlin Jetpack Compose Android)
 
-> **Usage:** Shared visual design tokens, layout rules, typography, and UX specifications for both native clients (zero Web UI, zero WebView, zero emojis).
+> **Usage:** Shared visual design tokens, layout rules, typography, and UX specifications for both native clients and the embedded web interface (zero WebView, zero emojis).
 
 ## 1. Brand Identity & Icon Standard
 

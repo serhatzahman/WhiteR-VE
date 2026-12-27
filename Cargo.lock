@@ -9196,7 +9196,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -9232,7 +9232,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-audit"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "ed25519-dalek 2.2.0",
@@ -9251,7 +9251,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-backup"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -9288,7 +9288,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -9308,7 +9308,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-client"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -9337,7 +9337,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-cluster"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -9369,7 +9369,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-console"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "ironrdp-connector",
@@ -9393,7 +9393,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-container"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nix 0.30.1",
  "pty-process",
@@ -9409,7 +9409,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
@@ -9433,7 +9433,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-daemon"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -9466,12 +9466,13 @@ dependencies = [
  "whiter-oci",
  "whiter-proxy",
  "whiter-storage",
+ "whiter-web",
  "zeroize",
 ]
 
 [[package]]
 name = "whiter-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -9506,7 +9507,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-ffi"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -9525,7 +9526,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-guest-agent"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "nix 0.30.1",
@@ -9535,7 +9536,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-ha"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -9546,7 +9547,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-host"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "nix 0.30.1",
@@ -9565,7 +9566,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-iac"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -9596,7 +9597,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-installer"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -9616,7 +9617,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-kvm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -9635,7 +9636,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-lxc"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "nix 0.30.1",
@@ -9655,7 +9656,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -9678,7 +9679,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-migrate"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "flate2",
@@ -9708,7 +9709,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-net"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -9730,7 +9731,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-oci"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -9753,7 +9754,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-proxy"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -9778,7 +9779,7 @@ dependencies = [
 
 [[package]]
 name = "whiter-storage"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -9789,6 +9790,21 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "whiter-core",
+]
+
+[[package]]
+name = "whiter-web"
+version = "0.4.0"
+dependencies = [
+ "axum",
+ "flate2",
+ "http-body-util",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tower",
+ "tracing",
  "whiter-core",
 ]
 

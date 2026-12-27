@@ -15,11 +15,12 @@
 | `scripts/server`, `scripts/systemd` | Sunucu paketinin kurulurken yaptıkları ve servis dosyaları |
 | `crates/whiter-cli`, `whiter-iac`, `whiter-mcp` | `whiterctl`, Terraform sağlayıcısı, MCP sunucusu |
 | `crates/whiter-client`, `whiter-console`, `whiter-ffi` | Uygulamaların ortak kodu |
+| `crates/whiter-web` | Web arayüzü |
 | `apps/desktop`, `apps/android` | Uygulamalar |
 
 ## Kurallar
 
-Projede web arayüzü, WebView ve Go yoktur. Kodda ve testlerde `.unwrap()` ve `.expect()` kullanılmaz. Bütün kurallar [`whiter-rules.md`](https://github.com/serhatzahman/WhiteR-VE/blob/master/.agent/rules/whiter-rules.md), mimari ve yol haritası [`.agent/workflows`](https://github.com/serhatzahman/WhiteR-VE/tree/master/.agent/workflows) içindedir.
+Projede WebView ve Go yoktur. `crates/whiter-web` içindeki [web arayüzü](Web-Arayuzu.md) elle yazılır, derleme adımı yoktur ve dosyaları `whiterd` içine girer. Kodda ve testlerde `.unwrap()` ve `.expect()` kullanılmaz. Bütün kurallar [`whiter-rules.md`](https://github.com/serhatzahman/WhiteR-VE/blob/master/.agent/rules/whiter-rules.md), mimari ve yol haritası [`.agent/workflows`](https://github.com/serhatzahman/WhiteR-VE/tree/master/.agent/workflows) içindedir.
 
 ## Her değişiklikten önceki denetimler
 

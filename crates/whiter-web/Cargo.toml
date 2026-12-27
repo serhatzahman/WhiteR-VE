@@ -1,0 +1,19 @@
+[package]
+name = "whiter-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Optional web interface of whiterd, reachable only through a VPN"
+
+[dependencies]
+whiter-core = { path = "../whiter-core" }
+axum.workspace = true
+flate2.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+serde_json.workspace = true
+tower.workspace = true
