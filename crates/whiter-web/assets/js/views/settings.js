@@ -54,7 +54,7 @@ function changePassword() {
     ],
     async run(values) {
       await call('POST', ['auth', 'password'], { body: { current_password: values.old, new_password: values.password } });
-      session.end('login-lost');
+      session.end('web-password-changed');
     },
   });
 }

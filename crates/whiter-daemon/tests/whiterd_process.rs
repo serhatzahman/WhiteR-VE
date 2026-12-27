@@ -212,6 +212,21 @@ fn production_start_serves_https_and_forces_password_change() -> TestResult {
             workloads(first_token.clone()).await?.status(),
             StatusCode::FORBIDDEN
         );
+        let refused = client
+            .post(format!("{base}/api/v1/auth/password"))
+            .bearer_auth(&first_token)
+            .json(&json_obj([
+                ("current_password", "not the password"),
+                ("new_password", NEW_PASSWORD),
+            ]))
+            .send()
+            .await?;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        // The web interface tells a wrong password from an ended session with it.
+        assert_eq!(
+            refused.json::<Value>().await?.get("error"),
+            Some(&Value::from("invalid credentials"))
+        );
         client
             .post(format!("{base}/api/v1/auth/password"))
             .bearer_auth(&first_token)

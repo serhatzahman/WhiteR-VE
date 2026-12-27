@@ -848,13 +848,16 @@ body {
   font-size: 0.8rem;
   color: var(--w-muted);
 }
-.form-error {
+.form-error, .form-info {
   font-size: 0.84rem;
-  color: var(--w-err);
   padding: 0.55rem 0.75rem;
-  background: var(--w-err-tint);
-  border: 1px solid var(--w-err);
+  border: 1px solid var(--w-line);
   border-radius: 0.45rem;
+}
+.form-error {
+  color: var(--w-err);
+  background: var(--w-err-tint);
+  border-color: var(--w-err);
 }
 
 /* Console */

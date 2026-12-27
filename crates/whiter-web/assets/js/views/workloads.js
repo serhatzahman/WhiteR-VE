@@ -494,6 +494,7 @@ function build() {
     const focused = document.activeElement?.dataset?.vmid;
     fill(body, table(rows));
     if (focused) body.querySelector(`[data-vmid="${focused}"]`)?.focus();
+    picker.hidden = !rows.length;
     if (document.activeElement !== picker) fill(picker, options(rows.map((one) => [one.vmid, `${one.name} (${one.vmid} · ${status(one)[1]})`]), selected));
     empty.hidden = rows.length > 0;
     wrap.hidden = rows.length === 0;

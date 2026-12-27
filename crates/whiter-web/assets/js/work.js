@@ -27,6 +27,7 @@ export function explain(error) {
   const known = {
     unreachable: 'web-unreachable',
     denied: 'web-denied',
+    password_wrong: 'web-password-wrong',
     expired: 'web-expired',
     given_up: 'web-given-up',
     too_many_requests: 'web-too-many',

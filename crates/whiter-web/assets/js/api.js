@@ -82,7 +82,11 @@ export async function call(method, path, { body, query, approval, node } = {}) {
   }
   if (response.ok) return answer;
   // An answer to a login says something about the password, not about the session.
-  if (response.status === 401 && used && used === session.current) session.end('login-lost');
+  if (response.status === 401 && used) {
+    // The session is fine, but the password that was asked for once more is not.
+    if (answer?.error === 'invalid credentials') throw new ApiError(401, 'password_wrong', '');
+    if (used === session.current) session.end('login-lost');
+  }
   throw new ApiError(response.status, answer?.code ?? '', answer?.error ?? response.statusText);
 }
 

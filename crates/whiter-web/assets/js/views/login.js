@@ -11,7 +11,7 @@ let lastUser = '';
 
 function card(note, fields, submit, send) {
   const form = new Form(fields);
-  const problem = h('div', { class: 'form-error', role: 'alert', hidden: !note }, note);
+  const problem = h('div', { class: 'form-info', role: 'alert', hidden: !note }, note);
   const go = h('button', { type: 'submit', class: 'btn-main' }, submit);
   const onsubmit = async (event) => {
     event.preventDefault();
@@ -22,7 +22,8 @@ function card(note, fields, submit, send) {
     try {
       await send(values);
     } catch (error) {
-      problem.textContent = error.status === 401 ? t('web-login-wrong') : explain(error);
+      problem.className = 'form-error';
+      problem.textContent = error.status === 401 && !error.code.startsWith('password') ? t('web-login-wrong') : explain(error);
       problem.hidden = false;
     }
     go.disabled = false;
@@ -39,7 +40,7 @@ function card(note, fields, submit, send) {
 
 function newPassword() {
   const { user } = session.current;
-  return card(t('user-must-change'), [
+  return card(t('web-password-choose'), [
     { name: 'old', type: 'password', label: t('password-old'), autocomplete: 'current-password' },
     { name: 'password', type: 'password', label: t('password-new'), hint: t('password-hint') },
     { name: 'again', type: 'password', label: t('password-again'), check: (again, values) => (again === values.password ? '' : t('password-differs')) },
