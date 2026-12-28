@@ -10,7 +10,6 @@ use ::image::imageops::{self, FilterType};
 use ::image::{Rgba32FImage, RgbaImage};
 use iced::widget::{column, image, row, text};
 use iced::{Alignment, window};
-use whiter_core::AccentColor;
 
 use crate::app::App;
 use crate::theme;
@@ -26,8 +25,9 @@ static WORDMARK: LazyLock<Picture> =
 struct Picture {
     /// Colors are multiplied by their opacity, so that invisible ones do not leak into the edges.
     original: Rgba32FImage,
-    /// By height in pixels. A display only ever needs a few of them.
-    reduced: Mutex<BTreeMap<u32, image::Handle>>,
+    /// By height in pixels, and whether it is for a dark page. A display only ever needs a few of
+    /// them.
+    reduced: Mutex<BTreeMap<(u32, bool), image::Handle>>,
 }
 
 impl Picture {
@@ -67,12 +67,15 @@ impl Picture {
     }
 
     /// Draws it with about this height. `density` is the number of pixels per unit of length.
-    fn view(&self, height: f32, density: f32) -> image::Image {
+    fn view(&self, height: f32, density: f32, is_dark: bool) -> image::Image {
         let height = ((height * density / 2.0).round() as u32).max(1) * 2;
         let width = self.width(height);
         let mut reduced = self.reduced.lock().unwrap_or_else(PoisonError::into_inner);
-        let handle = reduced.entry(height).or_insert_with(|| {
-            let picture = self.reduce(height);
+        let handle = reduced.entry((height, is_dark)).or_insert_with(|| {
+            let mut picture = self.reduce(height);
+            if !is_dark {
+                darken(&mut picture);
+            }
             image::Handle::from_rgba(width, height, picture.into_raw())
         });
         image(handle.clone())
@@ -81,19 +84,31 @@ impl Picture {
     }
 }
 
+/// The metal of the logo is made for a dark page.
+fn darken(picture: &mut RgbaImage) {
+    for pixel in picture.pixels_mut() {
+        let [red, green, blue, alpha] = pixel.0;
+        let dark = |value: u8| {
+            let value = (f32::from(value) * 0.62 - 127.5) * 1.15 + 127.5;
+            value.round().clamp(0.0, 255.0) as u8
+        };
+        pixel.0 = [dark(red), dark(green), dark(blue), alpha];
+    }
+}
+
 /// Emblem, name, and what it is. `size` is the height of the emblem.
 pub fn view(app: &App, size: f32) -> View<'_> {
     let density = app.density();
+    let tokens = app.ui().tokens;
+    // As wide as the name above it.
     let what = text("Virtual Environment")
-        .size(size * 0.1625)
-        .font(theme::MEDIUM)
-        .color(theme::accent_color(
-            AccentColor::Silver,
-            app.ui().tokens.is_dark,
-        ));
-    let name = WORDMARK.view(size * 0.55, density);
+        .size(size * 0.26)
+        .line_height(1.1)
+        .font(theme::TEXT)
+        .color(tokens.muted);
+    let name = WORDMARK.view(size * 0.55, density, tokens.is_dark);
     row![
-        EMBLEM.view(size, density),
+        EMBLEM.view(size, density, tokens.is_dark),
         column![name, what].spacing(size * 0.05),
     ]
     .spacing(size * 0.2)

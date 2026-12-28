@@ -16,10 +16,16 @@ whiterctl approvals list            # başkalarının onay bekleyen istekleri
 whiterctl approvals approve 3f2a    # kimliğin başı yeterli
 whiterctl apps install jellyfin --project web --pool tank   # uygulama mağazasından
 whiterctl notices --follow          # sorunlar, oldukça
+whiterctl workloads grow 120 --disk disk0 --size 80         # diski büyütme
+whiterctl workloads clone 120 125 deneme --snapshot temiz   # eski bir halinin kopyası
+whiterctl shares list               # save, set-account da var: ağ sürücüleri
+whiterctl users list                # add, set, reset de var
+whiterctl ups show                  # sunucunun aküsü
+whiterctl update --install          # yeni sürüm
 whiterctl api GET storage/pools     # kendi komutu olmayan her şey
 ```
 
-Birden çok adres verilirse ilk yanıt veren kullanılır. `-o json` programlar içindir. Betikler, `whiterctl tokens create` ile alınan anahtarı `WHITER_TOKEN` değişkeninde kullanır.
+Birden çok adres verilirse ilk yanıt veren kullanılır. `whiterctl login ev --browser` [başka bir hesapla](Kullanicilar.md) giriş yapar. `-o json` programlar içindir. Betikler, `whiterctl tokens create` ile alınan anahtarı `WHITER_TOKEN` değişkeninde kullanır.
 
 ## Açıklama dosyaları: `whiterctl apply`
 

@@ -5,6 +5,7 @@ use iced::{Alignment, Border, Length, Padding};
 use whiter_client::{ApiRequest, Method};
 use whiter_core::{AccentColor, SecretKind, ThemeMode};
 
+use super::{access, hosts};
 use crate::app::{App, Message, Preference};
 use crate::data::{BootEnvironment, CatalogItem, LibraryItem, Topic};
 use crate::dialogs::Dialog;
@@ -12,6 +13,7 @@ use crate::form::{object, tick};
 use crate::i18n::Language;
 use crate::icons::Icon;
 use crate::say;
+use crate::shell::page_head;
 use crate::theme::{ACCENTS, accent_color};
 use crate::ui::{CONTROL_RADIUS, GAP, Kind, Tone, Ui, View, local_time};
 use crate::work::{Call, Operation};
@@ -24,6 +26,7 @@ pub enum Section {
     Alerts,
     Schedules,
     Images,
+    Shares,
     Hosts,
 }
 
@@ -36,6 +39,7 @@ pub fn view(app: &App) -> View<'_> {
         (say!(ui, "alerts-and-energy"), Section::Alerts),
         (say!(ui, "schedules"), Section::Schedules),
         (say!(ui, "images"), Section::Images),
+        (say!(ui, "shares"), Section::Shares),
     ];
     if app.is_admin() {
         sections.push((say!(ui, "hosts"), Section::Hosts));
@@ -45,37 +49,38 @@ pub fn view(app: &App) -> View<'_> {
         .map(|(name, section)| (name, section == app.settings, Message::Settings(section)));
     let content = match app.settings {
         Section::Appearance => view_appearance(app),
-        Section::Access => view_access(app),
+        Section::Access => access::view(app),
         Section::Vault => view_vault(app),
         Section::Alerts => view_alerts(app),
         Section::Schedules => view_schedules(app),
         Section::Images => view_images(app),
+        Section::Shares => hosts::view_shares(app),
         Section::Hosts => view_hosts(app),
     };
     column![
-        ui.page_head(say!(ui, "tab-settings"), None, Vec::new()),
+        page_head(app, say!(ui, "tab-settings"), None, Vec::new()),
         ui.tabs(sections.collect()),
         ui.page(content),
     ]
-    .spacing(20)
+    .spacing(16)
     .into()
 }
 
-fn nothing<'a>() -> View<'a> {
+pub(super) fn nothing<'a>() -> View<'a> {
     space::horizontal().width(0).into()
 }
 
-fn trash<'a>(ui: Ui<'a>, dialog: Dialog) -> View<'a> {
+pub(super) fn trash<'a>(ui: Ui<'a>, dialog: Dialog) -> View<'a> {
     ui.icon_button(Icon::Trash2, say!(ui, "remove"), Some(Message::Ask(dialog)))
 }
 
-fn add<'a>(ui: Ui<'a>, is_allowed: bool, dialog: Dialog) -> View<'a> {
+pub(super) fn add<'a>(ui: Ui<'a>, is_allowed: bool, dialog: Dialog) -> View<'a> {
     let message = is_allowed.then_some(Message::Ask(dialog));
     ui.button(Some(Icon::Plus), say!(ui, "add"), Kind::Primary, message)
 }
 
 /// Entries, or why there are none.
-fn list<'a>(
+pub(super) fn list<'a>(
     ui: Ui<'a>,
     error: Option<&'a String>,
     entries: Vec<View<'a>>,
@@ -115,19 +120,19 @@ fn view_appearance(app: &App) -> View<'_> {
         let is_active = accent == prefs.accent;
         let name = accent_name(ui, accent);
         let swatch = container(space::horizontal())
-            .width(14)
-            .height(14)
+            .width(16)
+            .height(16)
             .style(move |_| container::Style {
                 background: Some(color.into()),
-                border: Border::default().rounded(4),
+                border: Border::default().rounded(8),
                 ..container::Style::default()
             });
-        let line = row![swatch, ui.body(name).size(13)]
+        let line = row![swatch, ui.body(name)]
             .spacing(8)
             .align_y(Alignment::Center);
         let tokens = ui.tokens;
         button(line)
-            .padding(Padding::from([6, 11]))
+            .padding(Padding::from([8, 12]))
             .style(move |_, status| {
                 let is_hot = matches!(status, button::Status::Hovered);
                 let line = match (is_active, is_hot) {
@@ -215,88 +220,6 @@ fn view_line<'a>(ui: Ui<'a>, name: String, content: View<'a>) -> View<'a> {
     row![ui.body(name).width(170), content]
         .spacing(GAP)
         .align_y(Alignment::Center)
-        .into()
-}
-
-fn view_access(app: &App) -> View<'_> {
-    let ui = app.ui();
-    let slot = &app.data.quotas;
-    let is_admin = app.is_admin();
-    let entries = slot.all().iter().map(|quota| {
-        let used = app.data.workloads.all().iter();
-        let used: Vec<_> = used
-            .filter(|known| known.project_id == quota.project_id)
-            .collect();
-        let vcpus: u32 = used.iter().map(|known| u32::from(known.vcpus)).sum();
-        let memory: u64 = used.iter().map(|known| known.memory.to_mib()).sum();
-        let detail = format!(
-            "{vcpus} / {} vCPU · {} / {} RAM · {} GB",
-            quota.max_vcpus,
-            ui.mebibytes(memory),
-            ui.mebibytes(quota.max_memory_mib),
-            quota.max_storage_gib,
-        );
-        let mut right = Vec::new();
-        if is_admin {
-            let edit = Message::Ask(Dialog::Quota(Some(quota.project_id.clone())));
-            right.push(ui.icon_button(Icon::Pencil, say!(ui, "edit"), Some(edit)));
-        }
-        let name = if quota.display_name.is_empty() || quota.display_name == quota.project_id {
-            quota.project_id.clone()
-        } else {
-            format!("{} ({})", quota.display_name, quota.project_id)
-        };
-        ui.entry(Icon::FolderKanban, Tone::Accent, name, detail, right)
-    });
-    let empty = (Icon::FolderKanban, say!(ui, "projects-empty"));
-    let projects = list(ui, slot.error.as_ref(), entries.collect(), empty);
-    let add = add(ui, is_admin, Dialog::Quota(None));
-    let projects = ui.section(say!(ui, "projects"), add, projects);
-
-    let mut own = column![].spacing(12);
-    if let Some(session) = &app.session {
-        let user = &session.user;
-        let on = if user.mfa_enabled {
-            say!(ui, "yes")
-        } else {
-            say!(ui, "no")
-        };
-        own = own.push(ui.facts(vec![
-            (say!(ui, "username"), user.username.clone()),
-            (say!(ui, "role"), crate::shell::role_name(ui, user.role)),
-            (say!(ui, "projects"), user.allowed_projects.join(", ")),
-            (say!(ui, "second-factor"), on),
-        ]));
-    }
-    let password = Message::Ask(Dialog::Password);
-    let factor = Message::Ask(Dialog::SecondFactor);
-    own = own.push(
-        row![
-            ui.secondary(Icon::KeyRound, say!(ui, "change-password"), password),
-            ui.secondary(Icon::ShieldCheck, say!(ui, "second-factor"), factor),
-        ]
-        .spacing(8),
-    );
-    let own = ui.section(say!(ui, "account"), nothing(), own);
-    let mut right = column![own].spacing(GAP).width(Length::FillPortion(1));
-    if is_admin {
-        let people = column![
-            ui.body(say!(ui, "users-note")),
-            row![
-                ui.secondary(Icon::Plus, say!(ui, "user-add"), Message::Ask(Dialog::User)),
-                ui.danger(
-                    Icon::Ban,
-                    say!(ui, "user-disable"),
-                    Message::Ask(Dialog::DisableUser)
-                ),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12);
-        right = right.push(ui.section(say!(ui, "users"), nothing(), people));
-    }
-    row![column![projects].width(Length::FillPortion(1)), right]
-        .spacing(GAP)
         .into()
 }
 
@@ -413,8 +336,12 @@ fn view_alerts(app: &App) -> View<'_> {
         price,
     );
     let energy = ui.section(say!(ui, "energy"), price, content);
+    let mut left = column![rules].spacing(GAP);
+    if app.is_admin() {
+        left = left.push(hosts::view_mail(app));
+    }
     row![
-        column![rules].width(Length::FillPortion(3)),
+        left.width(Length::FillPortion(3)),
         column![energy].width(Length::FillPortion(2)),
     ]
     .spacing(GAP)
@@ -633,7 +560,9 @@ fn view_hosts(app: &App) -> View<'_> {
         .map(|environment| view_environment(app, environment));
     let empty = (Icon::History, say!(ui, "boot-environments-empty"));
     let environments = list(ui, slot.error.as_ref(), entries.collect(), empty);
-    let add = add(ui, slot.error.is_none(), Dialog::BootEnvironment);
+    let new = Message::Ask(Dialog::BootEnvironment);
+    let new = slot.error.is_none().then_some(new);
+    let add = ui.button(Some(Icon::Plus), say!(ui, "add"), Kind::Secondary, new);
     let title = say!(ui, "boot-environments");
     let environments = ui.section(title, add, environments);
 
@@ -647,9 +576,14 @@ fn view_hosts(app: &App) -> View<'_> {
             column![disks, pools]
                 .spacing(GAP)
                 .width(Length::FillPortion(1)),
-            column![environments, config]
-                .spacing(GAP)
-                .width(Length::FillPortion(1)),
+            column![
+                hosts::view_update(app),
+                hosts::view_ups(app),
+                environments,
+                config
+            ]
+            .spacing(GAP)
+            .width(Length::FillPortion(1)),
         ]
         .spacing(GAP),
     ]

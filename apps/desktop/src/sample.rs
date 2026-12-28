@@ -79,7 +79,9 @@ fn fill(app: &mut App) {
         Tailnet = "tailnet", Routes = "routes", Tokens = "tokens",
         Repositories = "repositories", Plans = "plans", Recoveries = "recoveries",
         Schedules = "schedules", Environments = "environments", Library = "library",
-        Catalog = "catalog", Apps = "apps", Installed = "installed",
+        Catalog = "catalog", Apps = "apps", Installed = "installed", Shares = "shares",
+        ShareAccounts = "share_accounts", Users = "users", SsoOffer = "sso_offer", Sso = "sso",
+        SsoLinks = "sso_links", Mail = "mail", Update = "update", Ups = "ups",
     );
     for step in 0..crate::data::HISTORY {
         let wave = (step as f32 / 9.0).sin();
@@ -171,31 +173,7 @@ fn everything_in_the_sample_can_be_read() {
         Some("admin")
     );
     assert!(data.workloads.all().iter().any(|known| known.vmid == 100));
-    let errors = [
-        &data.cluster.error,
-        &data.quotas.error,
-        &data.pools.error,
-        &data.health.error,
-        &data.energy.error,
-        &data.alerts.error,
-        &data.secrets.error,
-        &data.approvals.error,
-        &data.audit.error,
-        &data.tasks.error,
-        &data.networks.error,
-        &data.tunnels.error,
-        &data.tailnet.error,
-        &data.routes.error,
-        &data.tokens.error,
-        &data.repositories.error,
-        &data.plans.error,
-        &data.recoveries.error,
-        &data.schedules.error,
-        &data.environments.error,
-        &data.library.error,
-        &data.catalog.error,
-    ];
-    let errors: Vec<_> = errors.into_iter().flatten().collect();
+    let errors: Vec<_> = data.errors();
     assert!(errors.is_empty(), "{errors:?}");
     assert!(!data.live.flows.is_empty());
     assert!(matches!(&app.repository, Some((_, Some(Ok(stored)))) if !stored.is_empty()));

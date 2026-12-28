@@ -28,6 +28,10 @@ cargo run --release -p whiter-desktop
 <td width="50%" align="center"><img src="images/tr/desktop-access.webp" alt="Projeler, hesap ve kullanıcılar"><br><sub>Projeler, hesap ve kullanıcılar</sub></td>
 </tr></table>
 
+## Kurulum
+
+[Sürümler](https://github.com/serhatzahman/WhiteR-VE/releases) sayfasında hazır paketler vardır: Windows 10 ve 11 için `.msi`, Debian ve Ubuntu için `.deb`, kurulum gerektirmeyen `.AppImage`. Paketler tanınmış bir kurum tarafından imzalanmadığı için Windows uyarır: **Ek bilgi > Yine de çalıştır**.
+
 ## Konsollar
 
 ![Çalışan iş yüklerinin konsolları](images/tr/desktop-consoles.webp)
@@ -38,7 +42,15 @@ Her konsol ayrı penceredir; birden çok ekrana dağıtılabilir.
 - **Seri konsol / Kabuk**, sanal makinenin seri konsolu veya konteynerin kabuğudur. Sanal makinede bir şey görünmesi için sistem ilk seri portu kullanmalıdır (Linux'ta `console=ttyS0`).
 - **Uzak masaüstü**, bilgisayarın ulaşabildiği bir RDP sunucusuna doğrudan bağlanır.
 
-## Kurulum paketleri
+### Ses ve pano
+
+İkisi de pencerenin üstündeki düğmelerle açılıp kapanır.
+
+- **Ses**: sanal makinenin ve uzak masaüstünün sesi bu bilgisayardan gelir.
+- **Pano**: burada kopyalanan metin orada yapıştırılabilir, tersi de olur. Sanal makinede küçük bir program gerekir: Linux'ta `spice-vdagent` (masaüstülü dağıtımların çoğunda hazırdır), Windows'ta [SPICE guest tools](https://www.spice-space.org/download.html). Uzak masaüstünde bir şey gerekmez.
+- Güncellemeden önce açık olan makineler kapatılıp yeniden başlatılınca ikisine de kavuşur. İçeriden yeniden başlatmak yetmez.
+
+## Paketleri derleme
 
 ```bash
 scripts/package-desktop-linux.sh       # target/packages: .deb ve .AppImage
@@ -48,13 +60,14 @@ scripts/package-desktop-linux.sh       # target/packages: .deb ve .AppImage
 powershell -ExecutionPolicy Bypass -File scripts\package-desktop-windows.ps1   # target\packages: .msi
 ```
 
-Paketler imzalı değildir. Windows bu yüzden kurulumdan önce uyarır.
+Dağıtacaksanız `.msi` dosyasını kendi sertifikanızla imzalayın.
 
 ## Bilinmesi gereken sınırlar
 
-- SPICE yoktur. Sanal makine ekranında ses, ortak pano ve USB aktarımı bulunmaz.
-- Uzak masaüstünde ses, ortak pano ve sürücü paylaşımı yoktur.
+- Bilgisayarın USB aygıtları sanal makineye aktarılamaz, mikrofon desteği yoktur.
+- Pano yalnızca metin taşır, en çok yaklaşık 1 MB.
+- Ses ve panosu olan makine, 0.6.0'dan eski sürümlü bir sunucuya çalışırken taşınamaz.
+- Uzak masaüstünde sürücü paylaşımı yoktur.
 - **Yeniden başlat** makineyi kapatıp açar. O ana kadar uygulama açık kalmalıdır.
-- API'de kullanıcı listesi yoktur; kullanıcı adı yazılarak kapatılır.
 - Tek makinenin güvenlik duvarı kuralları `whiterctl` veya açıklama dosyasıyla değiştirilir.
 - Linux'ta girişin saklanması için GNOME Keyring veya KWallet gibi bir servis gerekir.

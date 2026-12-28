@@ -8,7 +8,8 @@ use whiter_core::CoreResult;
 use super::{Port, Protocol, invalid};
 
 /// Privileged ports belong to the host, for example to its reverse proxy.
-const FIRST_HOST_PORT: u16 = 1024;
+/// Those below belong to well-known services. A stack can offer one of them if the host allows it.
+pub(crate) const FIRST_FREE_PORT: u16 = 1024;
 
 /// `1h30m`, `10s`, `500ms`, ...
 pub(super) fn duration(text: &str) -> CoreResult<Duration> {
@@ -98,11 +99,6 @@ pub(super) fn new_port(
         _ => invalid(format!("'{text}' is not a port")),
     };
     let host = number(host)?;
-    if host < FIRST_HOST_PORT {
-        return invalid(format!(
-            "port {host} is reserved for the host, use {FIRST_HOST_PORT} or more"
-        ));
-    }
     let host_ip = match address {
         Some(address) => match address.parse::<Ipv4Addr>() {
             Ok(address) => Some(address).filter(|address| !address.is_unspecified()),
@@ -110,6 +106,13 @@ pub(super) fn new_port(
         },
         None => None,
     };
+    // Services of the host itself often use the same port on its other addresses.
+    if host < FIRST_FREE_PORT && host_ip.is_none() {
+        return invalid(format!(
+            "port {host} needs the address of the host, such as 192.168.1.10:{host}:{container}, \
+             or use {FIRST_FREE_PORT} or more"
+        ));
+    }
     let protocol = match protocol {
         None | Some("tcp") => Protocol::Tcp,
         Some("udp") => Protocol::Udp,
@@ -178,16 +181,21 @@ mod tests {
     }
 
     #[test]
-    fn ports_are_fixed_and_unprivileged() -> CoreResult<()> {
+    fn ports_are_fixed() -> CoreResult<()> {
         assert_eq!(port("8080:80")?.to_string(), "8080:80/tcp");
         assert_eq!(
             port("127.0.0.1:5353:53/udp")?.to_string(),
             "127.0.0.1:5353:53/udp"
         );
+        assert_eq!(
+            port("192.168.1.10:53:53/udp")?.to_string(),
+            "192.168.1.10:53:53/udp"
+        );
         assert_eq!(port("0.0.0.0:8080:80")?, port("8080:80")?);
         for bad in [
             "80",
             "80:80",
+            "0.0.0.0:53:53",
             "8080:0",
             "8080:80/sctp",
             "x:80",

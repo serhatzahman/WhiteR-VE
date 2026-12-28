@@ -1,10 +1,11 @@
 //! One workload: how it is doing, what it consists of, and everything that can be done with it.
 
-use iced::widget::{column, responsive, row};
-use iced::{Alignment, Padding};
+use iced::widget::{column, container, responsive, row};
+use iced::{Alignment, Color, Length, Padding};
 use whiter_client::{ApiRequest, BackupRef, Guarded, Method};
 use whiter_core::{
-    NicNetwork, Snapshot, SnapshotContent, SnapshotState, Workload, WorkloadKind, WorkloadStatus,
+    NicNetwork, ROOT_DISK, Snapshot, SnapshotContent, SnapshotState, Workload, WorkloadKind,
+    WorkloadStatus,
 };
 
 use super::network::failure;
@@ -13,10 +14,10 @@ use crate::consoles::Target;
 use crate::data::Details;
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
-use crate::shell::{menu_danger, menu_item, menu_line, more};
+use crate::shell::{menu_danger, menu_item, menu_line, more, page_head};
 use crate::ui::{GAP, Kind, Tone, Ui, View, joined, local_time};
 use crate::work::{Call, Operation};
-use crate::{past, say};
+use crate::{past, say, theme};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -169,11 +170,11 @@ pub fn view(app: &App) -> View<'_> {
         &workload.project_id,
         &place,
     ]);
-    let about = row![ui.state(tone, state), ui.small(about)]
-        .spacing(14)
+    let about = row![ui.state(tone, state), ui.body(about).color(ui.tokens.muted)]
+        .spacing(12)
         .align_y(Alignment::Center);
     let actions = view_actions(app, workload);
-    let head = ui.page_head(workload.name.clone(), Some(about.into()), actions);
+    let head = page_head(app, workload.name.clone(), Some(about.into()), actions);
     let tabs = [
         (say!(ui, "detail-summary"), Tab::Summary),
         (say!(ui, "detail-snapshots"), Tab::Snapshots),
@@ -193,7 +194,7 @@ pub fn view(app: &App) -> View<'_> {
 }
 
 fn in_card<'a>(ui: Ui<'a>, content: View<'a>) -> View<'a> {
-    let inset = Padding::from([8, 20]);
+    let inset = Padding::from([4, 16]);
     let content = ui.card(content).padding(inset);
     ui.page(content)
 }
@@ -208,7 +209,7 @@ fn view_actions<'a>(app: &'a App, workload: &'a Workload) -> Vec<View<'a>> {
     let ask = app::Message::Ask;
     let mut actions = Vec::new();
     if is_template(workload) {
-        let clone = ask(Dialog::Clone(vmid));
+        let clone = ask(Dialog::Clone(vmid, None));
         actions.push(ui.primary(Icon::Copy, say!(ui, "clone"), clone));
     } else if workload.status == WorkloadStatus::Isolated {
         let message = unisolate(ui, workload);
@@ -224,7 +225,7 @@ fn view_actions<'a>(app: &'a App, workload: &'a Workload) -> Vec<View<'a>> {
         let name = say!(ui, "stop");
         actions.push(ui.button(Some(Icon::Power), name, Kind::Secondary, stop));
     }
-    actions.push(view_menu(app, workload));
+    actions.push(view_menu(app, workload, Kind::Secondary));
     actions
 }
 
@@ -234,8 +235,8 @@ fn unisolate(ui: Ui<'_>, workload: &Workload) -> app::Message {
 }
 
 /// Everything that is possible right now.
-pub fn view_menu<'a>(app: &'a App, workload: &'a Workload) -> View<'a> {
-    more(app, Menu::Workload(workload.vmid), || {
+pub fn view_menu<'a>(app: &'a App, workload: &'a Workload, kind: Kind) -> View<'a> {
+    more(app, Menu::Workload(workload.vmid), kind, || {
         let mut groups = vec![view_places(app, workload)];
         if app.can_operate() {
             groups.extend([
@@ -315,7 +316,7 @@ fn view_changes<'a>(app: &'a App, workload: &'a Workload) -> Vec<View<'a>> {
             true,
             Icon::Copy,
             say!(ui, "clone"),
-            ask(Dialog::Clone(vmid)),
+            ask(Dialog::Clone(vmid, None)),
         );
         return items;
     }
@@ -332,6 +333,8 @@ fn view_changes<'a>(app: &'a App, workload: &'a Workload) -> Vec<View<'a>> {
     add(can_save, Icon::Camera, say!(ui, "snapshot"), snapshot);
     let back_up = ask(Dialog::BackUp(vmid));
     add(true, Icon::Archive, say!(ui, "back-up"), back_up);
+    let clone = ask(Dialog::Clone(vmid, None));
+    add(is_stopped, Icon::Copy, say!(ui, "clone"), clone);
     let update = ask(Dialog::UpdateStack(vmid));
     let has_update = is_running && workload.stack.is_some();
     add(has_update, Icon::RefreshCw, say!(ui, "app-update"), update);
@@ -386,94 +389,145 @@ fn view_summary<'a>(
     let ui = app.ui();
     responsive(move |size| {
         let graphs = past::view_workload(app, workload);
-        let resources = view_resources(app, workload);
-        let network = view_network(app, workload);
-        let behavior = view_behavior(ui, details);
+        let values = view_values(app, workload, details);
         let devices = view_devices(app, workload, details);
-        let facts: View<'_> = if size.width >= 900.0 {
-            row![resources, network, behavior].spacing(GAP).into()
+        let content: View<'_> = if size.width >= 900.0 {
+            row![
+                column![graphs, devices].spacing(GAP),
+                container(values).width(340)
+            ]
+            .spacing(GAP)
+            .into()
         } else {
-            column![row![resources, network].spacing(GAP), behavior]
-                .spacing(GAP)
-                .into()
+            column![graphs, values, devices].spacing(GAP).into()
         };
-        ui.page(column![graphs, facts, devices].spacing(GAP))
+        ui.page(content)
     })
     .into()
 }
 
-fn nothing<'a>() -> View<'a> {
-    iced::widget::space::horizontal().width(0).into()
+/// What it has and how it behaves, in one place.
+fn view_values<'a>(app: &'a App, workload: &'a Workload, details: Option<&'a Details>) -> View<'a> {
+    let ui = app.ui();
+    let mut content = column![
+        ui.title(say!(ui, "resources")),
+        view_resources(app, workload)
+    ]
+    .spacing(14);
+    let parts = [
+        (say!(ui, "network"), view_network(app, workload)),
+        (
+            say!(ui, "behavior"),
+            view_behavior(ui, workload.shielded_vtpm, details),
+        ),
+    ];
+    for (name, facts) in parts {
+        if facts.is_empty() {
+            continue;
+        }
+        let name = ui.name(name).font(theme::STRONG);
+        let facts = column![name, ui.fact_lines(facts)].spacing(4);
+        content = content.push(ui.line_of(ui.tokens.hairline)).push(facts);
+    }
+    ui.card(content).into()
+}
+
+/// An amount of which nobody knows how much is used.
+fn view_amount<'a>(ui: Ui<'a>, name: String, about: String, amount: String) -> View<'a> {
+    let about = ui.small(about).width(Length::Fill);
+    row![ui.name(name), about, ui.body(amount).color(ui.tokens.text)]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 fn view_resources<'a>(app: &'a App, workload: &'a Workload) -> View<'a> {
     let ui = app.ui();
     let whole = workload.memory.to_mib();
     let count = format!("{} vCPU", workload.vcpus);
-    let mut facts = Vec::new();
+    let (processor, memory) = (say!(ui, "processor"), say!(ui, "memory"));
+    let mut content = column![].spacing(14);
     match (cpu_share(app, workload), used_memory(app, workload)) {
         (Some(cpu), Some(used)) => {
-            let cpu = joined([&count, &ui.percent(cpu * 100.0)]);
-            facts.push((say!(ui, "processor"), cpu));
-            let memory = format!("{} / {}", ui.mebibytes(used), ui.mebibytes(whole));
-            facts.push((say!(ui, "memory"), memory));
+            let amount = format!("{} / {}", ui.mebibytes(used), ui.mebibytes(whole));
+            let taken = crate::ui::share(used as f64, whole as f64);
+            content = content
+                .push(ui.meter(processor, count, cpu))
+                .push(ui.meter(memory, amount, taken));
         }
         _ => {
-            facts.push((say!(ui, "processor"), count));
-            facts.push((say!(ui, "memory"), ui.mebibytes(whole)));
+            content = content
+                .push(view_amount(ui, processor, String::new(), count))
+                .push(view_amount(ui, memory, String::new(), ui.mebibytes(whole)));
         }
     }
     let disks = workload.vm.iter().flat_map(|vm| &vm.disks);
-    let disks = disks.map(|disk| format!("{} GB, {}", disk.size_gib, disk.pool));
+    let disks = disks.map(|disk| (disk.size_gib, disk.pool.as_str()));
     let own = workload.container.iter().map(|container| &container.disk);
-    let own = own.map(|disk| format!("{} GB, {}", disk.size_gib, disk.pool));
-    let disks: Vec<String> = disks.chain(own).collect();
-    if !disks.is_empty() {
-        facts.push((say!(ui, "device-disk"), disks.join("\n")));
+    let own = own.map(|disk| (disk.size_gib, disk.pool.as_str()));
+    for (size, pool) in disks.chain(own) {
+        let size = format!("{size} GB");
+        content = content.push(view_amount(
+            ui,
+            say!(ui, "device-disk"),
+            pool.to_owned(),
+            size,
+        ));
     }
-    if workload.shielded_vtpm {
-        facts.push(("vTPM 2.0".to_owned(), say!(ui, "yes")));
-    }
-    ui.section(say!(ui, "resources"), nothing(), ui.facts(facts))
-        .into()
+    content.into()
 }
 
-fn view_network<'a>(app: &'a App, workload: &'a Workload) -> View<'a> {
+fn view_network<'a>(app: &'a App, workload: &'a Workload) -> Vec<(String, View<'a>)> {
     let ui = app.ui();
     let mut facts: Vec<(String, View<'a>)> = Vec::new();
+    let value = |value: String| {
+        let value = ui.body(value).color(ui.tokens.text);
+        value.align_x(Alignment::End).into()
+    };
     let addresses = addresses(app, workload);
     if !addresses.is_empty() {
-        let addresses = ui.mono(addresses.join("\n")).color(ui.tokens.text);
-        facts.push((say!(ui, "address"), addresses.into()));
+        facts.push((say!(ui, "address"), value(addresses.join("\n"))));
     }
     let machine = workload.vm.iter().flat_map(|vm| &vm.nics);
-    let machine = machine.map(|nic| describe_network(ui, &nic.network));
+    let machine = machine.map(|nic| {
+        let color = match &nic.network {
+            NicNetwork::Bridge { bridge, .. } => super::topology::color_of(app, bridge),
+            _ => ui.tokens.muted,
+        };
+        (describe_network(ui, &nic.network), color)
+    });
     let container = workload.container.iter().flat_map(|one| &one.nics);
-    let container = container.map(|nic| nic.bridge.clone());
-    let mut networks: Vec<String> = machine.chain(container).collect();
+    let container = container.map(|nic| {
+        let color = super::topology::color_of(app, &nic.bridge);
+        (nic.bridge.clone(), color)
+    });
+    let mut networks: Vec<(String, Color)> = machine.chain(container).collect();
     if workload.stack.is_some() {
-        networks.push(say!(ui, "through-host"));
+        networks.push((say!(ui, "through-host"), ui.tokens.muted));
     }
     if !networks.is_empty() {
-        let networks = ui.name(networks.join("\n")).into();
-        facts.push((say!(ui, "bridge"), networks));
+        let networks = networks.into_iter();
+        let networks = networks.map(|(name, color)| ui.plate(name, color));
+        let networks = column(networks).spacing(4).align_x(Alignment::End);
+        facts.push((say!(ui, "bridge"), networks.into()));
     }
     if let Some(name) = &workload.tailscale_dns {
-        let name = ui.mono(name.as_str()).color(ui.tokens.text).into();
-        facts.push(("Tailscale".to_owned(), name));
+        facts.push(("Tailscale".to_owned(), value(name.clone())));
     }
     let routes = app.data.routes.all().iter().map(|known| &known.route);
     for route in routes.filter(|route| route.vmid == workload.vmid) {
         if let Some(domain) = &route.domain {
-            let domain = ui.mono(domain.as_str()).color(ui.tokens.text).into();
-            facts.push((say!(ui, "published-as"), domain));
+            facts.push((say!(ui, "published-as"), value(domain.clone())));
         }
     }
-    ui.section(say!(ui, "network"), nothing(), ui.fact_lines(facts))
-        .into()
+    facts
 }
 
-fn view_behavior<'a>(ui: Ui<'a>, details: Option<&'a Details>) -> View<'a> {
+fn view_behavior<'a>(
+    ui: Ui<'a>,
+    has_tpm: bool,
+    details: Option<&'a Details>,
+) -> Vec<(String, View<'a>)> {
     let yes_or_no = |is_on: bool| {
         if is_on {
             say!(ui, "yes")
@@ -482,6 +536,9 @@ fn view_behavior<'a>(ui: Ui<'a>, details: Option<&'a Details>) -> View<'a> {
         }
     };
     let mut facts = Vec::new();
+    if has_tpm {
+        facts.push(("vTPM 2.0".to_owned(), say!(ui, "yes")));
+    }
     if let Some(policy) = details.and_then(|details| details.policy.as_ref()) {
         let is_available = yes_or_no(policy.high_availability);
         facts.push((say!(ui, "autostart"), yes_or_no(policy.autostart)));
@@ -497,8 +554,11 @@ fn view_behavior<'a>(ui: Ui<'a>, details: Option<&'a Details>) -> View<'a> {
         |(taken, repository)| format!("{}, {repository}", local_time(taken)),
     );
     facts.push((say!(ui, "last-backup"), last));
-    ui.section(say!(ui, "behavior"), nothing(), ui.facts(facts))
-        .into()
+    let facts = facts.into_iter().map(|(name, value)| {
+        let value = ui.body(value).color(ui.tokens.text);
+        (name, value.align_x(Alignment::End).into())
+    });
+    facts.collect()
 }
 
 fn view_devices<'a>(
@@ -515,6 +575,7 @@ fn view_devices<'a>(
             let detail = format!("{} GB, {}", disk.size_gib, disk.pool);
             let mut right = Vec::new();
             if operate {
+                right.push(view_growth(ui, workload, &disk.id));
                 let message = app::Message::Ask(Dialog::MoveDisk(vmid, disk.id.clone()));
                 right.push(ui.icon_button(
                     Icon::ArrowRightLeft,
@@ -558,7 +619,9 @@ fn view_devices<'a>(
         let disk = &container.disk;
         let detail = format!("{} GB, {}", disk.size_gib, disk.pool);
         let name = container.template.clone();
-        devices.push(ui.entry(Icon::HardDrive, Tone::Neutral, name, detail, vec![]));
+        let right = operate.then(|| view_growth(ui, workload, ROOT_DISK));
+        let right = right.into_iter().collect();
+        devices.push(ui.entry(Icon::HardDrive, Tone::Neutral, name, detail, right));
         for nic in &container.nics {
             let vlan = nic
                 .vlan
@@ -566,6 +629,14 @@ fn view_devices<'a>(
             let detail = joined([&format!("{}{vlan}", nic.bridge), &nic.mac]);
             devices.push(ui.entry(Icon::Network, Tone::Neutral, nic.id.clone(), detail, vec![]));
         }
+    }
+    if let Some(stack) = &workload.stack {
+        let disk = &stack.disk;
+        let detail = format!("{} GB, {}", disk.size_gib, disk.pool);
+        let right = operate.then(|| view_growth(ui, workload, ROOT_DISK));
+        let right = right.into_iter().collect();
+        let name = say!(ui, "device-disk");
+        devices.push(ui.entry(Icon::HardDrive, Tone::Neutral, name, detail, right));
     }
     for service in details
         .map(|details| details.services.as_slice())
@@ -600,6 +671,18 @@ fn view_devices<'a>(
     }
     ui.section(say!(ui, "detail-hardware"), actions, ui.list(devices))
         .into()
+}
+
+/// Those of containers are in use as long as they run.
+fn view_growth<'a>(ui: Ui<'a>, workload: &Workload, disk: &str) -> View<'a> {
+    let is_possible = workload.vm.is_some() || is_down(workload);
+    let hint = if is_possible {
+        say!(ui, "grow")
+    } else {
+        say!(ui, "grow-stopped")
+    };
+    let grow = app::Message::Ask(Dialog::GrowDisk(workload.vmid, disk.to_owned()));
+    ui.icon_button(Icon::Maximize, hint, is_possible.then_some(grow))
 }
 
 fn detach<'a>(app: &'a App, vmid: u32, device: &str) -> Vec<View<'a>> {
@@ -692,6 +775,10 @@ fn view_snapshot<'a>(app: &'a App, workload: &Workload, snapshot: &'a Snapshot) 
             say!(ui, "snapshot-restore-stopped")
         };
         right.push(ui.icon_button(Icon::RotateCcw, hint, restore));
+        let name = Some(snapshot.name.clone());
+        let clone = app::Message::Ask(Dialog::Clone(workload.vmid, name));
+        let hint = say!(ui, "snapshot-clone");
+        right.push(ui.icon_button(Icon::Copy, hint, is_ready.then_some(clone)));
         let delete = Some(ask(Dialog::DeleteSnapshot));
         right.push(ui.icon_button(Icon::Trash2, say!(ui, "delete"), delete));
     }

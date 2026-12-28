@@ -21,6 +21,7 @@ In the desktop app they are in the tab **Snapshots** of a workload, in the Andro
 - **A snapshot is no backup.** It is on the same disks as the workload and is lost together with them. [Backups](Backups.md) are elsewhere.
 - Going back loses everything that was written since then, so it asks first and needs an approval, like deleting. The workload has to be stopped. If going back is interrupted, the workload does not start until it has been done again.
 - Snapshots taken while a machine runs are as good as the state after a power failure, which journaling file systems survive. With the QEMU guest agent, the file systems of a VM are written out before. A snapshot of a machine that is switched off is complete in any case. The list says which kind each one is.
+- **Clone** next to a snapshot makes a new workload with the state of that time, while the original goes on: `whiterctl workloads clone 120 125 shop-test --snapshot before-update`. That is a way to try something, or to look for a file that was deleted.
 - There can be 32 per workload. They cost little at first, and then as much as has changed since.
 
 | Pool | While running | Going back |
@@ -32,7 +33,7 @@ In the desktop app they are in the tab **Snapshots** of a workload, in the Andro
 ### Limits to know
 
 - Only the disks are remembered, not the memory, and not the hardware, the network cards, or the settings of the firmware. For stacks, the Compose file of that time comes back as well.
-- A disk with snapshots cannot be moved to another pool, and a workload with snapshots only moves to another host if both share the storage. There are no clones of a snapshot yet.
+- A disk with snapshots cannot be moved to another pool, and a workload with snapshots only moves to another host if both share the storage.
 
 ## Graphs
 
@@ -60,6 +61,6 @@ Values are averages of their time. For the processor there is also the peak. The
 
 ### Limits to know
 
-- For workloads, 100 % of the processor is one CPU, so that a machine with four can reach 400 %.
+- The apps show the processor of a workload as a share of all its processors. `whiterctl`, the API, and alert rules count one processor as 100 %, so that a machine with four can reach 400 % there.
 - The traffic of VM disks on Ceph is not counted, and neither is that of network cards in `user` mode.
 - Records are not part of backups, and those of a host are gone together with it. For more than that, there is `/metrics` for Prometheus.

@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 
 pub use nbd::NbdClient;
 #[cfg(target_os = "linux")]
-pub use pool::{Pool, StorageBackend, VolumeState};
+pub use pool::{CopySource, Pool, StorageBackend, VolumeState};
 #[cfg(target_os = "linux")]
 pub use relay::Relay;
 #[cfg(target_os = "linux")]

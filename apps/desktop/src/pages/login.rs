@@ -1,15 +1,16 @@
 //! Choosing a cluster and logging in to it.
 
+use iced::task::Handle;
 use iced::widget::{column, container, row, space};
 use iced::{Alignment, Length, Padding};
-use whiter_client::{ClientError, ClusterProfile, Profiles, fingerprint};
+use whiter_client::{ClientError, ClusterProfile, Profiles, SsoAttempt, fingerprint};
 use zeroize::Zeroizing;
 
 use crate::app::{self, App, Preference};
 use crate::form::{choice, pick, tick};
 use crate::icons::Icon;
 use crate::prefs::Preferences;
-use crate::session::{self, Credentials, Session};
+use crate::session::{self, Browser, Credentials, Session};
 use crate::ui::{Kind, Tone, View};
 use crate::{logo, say};
 
@@ -23,6 +24,11 @@ pub enum Message {
     Password(String),
     Code(String),
     Submit,
+    /// With another account, in the browser.
+    Browse,
+    Begun(Box<Browser>),
+    /// Does not wait for the browser any more.
+    Stop,
     /// The certificate is the right one.
     Trust,
     Distrust,
@@ -42,7 +48,15 @@ pub enum Refusal {
 
 pub struct Attempt {
     pub profile: ClusterProfile,
-    pub credentials: Credentials,
+    /// Without them, the login continues in the browser.
+    pub credentials: Option<Credentials>,
+}
+
+/// The browser asks for the code, which the person has to see here.
+pub struct Waiting {
+    pub attempt: SsoAttempt,
+    /// Ends the waiting together with this.
+    pub _task: Handle,
 }
 
 #[derive(Default)]
@@ -60,18 +74,31 @@ pub struct Login {
     unknown: Option<String>,
     /// With what the server was asked last.
     asked: Option<ClusterProfile>,
+    in_browser: bool,
+    pub waiting: Option<Waiting>,
 }
 
 pub async fn attempt(
     profile: ClusterProfile,
     credentials: Credentials,
 ) -> Result<Session, Refusal> {
-    let error = match session::login(profile.clone(), credentials).await {
-        Ok(session) => return Ok(session),
-        Err(error) => error,
-    };
+    match session::login(profile.clone(), credentials).await {
+        Ok(session) => Ok(session),
+        Err(error) => Err(refusal(&profile, error).await),
+    }
+}
+
+/// Begins a login that continues in the browser.
+pub async fn begin(profile: ClusterProfile) -> Result<Browser, Refusal> {
+    match session::begin(profile.clone()).await {
+        Ok(browser) => Ok(browser),
+        Err(error) => Err(refusal(&profile, error).await),
+    }
+}
+
+async fn refusal(profile: &ClusterProfile, error: ClientError) -> Refusal {
     match error {
-        ClientError::TlsPinMismatch(_) => Err(Refusal::ChangedCertificate),
+        ClientError::TlsPinMismatch(_) => Refusal::ChangedCertificate,
         ClientError::Network(_) if profile.tls_sha256_pin.is_none() => {
             // The server may only have a certificate that it has made itself.
             for endpoint in profile
@@ -80,12 +107,12 @@ pub async fn attempt(
                 .filter(|url| url.starts_with("https:"))
             {
                 if let Ok(seen) = fingerprint(endpoint, None).await {
-                    return Err(Refusal::UnknownCertificate(seen));
+                    return Refusal::UnknownCertificate(seen);
                 }
             }
-            Err(Refusal::Other(error.explain()))
+            Refusal::Other(error.explain())
         }
-        other => Err(Refusal::Other(other.explain())),
+        other => Refusal::Other(other.explain()),
     }
 }
 
@@ -133,10 +160,23 @@ impl Login {
             Message::Username(username) => self.username = username,
             Message::Password(password) => self.password = Zeroizing::new(password),
             Message::Code(code) => self.code = code,
-            Message::Submit => return self.submit(None),
+            Message::Submit => {
+                self.in_browser = false;
+                return self.submit(None);
+            }
+            Message::Browse => {
+                self.in_browser = true;
+                return self.submit(None);
+            }
             Message::Trust => {
                 let pin = self.unknown.take();
                 return self.submit(pin);
+            }
+            // The application waits for the browser.
+            Message::Begun(_) => {}
+            Message::Stop => {
+                self.waiting = None;
+                self.is_busy = false;
             }
             Message::Distrust => {
                 self.unknown = None;
@@ -144,6 +184,7 @@ impl Login {
             }
             Message::Refused(refusal) => {
                 self.is_busy = false;
+                self.waiting = None;
                 match refusal {
                     Refusal::UnknownCertificate(seen) => self.unknown = Some(seen),
                     Refusal::ChangedCertificate => self.is_changed_certificate = true,
@@ -180,7 +221,8 @@ impl Login {
             }
         };
         profile.tls_sha256_pin = pin.or(profile.tls_sha256_pin);
-        if self.username.trim().is_empty() || self.password.is_empty() {
+        let is_complete = !self.username.trim().is_empty() && !self.password.is_empty();
+        if !is_complete && !self.in_browser {
             return None;
         }
         self.is_busy = true;
@@ -188,14 +230,15 @@ impl Login {
         self.is_changed_certificate = false;
         self.asked = Some(profile.clone());
         let code = self.code.trim();
+        let credentials = (!self.in_browser).then(|| Credentials {
+            username: self.username.trim().to_owned(),
+            password: self.password.clone(),
+            code: (!code.is_empty()).then(|| code.to_owned()),
+            remember: false,
+        });
         Some(Attempt {
             profile,
-            credentials: Credentials {
-                username: self.username.trim().to_owned(),
-                password: self.password.clone(),
-                code: (!code.is_empty()).then(|| code.to_owned()),
-                remember: false,
-            },
+            credentials,
         })
     }
 }
@@ -208,7 +251,7 @@ pub fn view(app: &App) -> View<'_> {
     let ui = app.ui();
     let login = &app.login;
     let mut panel = column![
-        container(logo::view(app, 64.0)).center_x(Length::Fill),
+        container(logo::view(app, 46.0)).center_x(Length::Fill),
         space::vertical().height(6),
     ]
     .spacing(12);
@@ -237,6 +280,9 @@ pub fn view(app: &App) -> View<'_> {
             ],
         ];
         panel = panel.push(content.spacing(12));
+    } else if let Some(waiting) = &login.waiting {
+        let stop = send(Message::Stop);
+        panel = panel.push(view_code(app, &waiting.attempt, stop));
     } else {
         panel = view_fields(app, panel);
     }
@@ -253,7 +299,7 @@ pub fn view(app: &App) -> View<'_> {
     .align_y(Alignment::Center);
     let panel = ui
         .card(panel)
-        .padding(Padding::from([26, 28]))
+        .padding(Padding::from([28, 28]))
         .max_width(420);
     let content = column![panel, foot].spacing(12).max_width(420);
     container(content).center(Length::Fill).into()
@@ -341,12 +387,31 @@ fn view_fields<'a>(
         (say!(ui, "log-in"), Some(send(Message::Submit)))
     };
     let submit = ui.button(Some(Icon::LockOpen), label, Kind::Primary, message);
-    panel.push(container(submit).align_right(Length::Fill))
+    let browse = (!login.is_busy).then_some(send(Message::Browse));
+    let browse = ui.button(None, say!(ui, "sso"), Kind::Ghost, browse);
+    panel.push(row![browse, space::horizontal(), submit].align_y(Alignment::Center))
+}
+
+/// What the browser asks for, so that nobody finishes the sign-in of a stranger.
+pub fn view_code<'a>(app: &'a App, attempt: &'a SsoAttempt, stop: app::Message) -> View<'a> {
+    let ui = app.ui();
+    let again = app::Message::Visit(attempt.url.clone());
+    let code = ui.mono(attempt.code.as_str()).size(30);
+    column![
+        ui.body(say!(ui, "sso-code-note")),
+        container(code).center_x(Length::Fill).padding(8),
+        row![
+            ui.button(None, say!(ui, "cancel"), Kind::Ghost, Some(stop)),
+            space::horizontal(),
+            ui.secondary(Icon::ExternalLink, say!(ui, "sso-again"), again),
+        ],
+    ]
+    .spacing(12)
+    .into()
 }
 
 fn labelled<'a>(app: &'a App, label: String, input: View<'a>) -> View<'a> {
-    let label = app.ui().small(label).size(12);
-    column![label, input].spacing(5).into()
+    column![app.ui().name(label), input].spacing(6).into()
 }
 
 /// A fingerprint that people can compare.
@@ -376,7 +441,10 @@ mod tests {
         assert!(say(Message::Submit).is_none());
         say(Message::Password("secret".to_owned()));
         let first = say(Message::Submit);
-        let first = first.map(|attempt| (attempt.profile, attempt.credentials.username));
+        let first = first.map(|attempt| {
+            let username = attempt.credentials.map(|known| known.username);
+            (attempt.profile, username.unwrap_or_default())
+        });
         let expected = ClusterProfile {
             name: "10.0.0.1:8006".to_owned(),
             endpoints: vec!["https://10.0.0.1:8006".to_owned()],
@@ -395,6 +463,23 @@ mod tests {
         };
         assert_eq!(second, Some(pinned.clone()));
         assert_eq!(login.accepted(), Some(pinned));
+    }
+
+    #[test]
+    fn the_browser_needs_no_password() {
+        let (profiles, prefs) = (Profiles::default(), Preferences::default());
+        let mut login = Login::new(&profiles, &prefs);
+        let mut say = |message| login.update(message, &profiles, &prefs);
+        assert!(say(Message::Browse).is_none());
+        say(Message::Addresses("10.0.0.1:8006".to_owned()));
+        let asks = |attempt: Option<Attempt>| attempt.map(|one| one.credentials.is_some());
+        assert_eq!(asks(say(Message::Browse)), Some(false));
+        let seen = Refusal::UnknownCertificate("abcd".to_owned());
+        say(Message::Refused(seen));
+        // Continues in the same way after the question.
+        assert_eq!(asks(say(Message::Trust)), Some(false));
+        say(Message::Stop);
+        assert!(!login.is_busy);
     }
 
     #[test]

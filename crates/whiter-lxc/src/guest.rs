@@ -11,6 +11,17 @@ use zeroize::Zeroizing;
 
 use serde_json::Value;
 
+/// Holds the identity of a container in its tailnet.
+#[cfg(target_os = "linux")]
+pub const TAILSCALE_STATE: &str = "var/lib/tailscale/tailscaled.state";
+#[cfg(target_os = "linux")]
+pub const SSH_KEY_KINDS: [&str; 3] = ["ed25519", "ecdsa", "rsa"];
+
+#[cfg(target_os = "linux")]
+pub fn ssh_host_key(kind: &str) -> String {
+    format!("etc/ssh/ssh_host_{kind}_key")
+}
+
 /// Software that configures the network inside a container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkStyle {

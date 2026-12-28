@@ -26,6 +26,24 @@ pub struct Preferences {
     pub users: BTreeMap<String, String>,
     /// How to log in to the remote desktop of a workload, by its id.
     pub desktops: BTreeMap<String, RemoteDesktop>,
+    pub media: Media,
+}
+
+/// What this computer shares with the guests whose screens it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Media {
+    pub sound: bool,
+    pub clipboard: bool,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self {
+            sound: true,
+            clipboard: true,
+        }
+    }
 }
 
 /// Without the password.
@@ -48,6 +66,7 @@ impl Default for Preferences {
             remember: true,
             users: BTreeMap::new(),
             desktops: BTreeMap::new(),
+            media: Media::default(),
         }
     }
 }

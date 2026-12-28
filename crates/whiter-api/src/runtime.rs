@@ -20,11 +20,14 @@ use crate::backup::place::FarRepositories;
 use crate::backup::recovery::Recoveries;
 use crate::copies::Copies;
 use crate::error::ApiError;
+use crate::mail::MailRuntime;
 use crate::migration::Migrations;
 use crate::network::NetworkRuntime;
 use crate::notices::NoticeRuntime;
 use crate::orchestrator::Orchestrator;
+use crate::sso::SsoRuntime;
 use crate::tasks::Tasks;
+use crate::ups::UpsRuntime;
 
 /// Each Argon2id run needs about 19 MiB, so this also bounds memory.
 const MAX_CONCURRENT_ARGON2: usize = 4;
@@ -56,6 +59,11 @@ pub(crate) struct RuntimeState {
     pub(crate) recoveries: Recoveries,
     pub(crate) far_repositories: FarRepositories,
     pub(crate) notices: NoticeRuntime,
+    /// Held while network shares change.
+    pub(crate) shares: tokio::sync::Mutex<()>,
+    pub(crate) ups: UpsRuntime,
+    pub(crate) mail: MailRuntime,
+    pub(crate) sso: SsoRuntime,
     pub(crate) started: Instant,
     last_status: Mutex<Option<NodeStatus>>,
     /// What each workload had used when it was last looked at.
@@ -88,6 +96,10 @@ impl RuntimeState {
             recoveries: Recoveries::default(),
             far_repositories: FarRepositories::default(),
             notices: NoticeRuntime::default(),
+            shares: tokio::sync::Mutex::default(),
+            ups: UpsRuntime::default(),
+            mail: MailRuntime::default(),
+            sso: SsoRuntime::default(),
             started: Instant::now(),
             last_status: Mutex::default(),
             last_usages: Mutex::default(),
@@ -328,6 +340,14 @@ impl<K: Eq + std::hash::Hash, V: Clone> ExpiringMap<K, V> {
             .get(key)
             .filter(|(created, _)| created.elapsed() < self.ttl)
             .map(|(_, value)| value.clone())
+    }
+
+    pub(crate) fn count(&self, wanted: impl Fn(&V) -> bool) -> usize {
+        let entries = lock(&self.entries);
+        let current = entries
+            .values()
+            .filter(|(created, _)| created.elapsed() < self.ttl);
+        current.filter(|(_, value)| wanted(value)).count()
     }
 
     /// Removes the entry, so each one can be taken only once.

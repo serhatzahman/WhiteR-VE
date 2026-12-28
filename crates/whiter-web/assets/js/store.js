@@ -2,6 +2,15 @@
 
 import { call, get, session, socket } from './api.js';
 
+/** Asks every host that answers. */
+async function ofHosts(path) {
+  await running.get('cluster');
+  const names = nodes().filter((node) => node.online !== false).map((node) => node.name);
+  const ask = (node) => get(path, {}, node).then((answer) => ({ node, ...answer }));
+  if (names.length < 2) return [await ask(names[0])];
+  return Promise.all(names.map((node) => ask(node).catch((error) => ({ node, problem: error.message }))));
+}
+
 const LOADERS = {
   health: () => get(['health']),
   cluster: () => get(['cluster']),
@@ -21,6 +30,16 @@ const LOADERS = {
   library: () => get(['library']),
   catalog: () => get(['catalog']),
   secrets: () => get(['vault']),
+  shares: () => get(['shares']),
+  shareAccounts: () => get(['share-accounts']),
+  users: () => get(['auth', 'users']),
+  sso: () => get(['auth', 'sso', 'settings']),
+  ssoLinks: () => get(['auth', 'sso', 'links']),
+  ssoOffer: () => get(['auth', 'sso']),
+  alerts: () => get(['alerts']),
+  mail: () => get(['notices', 'mail']),
+  updates: () => ofHosts(['host', 'update']),
+  ups: () => ofHosts(['host', 'ups']),
   energy: () => get(['cluster', 'energy']),
   hostHealth: () => get(['host', 'health']),
   repositories: () => get(['backup', 'repositories']),
@@ -136,6 +155,7 @@ function receive(event) {
       keep(live, {
         at,
         cpu: event.nodes.reduce((sum, node) => sum + node.cpu_usage_pct, 0) / count,
+        memory: event.nodes.reduce((sum, node) => sum + node.memory_used_mib, 0),
         disk: event.nodes.reduce((sum, node) => sum + (node.disk_iops ?? 0), 0),
       });
       changed();

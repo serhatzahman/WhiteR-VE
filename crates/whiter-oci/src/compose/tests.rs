@@ -234,7 +234,7 @@ fn mistakes_outside_of_services_are_found() {
         "services: {a: }",
         "services: {a: {command: x}}",
         "services: {'../a': {image: x}}",
-        "services: {a: {image: x}}\nvolumes: {d: {external: true}}",
+        "services: {a: {image: x}}\nvolumes: {d: {external: true, name: ../x}}",
         "services: {a: {image: x}}\nvolumes: {d: {driver: nfs}}",
         "services: {a: {image: x}}\nvolumes: {d: {driver_opts: {device: /}}}",
         "services: {a: {image: x}}\nnetworks: {n: {external: true}}",

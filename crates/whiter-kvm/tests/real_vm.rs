@@ -44,6 +44,8 @@ use whiter_net::AllowedBridges;
 use whiter_storage::PoolSpec;
 use zeroize::Zeroizing;
 
+#[path = "real_vm/growth.rs"]
+mod growth;
 #[path = "real_vm/moves.rs"]
 mod moves;
 #[path = "real_vm/screen.rs"]
@@ -639,6 +641,7 @@ fn cloned_from(template: &Workload, vmid: u32, pool: &str, linked: bool) -> Work
                 disk_id: disk.id.clone(),
                 pool: disk.pool.clone(),
                 linked,
+                snapshot: None,
             });
             disk.pool = pool.to_owned();
         }

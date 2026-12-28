@@ -4,8 +4,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use uuid::Uuid;
 use whiter_core::{
-    Network, Notice, ProxyRoute, ServiceStatus, Snapshot, Tunnel, TunnelPeerStatus, Workload,
-    WorkloadSnapshots, WorkloadStatus,
+    Network, Notice, ProxyRoute, ServiceStatus, Share, Snapshot, Tunnel, TunnelPeerStatus,
+    UpsSettings, UpsStatus, Workload, WorkloadSnapshots, WorkloadStatus,
 };
 
 use crate::{ApiRequest, StoredBackups, TaskState, WhiteRClient};
@@ -36,6 +36,67 @@ pub struct DiskHealth {
     pub failing: bool,
     pub remaining_pct: Option<u8>,
     pub temperature_c: Option<i32>,
+}
+
+/// A folder that several programs and people use.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShareState {
+    #[serde(flatten)]
+    pub share: Share,
+    /// Workloads that use it.
+    pub used_by: Vec<u32>,
+}
+
+/// How notices are sent as e-mails.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MailState {
+    pub settings: Option<MailSettings>,
+    /// Why the last one did not arrive.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MailSettings {
+    pub server: String,
+    pub port: u16,
+    /// `tls`, `start_tls`, or `none`.
+    pub security: String,
+    pub username: Option<String>,
+    pub from: String,
+    pub to: Vec<String>,
+    pub critical_only: bool,
+}
+
+/// Which version of the server a host has.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HostUpdate {
+    pub current: String,
+    /// Only if it is newer.
+    pub latest: Option<String>,
+    /// What is new in it.
+    pub page: Option<String>,
+    pub checked_utc: Option<String>,
+    pub problem: Option<String>,
+    /// Whether the host can install it by itself.
+    pub can_install: bool,
+    pub installation: Installation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Installation {
+    Idle,
+    Running,
+    Failed { reason: String },
+}
+
+/// The battery that a host relies on when the power fails.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpsState {
+    pub settings: Option<UpsSettings>,
+    pub status: Option<UpsStatus>,
+    /// Why nothing is known about it.
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -268,6 +329,10 @@ pub struct AppSetting {
 pub enum AppSettingKind {
     Address,
     Port,
+    /// IPv4 address of the host.
+    HostAddress,
+    /// Name of a folder that is shared, or nothing.
+    Share,
     Timezone,
     Choice,
     Agreement,

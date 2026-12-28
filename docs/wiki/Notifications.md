@@ -2,12 +2,13 @@
 
 [Türkçe](Bildirimler.md)
 
-WhiteR VE tells you when something goes wrong: on the phone, in the desktop app, on the command line, and through services such as Telegram.
+WhiteR VE tells you when something goes wrong: on the phone, in the desktop app, on the command line, by e-mail, and through services such as Telegram.
 
 | You hear about | |
 | --- | --- |
 | Hosts | A host does not answer any more, or answers again |
 | Disks and storage | A disk reports that it is failing, a storage pool is not available |
+| Power | The [power has failed](Power-Failures.md), is back, or the host shuts down |
 | Alert rules | Processor, temperature, or used storage has been above your limit for long enough, and when it is normal again |
 | Workloads | Something that should run has stopped and could not be started again |
 | Backups | A planned backup, its copy to the second repository, or its test has failed |
@@ -39,6 +40,17 @@ whiterctl notices --follow    # and new ones as they happen
 ```
 
 Programs ask `GET /api/v1/notices?after=<last number>&wait=300`, which answers as soon as there is something new. A token for it is made with `whiterctl tokens create monitor --scope notices`.
+
+## By e-mail
+
+The server sends its notices with a mail account of yours. In the desktop app this is under **Settings > Alerts & energy**, in the web interface and on the phone in the settings. With the command line:
+
+```bash
+whiterctl mail set --host smtp.gmail.com --username me@gmail.com --from me@gmail.com --to me@gmail.com
+whiterctl mail test
+```
+
+Google and Microsoft want an app password instead of the usual one. The password is kept in the vault. **Only what is urgent** (`--critical-only`) leaves out good news and small things. In a cluster only one host sends each notice.
 
 ## Telegram, Discord, Slack, ntfy, Gotify
 

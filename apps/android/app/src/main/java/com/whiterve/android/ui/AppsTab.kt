@@ -122,11 +122,11 @@ private fun InstalledEntry(model: AppModel, session: Session, known: StoreInstal
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Symbol((app?.kind ?: Category.OTHER).icon)
+        Sign((app?.kind ?: Category.OTHER).icon)
         Column(Modifier.weight(1f)) {
             Text(workload.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             known.links.forEach { Muted(it.address, lines = 1) }
-            Condition(name(workload.status), color(workload.status, WhiteR.colors))
+            Condition(name(workload.status), color(workload.status, WhiteR.colors), Modifier.padding(top = 6.dp))
         }
         val pages = known.links.filter { it.isPage }
         if (!workload.isRunning || pages.isEmpty()) return@Row
@@ -148,7 +148,7 @@ private fun StoreEntry(model: AppModel, session: Session, app: StoreApp) = Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Symbol(app.kind.icon)
+    Sign(app.kind.icon)
     Column(Modifier.weight(1f)) {
         Text(app.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(words(app.about), color = WhiteR.colors.secondary, style = MaterialTheme.typography.bodySmall)

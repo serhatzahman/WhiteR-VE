@@ -30,7 +30,7 @@ fun AssistantsPage(model: AppModel, session: Session, onBack: () -> Unit) = Refr
     item(key = "guard") {
         Card(title = stringResource(R.string.mcp_title)) {
             Muted(stringResource(R.string.mcp_note))
-            if (approvals.isEmpty()) Condition(stringResource(R.string.mcp_nothing_open), WhiteR.colors.ok, Modifier.padding(top = 10.dp))
+            if (approvals.isEmpty()) Remark(stringResource(R.string.mcp_nothing_open), WhiteR.colors.ok, Modifier.padding(top = 10.dp))
         }
     }
     val (assistants, others) = session.tokens.value.orEmpty().partition { it.isMcp }

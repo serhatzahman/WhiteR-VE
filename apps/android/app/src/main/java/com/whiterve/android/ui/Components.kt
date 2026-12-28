@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -42,13 +45,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -68,6 +73,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -77,7 +83,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.whiterve.android.R
 import com.whiterve.android.ui.theme.Mono
@@ -131,7 +139,7 @@ fun PageHead(title: String, about: String? = null, right: @Composable RowScope.(
 ) {
     Column(Modifier.weight(1f)) {
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        about?.let { Text(it, color = WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium) }
+        about?.let { Muted(it) }
     }
     right()
 }
@@ -153,10 +161,14 @@ fun Picture(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color =
 
 /** What kind of thing something is, in front of its name. */
 @Composable
-fun Symbol(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = WhiteR.colors.secondary, behind: Color = WhiteR.colors.elevated) = Box(
-    modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(behind),
+fun Symbol(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = WhiteR.colors.muted) = Picture(icon, modifier.size(20.dp), tint)
+
+/** Stands for an application, which has no picture of its own. */
+@Composable
+fun Sign(@DrawableRes icon: Int) = Box(
+    Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(WhiteR.colors.pressed),
     contentAlignment = Alignment.Center,
-) { Picture(icon, tint = tint) }
+) { Picture(icon, tint = WhiteR.colors.secondary) }
 
 /** Heading of several cards. */
 @Composable
@@ -181,38 +193,45 @@ fun Muted(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.col
 fun Number(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.text, style: TextStyle = MaterialTheme.typography.labelLarge) =
     Text(text, modifier, color = color, maxLines = 1, style = style.copy(fontFeatureSettings = "tnum"))
 
-/** An address or a key. */
 @Composable
-fun Code(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.text) =
-    Text(text, modifier, color = color, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono))
-
-@Composable
-fun Dot(color: Color, modifier: Modifier = Modifier) = Box(modifier.size(8.dp).clip(CircleShape).background(color))
+fun Dot(color: Color, modifier: Modifier = Modifier) = Box(modifier.size(8.dp).background(color, CircleShape))
 
 /** How something is, never only as a color. */
 @Composable
-fun Condition(text: String, color: Color, modifier: Modifier = Modifier) = Row(
-    modifier,
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(7.dp),
-) {
-    Dot(color)
-    Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun Condition(text: String, color: Color, modifier: Modifier = Modifier) {
+    val colors = WhiteR.colors
+    Row(
+        modifier.clip(CircleShape).background(colors.text.copy(alpha = 0.09f)).padding(start = 8.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Dot(color, Modifier.size(7.dp))
+        val words = if (color == colors.err || color == colors.warn) color else colors.secondary
+        Text(text, color = words, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The same in more words than a state has. */
+@Composable
+fun Remark(text: String, color: Color, modifier: Modifier = Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Dot(color, Modifier.padding(top = 6.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
-fun Badge(text: String, modifier: Modifier = Modifier) = Text(
+fun Badge(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.secondary) = Text(
     text,
-    modifier.border(1.dp, WhiteR.colors.platinum, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-    color = WhiteR.colors.secondary,
+    modifier.clip(MaterialTheme.shapes.extraSmall).background(color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp),
+    color = color,
     maxLines = 1,
-    style = MaterialTheme.typography.labelSmall,
+    overflow = TextOverflow.Ellipsis,
+    style = MaterialTheme.typography.labelMedium,
 )
 
 /** How much of something is used, between 0 and 1. */
 @Composable
 fun Meter(share: Float, modifier: Modifier = Modifier, color: Color = WhiteR.colors.load(share)) {
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(WhiteR.colors.border)) {
+    Box(modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(WhiteR.colors.track)) {
         Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
     }
 }
@@ -223,7 +242,7 @@ fun Measure(name: String, value: String, share: Float, modifier: Modifier = Modi
     Column(modifier, Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, Modifier.weight(1f), WhiteR.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            Number(value)
+            Number(value, color = if (color == WhiteR.colors.warn) color else WhiteR.colors.text)
         }
         Meter(share, color = color)
     }
@@ -254,14 +273,14 @@ fun Secondary(
     enabled: Boolean = true,
     color: Color = WhiteR.colors.text,
     onClick: () -> Unit,
-) = OutlinedButton(
+) = Button(
     onClick,
     modifier,
     enabled,
     shape = MaterialTheme.shapes.small,
-    border = BorderStroke(1.dp, WhiteR.colors.platinum),
-    colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
-    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    border = BorderStroke(1.dp, WhiteR.colors.buttonLine),
+    colors = ButtonDefaults.buttonColors(containerColor = WhiteR.colors.button, contentColor = color),
+    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
 ) { Labeled(text, icon) }
 
 /** Shows more of what is already here. */
@@ -311,12 +330,12 @@ fun More(about: String, groups: List<List<Choice>>, modifier: Modifier = Modifie
         DropdownMenu(
             isOpen,
             { isOpen = false },
-            shape = MaterialTheme.shapes.medium,
-            containerColor = WhiteR.colors.elevated,
-            border = BorderStroke(1.dp, WhiteR.colors.platinum),
+            shape = MaterialTheme.shapes.large,
+            containerColor = WhiteR.colors.float,
+            border = BorderStroke(1.dp, WhiteR.colors.floatLine),
         ) {
             shown.forEachIndexed { index, choices ->
-                if (index > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = WhiteR.colors.platinum)
+                if (index > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = WhiteR.colors.floatLine)
                 choices.forEach { choice ->
                     val color = if (choice.isDangerous) WhiteR.colors.err else WhiteR.colors.text
                     DropdownMenuItem(
@@ -333,31 +352,47 @@ fun More(about: String, groups: List<List<Choice>>, modifier: Modifier = Modifie
     }
 }
 
-/** One of a few, all of which are visible. */
+/** Above something that has no name of its own. */
+@Composable
+fun Label(text: String) = Text(text, color = WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium)
+
+/** One of a few, all of which are visible. They share the room that is left. */
 @Composable
 fun <T> Segments(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
     val colors = WhiteR.colors
-    Row(
-        modifier
-            .clip(MaterialTheme.shapes.small)
-            .border(1.dp, colors.border, MaterialTheme.shapes.small)
-            .horizontalScroll(rememberScrollState())
-            .padding(3.dp)
-            .selectableGroup(),
-    ) {
+    val content = @Composable {
         options.forEach { (value, label) ->
             val isChosen = value == chosen
-            val shape = MaterialTheme.shapes.extraSmall
             Box(
                 Modifier
-                    .heightIn(min = 42.dp)
-                    .clip(shape)
-                    .then(if (isChosen) Modifier.background(colors.elevated).border(1.dp, colors.platinum, shape) else Modifier)
+                    .heightIn(min = 40.dp)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(if (isChosen) colors.segment else Color.Transparent)
                     .selectable(isChosen, role = Role.RadioButton) { onChoose(value) }
-                    .padding(horizontal = 13.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (isChosen) colors.text else colors.muted, style = MaterialTheme.typography.labelMedium)
+                Text(label, color = if (isChosen) colors.text else colors.muted, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+    val outside = modifier
+        .widthIn(max = 480.dp)
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(9.dp))
+        .background(colors.pressed)
+        .horizontalScroll(rememberScrollState())
+        .padding(3.dp)
+        .selectableGroup()
+    Layout(content, outside) { parts, room ->
+        val widths = parts.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val more = if (parts.isEmpty()) 0 else (room.minWidth - widths.sum()).coerceAtLeast(0) / parts.size
+        val all = parts.mapIndexed { index, part -> part.measure(Constraints.fixedWidth(widths[index] + more)) }
+        layout(all.sumOf { it.width }.coerceAtLeast(room.minWidth), all.maxOfOrNull { it.height } ?: 0) {
+            var left = 0
+            all.forEach {
+                it.placeRelative(left, 0)
+                left += it.width
             }
         }
     }
@@ -376,7 +411,7 @@ fun <T> Tabs(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Mod
                     .heightIn(min = 48.dp)
                     .selectable(isChosen, role = Role.Tab) { onChoose(value) }
                     .drawBehind {
-                        if (isChosen) drawRect(colors.text, Offset(8.dp.toPx(), size.height - 2.dp.toPx()), Size(size.width - 16.dp.toPx(), 2.dp.toPx()))
+                        if (isChosen) drawRect(colors.accent, Offset(8.dp.toPx(), size.height - 2.dp.toPx()), Size(size.width - 16.dp.toPx(), 2.dp.toPx()))
                     }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -406,9 +441,9 @@ fun Toggle(text: String, checked: Boolean, modifier: Modifier = Modifier, hint: 
             onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                uncheckedTrackColor = WhiteR.colors.elevated,
-                uncheckedBorderColor = WhiteR.colors.platinum,
-                uncheckedThumbColor = WhiteR.colors.muted,
+                uncheckedTrackColor = WhiteR.colors.track,
+                uncheckedBorderColor = WhiteR.colors.track,
+                uncheckedThumbColor = if (WhiteR.colors.isDark) WhiteR.colors.secondary else WhiteR.colors.surface,
             ),
         )
     }
@@ -463,6 +498,10 @@ fun Search(text: String, onChange: (String) -> Unit) = OutlinedTextField(
     trailingIcon = if (text.isEmpty()) null else ({ Tool(R.drawable.ic_x, stringResource(R.string.clear)) { onChange("") } }),
     singleLine = true,
     shape = MaterialTheme.shapes.small,
+    colors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = WhiteR.colors.surface,
+        unfocusedContainerColor = WhiteR.colors.surface,
+    ),
     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
 )
 
@@ -532,7 +571,7 @@ fun <T> Chooser(
             shape = MaterialTheme.shapes.small,
             trailingIcon = { Picture(R.drawable.ic_chevron_down) },
         )
-        ExposedDropdownMenu(isOpen, { isOpen = false }, containerColor = WhiteR.colors.elevated) {
+        ExposedDropdownMenu(isOpen, { isOpen = false }, containerColor = WhiteR.colors.float) {
             options.forEach { (value, text) ->
                 DropdownMenuItem({ Text(text) }, {
                     onChoose(value)
@@ -542,6 +581,32 @@ fun <T> Chooser(
         }
     }
 }
+
+/** Any number of a few. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Several(label: String, options: List<String>, chosen: Set<String>, hint: String? = null, onChange: (Set<String>) -> Unit) =
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, color = WhiteR.colors.muted, style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { option ->
+                val isChosen = option in chosen
+                FilterChip(
+                    isChosen,
+                    { onChange(if (isChosen) chosen - option else chosen + option) },
+                    { Text(option) },
+                    leadingIcon = if (isChosen) ({ Picture(R.drawable.ic_check, Modifier.size(16.dp), WhiteR.colors.text) }) else null,
+                    shape = MaterialTheme.shapes.small,
+                    colors = FilterChipDefaults.filterChipColors(
+                        labelColor = WhiteR.colors.secondary,
+                        selectedContainerColor = WhiteR.colors.pressed,
+                        selectedLabelColor = WhiteR.colors.text,
+                    ),
+                )
+            }
+        }
+        hint?.let { Muted(it) }
+    }
 
 /** Something that has to be decided before anything else. */
 @Composable
@@ -581,6 +646,7 @@ fun Entry(
     detail: String? = null,
     onClick: (() -> Unit)? = null,
     left: @Composable () -> Unit = {},
+    below: @Composable () -> Unit = {},
     right: @Composable RowScope.() -> Unit = {},
 ) = Row(
     modifier
@@ -595,13 +661,14 @@ fun Entry(
     Column(Modifier.weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         detail?.let { Muted(it, lines = 4) }
+        below()
     }
     right()
 }
 
 /** A line between entries. */
 @Composable
-fun Line(modifier: Modifier = Modifier) = HorizontalDivider(modifier, color = WhiteR.colors.border)
+fun Line(modifier: Modifier = Modifier, color: Color = WhiteR.colors.hairline) = HorizontalDivider(modifier, color = color)
 
 /** A name and a value. */
 @Composable
@@ -610,11 +677,14 @@ fun Fact(name: String, value: String, isCode: Boolean = false, color: Color = Wh
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     Text(name, Modifier.weight(0.42f), WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium)
-    if (isCode) {
-        Code(value, Modifier.weight(0.58f), color)
-    } else {
-        Text(value, Modifier.weight(0.58f), color, style = MaterialTheme.typography.bodyMedium)
-    }
+    val style = MaterialTheme.typography.bodyMedium
+    Text(
+        value,
+        Modifier.weight(0.58f),
+        color,
+        textAlign = TextAlign.End,
+        style = if (isCode) style.copy(fontFamily = Mono, fontSize = MaterialTheme.typography.bodySmall.fontSize) else style,
+    )
 }
 
 /** Why something could not be loaded, in place of it or next to what was known before. */

@@ -12,6 +12,20 @@ use crate::{ApiRequest, ClientError, JitApproval, JitApprovalStatus, Method, Whi
 
 const POLL: Duration = Duration::from_secs(2);
 const PRECONDITION_REQUIRED: u16 = 428;
+/// Why something was not carried out although an approval was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NoApproval {
+    #[error("it was denied")]
+    Denied,
+    /// Two waited for the same approval, and the other one was faster.
+    #[error("the approval was already used for the same request")]
+    Used,
+    #[error("the request has expired")]
+    Expired,
+    #[error("nobody has answered in time")]
+    Unanswered,
+}
+
 /// Project of what concerns the whole cluster.
 const WHOLE_CLUSTER: &str = "*";
 
@@ -223,10 +237,10 @@ impl WhiteRClient {
         ticket: &JitApproval,
         wait: Duration,
     ) -> Result<(), ClientError> {
-        let refused = |reason: &str| ClientError::NotApproved {
+        let refused = |reason| ClientError::NotApproved {
             what: format!("{} on {}", ticket.action, ticket.target),
             ticket: ticket.id,
-            reason: reason.to_owned(),
+            reason,
         };
         let begun = Instant::now();
         loop {
@@ -235,11 +249,14 @@ impl WhiteRClient {
             match current.map(|known| known.status) {
                 Some(JitApprovalStatus::Approved) => return Ok(()),
                 Some(JitApprovalStatus::Pending) => {}
-                Some(JitApprovalStatus::Denied) => return Err(refused("it was denied")),
-                _ => return Err(refused("it is not valid any more")),
+                Some(JitApprovalStatus::Denied) => return Err(refused(NoApproval::Denied)),
+                Some(JitApprovalStatus::Consumed) => return Err(refused(NoApproval::Used)),
+                Some(JitApprovalStatus::Expired) | None => {
+                    return Err(refused(NoApproval::Expired));
+                }
             }
             if begun.elapsed() >= wait {
-                return Err(refused("nobody has answered in time"));
+                return Err(refused(NoApproval::Unanswered));
             }
             tokio::time::sleep(POLL.min(wait)).await;
         }

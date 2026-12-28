@@ -6,7 +6,8 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 use whiter_client::{
-    ClientError, ClusterProfile, Profiles, SavedCluster, UserPublicView, WhiteRClient,
+    ClientError, ClusterProfile, Login, Profiles, SavedCluster, SsoAttempt, UserPublicView,
+    WhiteRClient,
 };
 use whiter_core::Workload;
 use zeroize::Zeroizing;
@@ -73,18 +74,52 @@ pub async fn login(
             credentials.code.as_deref(),
         )
         .await?;
+    Ok(enter(client, login, credentials.remember).await)
+}
+
+/// A login that continues in the browser.
+#[derive(Clone)]
+pub struct Browser {
+    client: WhiteRClient,
+    pub attempt: SsoAttempt,
+}
+
+impl std::fmt::Debug for Browser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Browser({})", self.client.name())
+    }
+}
+
+pub async fn begin(profile: ClusterProfile) -> Result<Browser, ClientError> {
+    let client = WhiteRClient::connect(&profile).await?;
+    let attempt = client.begin_sso().await?;
+    Ok(Browser { client, attempt })
+}
+
+/// Waits until the browser is done.
+pub async fn finish(browser: Browser, remember: bool) -> Result<Session, ClientError> {
+    let Browser { client, attempt } = browser;
+    let login = client.finish_sso(&attempt).await?;
+    let login = login.ok_or_else(|| ClientError::UnexpectedAnswer("nobody".to_owned()))?;
+    Ok(enter(client, login, remember).await)
+}
+
+async fn enter(client: WhiteRClient, login: Login, remember: bool) -> Session {
     let session = Session {
         client: client.with_bearer_token(login.access_token.as_str()),
         user: login.user,
     };
-    if credentials.remember {
+    if remember {
         let remembered = Remembered {
             token: login.access_token,
             user: session.user.clone(),
         };
         let content = serde_json::to_string(&remembered).map(Zeroizing::new);
         let stored = match content {
-            Ok(content) => in_store(&profile.name, move |entry| entry.set_password(&content)).await,
+            Ok(content) => {
+                let cluster = session.client.name();
+                in_store(cluster, move |entry| entry.set_password(&content)).await
+            }
             Err(err) => Err(err.into()),
         };
         // Not every Linux desktop has a store. The login only has to be repeated then.
@@ -92,7 +127,7 @@ pub async fn login(
             debug!(%err, "the login cannot be remembered");
         }
     }
-    Ok(session)
+    session
 }
 
 /// Continues with the login of the last time, if it is still valid.

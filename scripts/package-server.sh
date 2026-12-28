@@ -78,7 +78,7 @@ Priority: optional
 Installed-Size: $(du -sk "${tree}/usr" | cut -f1)
 Depends: ${linked}, ca-certificates, iproute2, kmod, nftables, qemu-utils, systemd
 Recommends: qemu-system-x86, ovmf, swtpm, lxc, lxcfs, uidmap, podman, crun, zfsutils-linux, lvm2, thin-provisioning-tools, wireguard-tools, smartmontools, nvme-cli
-Suggests: ceph-common, fio, iperf3, ipmitool
+Suggests: samba, nut-server, ceph-common, fio, iperf3, ipmitool
 Description: Host of WhiteR VE
  Runs virtual machines, containers, and stacks on this computer, alone or in a
  cluster with others. Contains the daemon whiterd, the command line program

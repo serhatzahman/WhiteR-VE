@@ -4,6 +4,7 @@
 //! small allowlists are accepted. The content of a Compose file is checked by the backend.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -104,6 +105,8 @@ pub struct StackSecrets {
     pub registry_passwords: BTreeMap<Uuid, Zeroizing<String>>,
     /// Looks for newer versions of images that are there already.
     pub refresh_images: bool,
+    /// Paths of the shared folders the stack uses, by name.
+    pub folders: BTreeMap<String, PathBuf>,
 }
 
 /// State of one service of a stack.
@@ -197,6 +200,18 @@ impl TerminalSession {
     }
 }
 
+/// The workload that the disks of a new container or stack are copied from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneSource {
+    pub vmid: u32,
+    pub workload_id: Uuid,
+    /// Without one, the workload must not run.
+    pub snapshot: Option<String>,
+}
+
+/// Id of the only disk of a container or stack.
+pub const ROOT_DISK: &str = "rootfs";
+
 /// Changes to a stored workload that take effect together with the quota check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkloadChange {
@@ -205,6 +220,11 @@ pub enum WorkloadChange {
     Limits {
         vcpus: u16,
         memory: crate::MemorySpec,
+    },
+    /// A disk has grown.
+    DiskSize {
+        disk: String,
+        size_gib: u32,
     },
     TailscaleDns(String),
     NetworkPolicy(crate::NetworkPolicy),
@@ -224,6 +244,29 @@ pub enum WorkloadChange {
 }
 
 impl Workload {
+    /// Size of a disk in GiB. The only one of a container or stack is [`ROOT_DISK`].
+    pub fn disk_size_mut(&mut self, disk: &str) -> Option<&mut u32> {
+        if let Some(vm) = &mut self.vm {
+            let mut disks = vm.disks.iter_mut();
+            return disks
+                .find(|known| known.id == disk)
+                .map(|disk| &mut disk.size_gib);
+        }
+        let container = self.container.as_mut().map(|config| &mut config.disk);
+        let stack = self.stack.as_mut().map(|config| &mut config.disk);
+        let root = container.or(stack).filter(|_| disk == ROOT_DISK);
+        root.map(|disk| &mut disk.size_gib)
+    }
+
+    /// Id of the disk if there is no doubt which one is meant.
+    pub fn sole_disk(&self) -> Option<&str> {
+        match self.vm.as_ref().map(|vm| vm.disks.as_slice()) {
+            Some([disk]) => Some(&disk.id),
+            Some(_) => None,
+            None => Some(ROOT_DISK),
+        }
+    }
+
     /// While a workload moves, it cannot change in any other way.
     pub(crate) fn ensure_accepts(&self, change: &WorkloadChange) -> CoreResult<()> {
         let is_accepted = match change {
@@ -262,6 +305,11 @@ impl Workload {
             WorkloadChange::Limits { vcpus, memory } => {
                 self.vcpus = vcpus;
                 self.memory = memory;
+            }
+            WorkloadChange::DiskSize { disk, size_gib } => {
+                if let Some(size) = self.disk_size_mut(&disk) {
+                    *size = size_gib;
+                }
             }
             WorkloadChange::NetworkPolicy(policy) => self.network_policy = policy,
             WorkloadChange::TailscaleDns(name) => self.tailscale_dns = Some(name),

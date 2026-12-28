@@ -1,12 +1,13 @@
 // The frame around all pages: where one is, what needs attention, and what runs in the cluster.
 
-import { session } from './api.js';
+import { session, uploads } from './api.js';
 import { button, closeMenu, dot, fill, h, icon, iconButton, menu, options, sync } from './dom.js';
 import { askedAction, bytes, minutesUntil, noticeText, percent, status, time } from './format.js';
 import { language, setLanguage, t } from './i18n.js';
 import { applyLook, look } from './prefs.js';
 import { begin, data, end, inScope, link, load, nodes, scope, subscribe } from './store.js';
-import { feedback, hush, open, request } from './work.js';
+import { resume } from './sso.js';
+import { announce, explain, feedback, hush, open, request } from './work.js';
 import apps from './views/apps.js';
 import backup from './views/backup.js';
 import { closeAll } from './views/console.js';
@@ -15,11 +16,12 @@ import login from './views/login.js';
 import network from './views/network.js';
 import overview from './views/overview.js';
 import settings from './views/settings.js';
+import storage from './views/storage.js';
 import topology from './views/topology.js';
 import workloadPage from './views/workload.js';
 
-const VIEWS = { overview, topology, apps, backup, network, settings, workload: workloadPage, create };
-const PAGES = { overview: 'layout-dashboard', topology: 'workflow', apps: 'store', backup: 'archive-restore', network: 'network', settings: 'settings' };
+const VIEWS = { overview, topology, apps, storage, backup, network, settings, workload: workloadPage, create };
+const PAGES = { overview: 'layout-dashboard', topology: 'workflow', apps: 'store', storage: 'hard-drive', backup: 'archive-restore', network: 'network', settings: 'settings' };
 /** On a phone, what does not fit is in the menu. */
 const BOTTOM = ['overview', 'apps', 'backup', 'network'];
 const IDLE_LIMIT = 15 * 60 * 1000;
@@ -75,7 +77,7 @@ function show() {
   shell.panels[id] ??= VIEWS[id].build();
   const panel = shell.panels[id];
   if (isNew) {
-    shell.main.replaceChildren(panel.element);
+    shell.main.replaceChildren(shell.bells[0], panel.element);
     load(...(VIEWS[id].topics ?? []));
   }
   panel.shown?.(rest, details);
@@ -124,7 +126,7 @@ function showApproval() {
     h('div', { class: 'urgent-text' },
       h('strong', null, t('web-approval', { who: ticket.requested_by, what: askedAction(ticket.action), target: describeTarget(ticket.target) })),
       h('span', null, t(isOwn ? 'web-approval-own' : 'web-approval-cost', { minutes: minutesUntil(ticket.expires_utc) }) + more)),
-    session.isAdmin && h('div', { class: 'actions' }, button(t('approve'), () => answer('approve'), { kind: 'btn btn-main' }), button(t('deny'), () => answer('deny')))));
+    session.isAdmin && h('div', { class: 'actions' }, button(t('deny'), () => answer('deny')), button(t('approve'), () => answer('approve'), { kind: 'btn btn-main' }))));
 }
 
 function showList(title, rows, empty) {
@@ -236,8 +238,8 @@ function buildShell() {
     shell.projects.push(select);
     return select;
   };
-  const bell = () => {
-    const one = h('button', { type: 'button', class: 'btn btn-ghost btn-icon bell', title: t('web-notices'), onclick: showNotices }, icon('bell'), h('span', { class: 'count' }));
+  const bell = (kind) => {
+    const one = h('button', { type: 'button', class: `${kind} btn-icon bell`, title: t('web-notices'), onclick: showNotices }, icon('bell'), h('span', { class: 'count' }));
     shell.bells.push(one);
     return one;
   };
@@ -249,6 +251,7 @@ function buildShell() {
   const leave = { label: t('log-out'), symbol: 'log-out', run: () => session.end('') };
   const more = menu(t('web-menu'), () => [
     { label: t('web-tab-topology'), symbol: PAGES.topology, run: () => go(['topology']) },
+    { label: t('web-tab-storage'), symbol: PAGES.storage, run: () => go(['storage']) },
     { label: t('web-tab-settings'), symbol: PAGES.settings, run: () => go(['settings']) },
     { label: t('live-tasks'), symbol: 'list-checks', run: showTasks },
     '-', ...lookEntries(), '-', leave,
@@ -266,12 +269,14 @@ function buildShell() {
   shell.urgent = h('aside', { class: 'urgent', 'aria-label': t('approvals'), hidden: true });
   shell.lost = h('p', { class: 'lost', role: 'status', hidden: true }, dot('err'), t('web-connection-lost'));
   shell.main = h('main', { id: 'main', class: 'main' });
+  // It is moved to the head of each page that is shown.
+  bell('btn');
 
   return h('div', { class: 'shell' },
     h('button', { type: 'button', class: 'btn skip', onclick: () => shell.main.querySelector('h1')?.focus() }, t('web-skip')),
-    h('header', { class: 'phone-bar' }, h('a', { class: 'phone-home', href: address('overview'), 'aria-label': t('web-tab-overview') }, brand('small')), project(), bell(), creation('btn btn-main')),
+    h('header', { class: 'phone-bar' }, h('a', { class: 'phone-home', href: address('overview'), 'aria-label': t('web-tab-overview') }, brand('small')), project(), bell('btn btn-ghost'), creation('btn btn-main')),
     h('div', { class: 'side' },
-      h('div', { class: 'side-head' }, h('a', { href: address('overview'), 'aria-label': t('web-tab-overview') }, brand()), bell()),
+      h('div', { class: 'side-head' }, h('a', { href: address('overview'), 'aria-label': t('web-tab-overview') }, brand())),
       project(),
       h('nav', { class: 'nav', 'aria-label': t('web-views') }, Object.keys(PAGES).map(item)),
       h('section', { class: 'inventory', 'aria-label': t('workloads') },
@@ -325,11 +330,25 @@ for (const kind of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
 }
 setInterval(() => {
   if (!session.current) return;
+  if (uploads.count) lastActive = Date.now();
   if (Date.now() > session.current.until) session.end('login-lost');
   else if (Date.now() - lastActive > IDLE_LIMIT) session.end('web-idle');
 }, 5000);
 
 applyLook();
 setLanguage(language);
+const pending = resume();
 if (session.restore()) enter();
-else render();
+else render(pending ? 'sso-busy' : '');
+pending?.then((answer) => {
+  if (answer?.access_token) {
+    session.open(answer);
+    enter();
+  } else if (session.current) {
+    announce(t('sso-connected'));
+    load('ssoLinks');
+  }
+}, (error) => {
+  if (session.current) announce(explain(error), { tone: 'err' });
+  else render(explain(error));
+});

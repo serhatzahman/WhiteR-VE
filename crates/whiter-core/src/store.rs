@@ -19,8 +19,8 @@ use zeroize::Zeroizing;
 
 use crate::alerts::validate_alert_rule;
 use crate::auth::{
-    JitApproval, JitApprovalStatus, UserAccount, normalize_username, validate_password_hash,
-    validate_totp_secret_base32,
+    JitApproval, JitApprovalStatus, UserAccount, UserRole, normalize_username,
+    validate_password_hash, validate_totp_secret_base32,
 };
 use crate::container::WorkloadChange;
 use crate::validate::{validate_node_name, validate_project_id, validate_workload};
@@ -157,6 +157,22 @@ pub trait StateStore: WorkloadKeys + NetworkStore + RecordStore {
     ) -> CoreResult<UserAccount>;
     /// Enables or disables the account and invalidates issued tokens.
     fn set_user_disabled(&self, username: &str, disabled: bool) -> CoreResult<UserAccount>;
+    /// Changes what somebody may do, and invalidates issued tokens.
+    fn set_user_access(
+        &self,
+        username: &str,
+        role: UserRole,
+        allowed_projects: Vec<String>,
+        disabled: bool,
+    ) -> CoreResult<UserAccount>;
+    /// For people who cannot sign in any more: sets a password that has to be changed, and removes
+    /// the second factor if asked to. Issued tokens stop working.
+    fn reset_user(
+        &self,
+        username: &str,
+        new_hash: String,
+        forget_totp: bool,
+    ) -> CoreResult<UserAccount>;
     /// Encrypts and stores a TOTP secret, resets replay tracking, and invalidates issued tokens.
     fn set_user_totp(&self, username: &str, secret_base32: &str) -> CoreResult<UserAccount>;
     fn decrypt_user_totp(&self, user: &UserAccount) -> CoreResult<Option<Zeroizing<String>>>;
@@ -688,6 +704,39 @@ impl StateStore for RedbStateStore {
     fn set_user_disabled(&self, username: &str, disabled: bool) -> CoreResult<UserAccount> {
         self.modify_user(username, |user| {
             user.disabled = disabled;
+            invalidate_tokens(user)
+        })
+    }
+
+    fn set_user_access(
+        &self,
+        username: &str,
+        role: UserRole,
+        allowed_projects: Vec<String>,
+        disabled: bool,
+    ) -> CoreResult<UserAccount> {
+        self.modify_user(username, |user| {
+            user.role = role;
+            user.allowed_projects.clone_from(&allowed_projects);
+            user.disabled = disabled;
+            invalidate_tokens(user)
+        })
+    }
+
+    fn reset_user(
+        &self,
+        username: &str,
+        new_hash: String,
+        forget_totp: bool,
+    ) -> CoreResult<UserAccount> {
+        validate_password_hash(&new_hash)?;
+        self.modify_user(username, |user| {
+            user.password_hash.clone_from(&new_hash);
+            user.must_change_password = true;
+            if forget_totp {
+                user.totp_secret_encrypted = None;
+                user.last_totp_counter = None;
+            }
             invalidate_tokens(user)
         })
     }

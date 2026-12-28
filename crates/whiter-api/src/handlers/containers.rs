@@ -45,7 +45,7 @@ pub(super) struct ContainerRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ContainerNicRequest {
+pub(super) struct ContainerNicRequest {
     bridge: String,
     #[serde(default)]
     vlan: Option<u16>,
@@ -61,23 +61,26 @@ fn default_nesting() -> bool {
 impl ContainerRequest {
     /// `needs_tun` is set for containers that will join a tailnet.
     pub(super) fn into_config(self, needs_tun: bool) -> ContainerConfig {
-        let nics = self.nics.into_iter().enumerate();
         ContainerConfig {
             template: self.template,
             disk: self.disk,
-            nics: nics
-                .map(|(index, nic)| ContainerNic {
-                    id: format!("net{index}"),
-                    mac: generate_mac(),
-                    bridge: nic.bridge,
-                    vlan: nic.vlan,
-                    address: nic.address,
-                })
-                .collect(),
+            nics: new_nics(&self.nics),
             nesting: self.nesting,
             tun: self.tun || needs_tun,
         }
     }
+}
+
+pub(super) fn new_nics(nics: &[ContainerNicRequest]) -> Vec<ContainerNic> {
+    let nics = nics.iter().enumerate();
+    nics.map(|(index, nic)| ContainerNic {
+        id: format!("net{index}"),
+        mac: generate_mac(),
+        bridge: nic.bridge.clone(),
+        vlan: nic.vlan,
+        address: nic.address.clone(),
+    })
+    .collect()
 }
 
 #[derive(Deserialize)]
@@ -151,6 +154,7 @@ pub(super) async fn read_stack_secrets(
         let password = read_secret(state, project_id, id, SecretKind::RegistryPassword).await?;
         resolved.registry_passwords.insert(id, password);
     }
+    resolved.folders = state.stack_folders(project_id, stack)?;
     Ok(resolved)
 }
 

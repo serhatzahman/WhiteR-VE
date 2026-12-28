@@ -13,8 +13,8 @@ use whiter_core::{
 };
 use whiter_storage::process::run;
 use whiter_storage::{
-    KEY_SECRET, Pool, PoolSpec, Receiver, Relay, Volume, VolumeAccess, VolumeState, image,
-    image_options,
+    CopySource, KEY_SECRET, Pool, PoolSpec, Receiver, Relay, Volume, VolumeAccess, VolumeState,
+    image, image_options,
 };
 
 type TestError = Box<dyn std::error::Error>;
@@ -35,7 +35,11 @@ fn qemu_io() -> PathBuf {
 
 /// Runs a `qemu-io` command such as `write -P 7 0 1M` on a volume.
 async fn io(volume: &Volume, key: Option<&str>, command: &str) -> TestResult {
-    let node = image_options(&volume.blockdev("test", 1, key.is_some())?);
+    io_within(volume, 1, key, command).await
+}
+
+async fn io_within(volume: &Volume, size_gib: u32, key: Option<&str>, command: &str) -> TestResult {
+    let node = image_options(&volume.blockdev("test", size_gib, key.is_some())?);
     let secret = format!("secret,id={KEY_SECRET},file=/dev/stdin");
     let mut args = vec!["--image-opts", "-c", command];
     if key.is_some() {
@@ -104,6 +108,10 @@ async fn exercise(location: &str) -> TestResult {
 
     for (name, key) in [(linked, None), (encrypted, Some(KEY))] {
         snapshots(&pool, name, key).await?;
+    }
+
+    for key in [None, Some(KEY)] {
+        growth(&pool, key).await?;
     }
 
     transfer(pool, &[(base, None), (encrypted, Some(KEY))]).await?;
@@ -186,6 +194,74 @@ async fn snapshots(pool: &Pool, name: &str, key: Option<&str>) -> TestResult {
         io(&volume, key, "write -P 7 1M 1M").await?;
     }
     // Otherwise it goes together with its volume.
+    Ok(())
+}
+
+/// Volumes grow without losing anything, and what was taken from them before stays usable.
+async fn growth(pool: &Pool, key: Option<&str>) -> TestResult {
+    let (name, copy) = ("906-t-disk0", "907-t-disk0");
+    pool.delete(copy).await?;
+    pool.delete(name).await?;
+    pool.create(name, 1, None, key).await?;
+    let volume = pool.volume(name);
+    let access = |size_gib| VolumeAccess {
+        name,
+        size_gib,
+        key,
+    };
+    io(&volume, key, "write -P 5 1M 1M").await?;
+    io(&volume, key, "write -P 6 1073741312 512").await?;
+    pool.take_snapshot(access(1), "small").await?;
+    io(&volume, key, "write -P 7 1M 1M").await?;
+
+    // Repeating it changes nothing, and nothing ever becomes smaller.
+    for size_gib in [2, 2, 1] {
+        pool.grow(access(size_gib)).await?;
+    }
+    io_within(&volume, 2, key, "read -P 7 1M 1M").await?;
+    io_within(&volume, 2, key, "read -P 6 1073741312 512").await?;
+    io_within(&volume, 2, key, "write -P 8 2147483136 512").await?;
+    io_within(&volume, 2, key, "read -P 8 2147483136 512").await?;
+    pool.take_snapshot(access(2), "large").await?;
+
+    if key.is_none() {
+        // Filling an encrypted volume takes long, so only one of them is.
+        for (snapshot, expected, size_gib, key) in
+            [("small", 5, 2, Some(KEY)), ("large", 7, 3, None)]
+        {
+            let source = CopySource {
+                pool,
+                name,
+                snapshot: Some(snapshot),
+            };
+            pool.create_copy(copy, size_gib, source, key).await?;
+            let copied = pool.volume(copy);
+            let read = format!("read -P {expected} 1M 1M");
+            io_within(&copied, size_gib, key, &read).await?;
+            io_within(&copied, size_gib, key, "read -P 6 1073741312 512").await?;
+            let last = (u64::from(size_gib) << 30) - 512;
+            io_within(&copied, size_gib, key, &format!("read {last} 512")).await?;
+            pool.delete(copy).await?;
+        }
+        let source = CopySource {
+            pool,
+            name,
+            snapshot: None,
+        };
+        pool.create_copy(copy, 2, source, None).await?;
+        io_within(&pool.volume(copy), 2, None, "read -P 8 2147483136 512").await?;
+        pool.delete(copy).await?;
+        // Nothing of the views is left.
+        assert_eq!(pool.list("907-").await?.len(), 0);
+    }
+
+    // An older snapshot brings its content back, but not its size.
+    pool.delete_snapshot(access(2), "large").await?;
+    pool.check_restore(access(2), "small").await?;
+    pool.restore_snapshot(access(2), "small").await?;
+    io_within(&volume, 2, key, "read -P 5 1M 1M").await?;
+    io_within(&volume, 2, key, "write -P 9 2147483136 512").await?;
+    pool.delete(name).await?;
     Ok(())
 }
 

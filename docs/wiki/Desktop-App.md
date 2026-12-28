@@ -30,6 +30,10 @@ cargo run --release -p whiter-desktop
 <td width="50%" align="center"><img src="images/en/desktop-overview-light.webp" alt="Light theme"><br><sub>Light theme</sub></td>
 </tr></table>
 
+## Installing it
+
+The [releases](https://github.com/serhatzahman/WhiteR-VE/releases) have ready packages: `.msi` for Windows 10 and 11, `.deb` for Debian and Ubuntu, and an `.AppImage` that runs without an installation. They are not signed by an authority, so Windows warns before the installation: **More info > Run anyway**.
+
 ## Consoles
 
 ![Consoles of all running workloads](images/en/desktop-consoles.webp)
@@ -40,9 +44,17 @@ Every console is a window of its own, so that several fit on several monitors.
 - **Terminal** is the serial console of a VM, or a shell in a container or in a service of a stack. A VM shows something there only if its system uses the first serial port (`console=ttyS0` for Linux).
 - **Remote desktop** connects directly to an RDP server at an address that the computer can reach. An unknown certificate has to be accepted once.
 
+### Sound and clipboard
+
+Both are switched on and off with the buttons at the top of the window.
+
+- **Sound** of a VM and of a remote desktop is played on this computer.
+- **Clipboard**: text that is copied here can be pasted there, and the other way round. A VM needs a small program for it: `spice-vdagent` on Linux (many distributions with a desktop have it already), and the [SPICE guest tools](https://www.spice-space.org/download.html) on Windows. A remote desktop needs nothing.
+- VMs that were already running before an update get both after they have been shut down and started again. A restart from within the guest is not enough.
+
 For programs: `POST /workloads/{vmid}/display` needs an approval for `workload.exec` and returns a ticket for one connection to `/api/v1/display?ticket=...`, which carries the RFB protocol in binary frames. The audit log records when a screen was opened and closed.
 
-## Packages
+## Building packages
 
 ```bash
 scripts/package-desktop-linux.sh       # target/packages: .deb and .AppImage
@@ -52,14 +64,15 @@ scripts/package-desktop-linux.sh       # target/packages: .deb and .AppImage
 powershell -ExecutionPolicy Bypass -File scripts\package-desktop-windows.ps1   # target\packages: .msi
 ```
 
-Packages for Linux run on systems that are at least as new as the one that builds them. They are not signed. Windows therefore warns before the installation, until the `.msi` is signed with a certificate.
+Packages for Linux run on systems that are at least as new as the one that builds them. Sign the `.msi` with a certificate of your own if you hand it out.
 
 ## Limits to know
 
-- There is no SPICE. The screen of a VM comes through `whiterd` instead, without sound, shared clipboard, or USB redirection.
-- Remote desktop has no sound, shared clipboard, or drives. Several monitors mean several windows, not one session across all of them.
+- USB devices of the computer cannot be passed on to a VM, and there is no microphone.
+- The clipboard only takes text, up to about 1 MB.
+- A VM with sound and clipboard cannot move, while it runs, to a host whose version is older than 0.6.0.
+- Remote desktop has no drives. Several monitors mean several windows, not one session across all of them.
 - **Restart** shuts a VM down and starts it again, so the program has to stay open until then.
-- The API has no list of accounts, so accounts are disabled by name.
 - Firewall rules of single workloads are changed with `whiterctl` or a description.
 - On Linux the login can be kept only if a service such as GNOME Keyring or KWallet runs.
 

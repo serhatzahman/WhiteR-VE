@@ -1,5 +1,6 @@
 // Builds elements. Text from the server only ever becomes text, never markup.
 
+import { percent } from './format.js';
 import icons from './icons.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -117,6 +118,18 @@ export function meter(share, tone = '') {
   const bar = h('span', { class: `meter-fill ${tone}` });
   bar.style.width = `${Math.max(0, Math.min(100, share || 0))}%`;
   return h('span', { class: 'meter', 'aria-hidden': 'true' }, bar);
+}
+
+/** What it is, how much, and its share as a number and a bar. */
+export function amount(name, words, share, { tone = '', text } = {}) {
+  const hasShare = Number.isFinite(share);
+  return h('div', { class: 'amount', key: name }, h('dt', null, h('strong', null, name), words && h('span', null, words)),
+    h('dd', { class: tone ? `${tone}-text` : null }, text ?? (hasShare ? percent(share) : '')), hasShare && meter(share, tone));
+}
+
+/** A card with the values of one thing, beside what the page is about. */
+export function values(title, ...parts) {
+  return h('aside', { class: 'card values', 'aria-label': title }, h('h2', null, title), parts);
 }
 
 /** The top of a page. Its actions concern the whole page. */

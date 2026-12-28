@@ -13,10 +13,14 @@ use crate::theme::{self, Tokens, faded};
 
 pub type View<'a> = Element<'a, Message>;
 
-pub const RADIUS: f32 = 10.0;
-pub const CONTROL_RADIUS: f32 = 6.0;
+pub const RADIUS: f32 = 14.0;
+const FLOAT_RADIUS: f32 = 12.0;
+const DIALOG_RADIUS: f32 = 16.0;
+pub const CONTROL_RADIUS: f32 = 8.0;
 /// Between a card and what is in it.
-pub const INSET: f32 = 20.0;
+pub const INSET: f32 = 16.0;
+/// Of one line in a control, which is twice as high.
+pub const LINE: text::LineHeight = text::LineHeight::Absolute(iced::Pixels(18.0));
 /// Room for the scroll bar on the right side of every page.
 pub const BAR: f32 = 14.0;
 /// Between two cards.
@@ -68,24 +72,24 @@ impl<'a> Ui<'a> {
     }
 
     pub fn title(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 15.0, theme::STRONG, self.tokens.text)
+        self.label(content, 16.0, theme::STRONG, self.tokens.text)
     }
 
     /// What a page is about.
     pub fn heading(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 22.0, theme::BOLD, self.tokens.text)
+        self.label(content, 22.0, theme::STRONG, self.tokens.text)
     }
 
     pub fn body(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 13.5, theme::TEXT, self.tokens.secondary)
+        self.label(content, 14.0, theme::TEXT, self.tokens.secondary)
     }
 
     pub fn name(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 13.5, theme::MEDIUM, self.tokens.text)
+        self.label(content, 14.0, theme::MEDIUM, self.tokens.text)
     }
 
     pub fn small(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 12.5, theme::TEXT, self.tokens.muted)
+        self.label(content, 13.0, theme::TEXT, self.tokens.muted)
     }
 
     pub fn mono(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
@@ -102,11 +106,11 @@ impl<'a> Ui<'a> {
 
     pub fn dot(&self, color: Color) -> View<'a> {
         container(Space::new())
-            .width(8)
-            .height(8)
+            .width(7)
+            .height(7)
             .style(move |_| container::Style {
                 background: Some(color.into()),
-                border: Border::default().rounded(4),
+                border: Border::default().rounded(3.5),
                 ..container::Style::default()
             })
             .into()
@@ -115,28 +119,17 @@ impl<'a> Ui<'a> {
     /// A state with its name, because colors alone do not tell enough.
     pub fn state(&self, tone: Tone, name: String) -> View<'a> {
         let color = match tone {
-            Tone::Ok | Tone::Accent => self.tokens.secondary,
-            other => self.tone(other),
+            Tone::Warn | Tone::Err => self.tone(tone),
+            _ => self.tokens.secondary,
         };
-        row![self.mark(tone), self.small(name).color(color)]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into()
-    }
-
-    /// Hollow for what does not run.
-    pub fn mark(&self, tone: Tone) -> View<'a> {
-        let color = self.tone(tone);
-        if tone != Tone::Neutral {
-            return self.dot(color);
-        }
-        container(Space::new())
-            .width(8)
-            .height(8)
-            .style(move |_| container::Style {
-                border: Border::default().rounded(4).width(1.5).color(color),
-                ..container::Style::default()
-            })
+        let fill = faded(self.tokens.text, 0.09);
+        let name = self.small(name).color(color).wrapping(text::Wrapping::None);
+        let content = row![self.dot(self.tone(tone)), name]
+            .spacing(6)
+            .align_y(Alignment::Center);
+        container(content)
+            .padding(Padding::from([2, 10]).left(8))
+            .style(move |_| framed(fill, Color::TRANSPARENT, 11.0))
             .into()
     }
 
@@ -156,11 +149,15 @@ impl<'a> Ui<'a> {
         about: Option<View<'a>>,
         actions: Vec<View<'a>>,
     ) -> View<'a> {
-        let mut name = column![self.heading(name)].spacing(4);
+        let mut name = row![self.heading(name)]
+            .spacing(12)
+            .align_y(Alignment::Center);
         if let Some(about) = about {
-            name = name.push(about);
+            // Both stand on the same line.
+            name = name.push(container(about).padding(Padding::ZERO.top(3)));
         }
-        let mut head = row![name.width(Length::Fill)].spacing(8);
+        let name = container(name.wrap().vertical_spacing(2)).width(Length::Fill);
+        let mut head = row![name].spacing(8).align_y(Alignment::Center);
         for action in actions {
             head = head.push(action);
         }
@@ -169,9 +166,9 @@ impl<'a> Ui<'a> {
 
     /// A symbol in a small square.
     pub fn tile(&self, icon: Icon, color: Color) -> View<'a> {
-        let fill = self.tokens.elevated;
+        let fill = self.tokens.pressed;
         container(self.icon(icon, 16.0, color))
-            .center(32)
+            .center(34)
             .style(move |_| container::Style {
                 background: Some(fill.into()),
                 border: Border::default().rounded(CONTROL_RADIUS),
@@ -193,18 +190,26 @@ impl<'a> Ui<'a> {
         self.card(column![head, content.into()].spacing(14))
     }
 
+    /// The name of a network in its own color.
+    pub fn plate(&self, name: String, color: Color) -> View<'a> {
+        let fill = faded(color, 0.14);
+        let name = self.label(name, 13.0, theme::MEDIUM, color);
+        container(name.wrapping(text::Wrapping::None))
+            .padding(Padding::from([2, 8]))
+            .style(move |_| framed(fill, Color::TRANSPARENT, 6.0))
+            .into()
+    }
+
     pub fn badge(&self, content: impl text::IntoFragment<'a>, tone: Tone) -> View<'a> {
         let color = match tone {
             Tone::Neutral => self.tokens.secondary,
             other => self.tone(other),
         };
-        let (fill, line) = match tone {
-            Tone::Neutral => (self.tokens.elevated, self.tokens.border),
-            _ => (faded(color, 0.10), faded(color, 0.35)),
-        };
-        container(self.label(content, 11.5, theme::MEDIUM, color))
+        let fill = faded(self.tone(tone), 0.14);
+        let content = self.label(content, 13.0, theme::MEDIUM, color);
+        container(content.wrapping(text::Wrapping::None))
             .padding(Padding::from([2, 8]))
-            .style(move |_| framed(fill, line, 4.0))
+            .style(move |_| framed(fill, Color::TRANSPARENT, 6.0))
             .into()
     }
 
@@ -217,13 +222,14 @@ impl<'a> Ui<'a> {
         message: Option<Message>,
     ) -> View<'a> {
         let color = self.button_text(kind, message.is_some());
-        let label = text(label).size(13).font(theme::MEDIUM).color(color);
+        let label = text(label).size(14).font(theme::MEDIUM).color(color);
+        let label = label.line_height(LINE).wrapping(text::Wrapping::None);
         let mut content = row![].spacing(7).align_y(Alignment::Center);
         if let Some(icon) = icon {
-            content = content.push(icon.view(15.0, color));
+            content = content.push(icon.view(16.0, color));
         }
         button(content.push(label))
-            .padding(Padding::from([7, 12]))
+            .padding(Padding::from([9, 14]))
             .style(self.button_style(kind))
             .on_press_maybe(message)
             .into()
@@ -243,23 +249,31 @@ impl<'a> Ui<'a> {
 
     /// Only a symbol, so that its meaning appears next to the pointer.
     pub fn icon_button(&self, icon: Icon, hint: String, message: Option<Message>) -> View<'a> {
-        let color = match message {
-            Some(_) => self.tokens.secondary,
-            None => faded(self.tokens.muted, 0.4),
-        };
-        let button = button(icon.view(15.0, color))
-            .padding(7)
-            .style(self.button_style(Kind::Ghost))
+        self.icon_button_of(Kind::Ghost, icon, hint, message)
+    }
+
+    /// Beside other buttons it looks like them.
+    pub fn icon_button_of(
+        &self,
+        kind: Kind,
+        icon: Icon,
+        hint: String,
+        message: Option<Message>,
+    ) -> View<'a> {
+        let color = self.button_text(kind, message.is_some());
+        let button = button(icon.view(16.0, color))
+            .padding(10)
+            .style(self.button_style(kind))
             .on_press_maybe(message);
         self.with_hint(button, hint)
     }
 
     pub fn with_hint(&self, content: impl Into<View<'a>>, hint: String) -> View<'a> {
         let tokens = self.tokens;
-        let hint = container(self.label(hint, 12.5, theme::TEXT, tokens.secondary))
+        let hint = container(self.label(hint, 13.0, theme::TEXT, tokens.secondary))
             .padding(Padding::from([5, 9]))
             .max_width(320)
-            .style(move |_| framed(tokens.elevated, tokens.platinum, 6.0));
+            .style(move |_| framed(tokens.float, tokens.float_line, CONTROL_RADIUS));
         tooltip(content, hint, tooltip::Position::Bottom)
             .gap(4)
             .into()
@@ -289,16 +303,16 @@ impl<'a> Ui<'a> {
             let is_disabled = matches!(status, button::Status::Disabled);
             let (fill, line) = match kind {
                 Kind::Primary if is_disabled => (faded(tokens.accent, 0.35), Color::TRANSPARENT),
-                Kind::Primary if is_hot => (faded(tokens.accent, 0.85), Color::TRANSPARENT),
+                Kind::Primary if is_hot => (faded(tokens.accent, 0.88), Color::TRANSPARENT),
                 Kind::Primary => (tokens.accent, Color::TRANSPARENT),
-                Kind::Secondary if is_disabled => (tokens.surface, tokens.border),
-                Kind::Secondary if is_hot => (tokens.elevated, tokens.muted),
-                Kind::Secondary => (tokens.surface, tokens.platinum),
-                Kind::Ghost if is_hot => (tokens.elevated, Color::TRANSPARENT),
+                Kind::Secondary if is_disabled => (faded(tokens.button, 0.5), tokens.button_line),
+                Kind::Secondary if is_hot => (tokens.button_hot, tokens.button_line),
+                Kind::Secondary => (tokens.button, tokens.button_line),
+                Kind::Ghost if is_hot => (faded(tokens.text, 0.09), Color::TRANSPARENT),
                 Kind::Ghost => (Color::TRANSPARENT, Color::TRANSPARENT),
-                Kind::Danger if is_disabled => (Color::TRANSPARENT, faded(tokens.err, 0.2)),
-                Kind::Danger if is_hot => (faded(tokens.err, 0.12), tokens.err),
-                Kind::Danger => (Color::TRANSPARENT, faded(tokens.err, 0.45)),
+                Kind::Danger if is_disabled => (faded(tokens.err, 0.07), Color::TRANSPARENT),
+                Kind::Danger if is_hot => (faded(tokens.err, 0.22), Color::TRANSPARENT),
+                Kind::Danger => (faded(tokens.err, 0.14), Color::TRANSPARENT),
             };
             button::Style {
                 background: Some(fill.into()),
@@ -317,23 +331,19 @@ impl<'a> Ui<'a> {
         let tokens = self.tokens;
         let pills = choices.into_iter().map(|(label, is_active, message)| {
             let color = if is_active { tokens.text } else { tokens.muted };
-            button(text(label).size(13).font(theme::MEDIUM).color(color))
-                .padding(Padding::from([5, 12]))
+            let label = text(label).size(13).font(theme::MEDIUM).color(color);
+            button(label.line_height(LINE).wrapping(text::Wrapping::None))
+                .padding(Padding::from([6, 11]))
                 .style(move |_, status| {
                     let is_hot = matches!(status, button::Status::Hovered);
                     let fill = match (is_active, is_hot) {
-                        (true, _) => tokens.surface,
-                        (false, true) => faded(tokens.platinum, 0.3),
+                        (true, _) => tokens.segment,
+                        (false, true) => faded(tokens.text, 0.06),
                         (false, false) => Color::TRANSPARENT,
-                    };
-                    let line = if is_active {
-                        tokens.platinum
-                    } else {
-                        Color::TRANSPARENT
                     };
                     button::Style {
                         background: Some(fill.into()),
-                        border: Border::default().rounded(6).width(1).color(line),
+                        border: Border::default().rounded(6),
                         ..button::Style::default()
                     }
                 })
@@ -341,8 +351,8 @@ impl<'a> Ui<'a> {
                 .into()
         });
         container(row(pills).spacing(2))
-            .padding(2)
-            .style(move |_| framed(tokens.elevated, tokens.elevated, CONTROL_RADIUS))
+            .padding(3)
+            .style(move |_| framed(tokens.pressed, Color::TRANSPARENT, 9.0))
             .into()
     }
 
@@ -361,8 +371,8 @@ impl<'a> Ui<'a> {
                     background: Some(mark.into()),
                     ..container::Style::default()
                 });
-            let name = text(name).size(13.5).font(theme::MEDIUM);
-            let tab = column![container(name).padding(Padding::from([9, 0])), mark];
+            let name = text(name).size(14).font(theme::MEDIUM).line_height(LINE);
+            let tab = column![container(name).padding(Padding::from([10, 11])), mark];
             button(container(tab).width(Length::Shrink))
                 .padding(0)
                 .style(move |_, status| button::Style {
@@ -377,7 +387,7 @@ impl<'a> Ui<'a> {
                 .into()
         });
         let line = container(self.line()).padding(Padding::ZERO.right(BAR));
-        column![row(tabs).spacing(24), line].into()
+        column![row(tabs).spacing(4), line].into()
     }
 
     /// A row that can be selected as a whole.
@@ -394,8 +404,8 @@ impl<'a> Ui<'a> {
             .style(move |_, status| {
                 let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 let fill = match (is_active, is_hot) {
-                    (true, _) => tokens.elevated,
-                    (false, true) => faded(tokens.elevated, 0.6),
+                    (true, _) => tokens.pressed,
+                    (false, true) => faded(tokens.text, 0.06),
                     (false, false) => Color::TRANSPARENT,
                 };
                 button::Style {
@@ -414,15 +424,15 @@ impl<'a> Ui<'a> {
     }
 
     pub fn bar_of(&self, share: f32, color: Color, width: impl Into<Length>) -> View<'a> {
-        let track = self.tokens.border;
+        let track = self.tokens.track;
         let share = if share.is_finite() { share } else { 0.0 };
         container(
             progress_bar(0.0..=1.0, share.clamp(0.0, 1.0))
-                .girth(4)
+                .girth(5)
                 .style(move |_| progress_bar::Style {
                     background: track.into(),
                     bar: color.into(),
-                    border: Border::default().rounded(2),
+                    border: Border::default().rounded(2.5),
                 }),
         )
         .width(width)
@@ -438,8 +448,9 @@ impl<'a> Ui<'a> {
         let tokens = self.tokens;
         text_input(placeholder, value)
             .on_input(on_input)
-            .size(13.5)
-            .padding(Padding::from([7, 11]))
+            .size(14)
+            .line_height(LINE)
+            .padding(Padding::from([9, 12]))
             .style(move |_, status| {
                 let line = match status {
                     text_input::Status::Focused { .. } => tokens.accent,
@@ -447,7 +458,7 @@ impl<'a> Ui<'a> {
                     _ => tokens.platinum,
                 };
                 text_input::Style {
-                    background: tokens.canvas.into(),
+                    background: tokens.surface.into(),
                     border: Border::default()
                         .rounded(CONTROL_RADIUS)
                         .width(1)
@@ -460,6 +471,16 @@ impl<'a> Ui<'a> {
             })
     }
 
+    /// An input that finds something on the page.
+    pub fn search(&self, value: &str, on_input: impl Fn(String) -> Message + 'a) -> View<'a> {
+        let input = self.input(&crate::say!(self, "search-workloads"), value, on_input);
+        let input = input.padding(Padding::from([9, 12]).left(34));
+        let icon = container(self.icon(Icon::Search, 16.0, self.tokens.muted))
+            .padding(Padding::ZERO.left(11))
+            .center_y(Length::Fill);
+        container(stack![input, icon]).width(272).into()
+    }
+
     pub fn toggle(
         &self,
         label: String,
@@ -469,8 +490,8 @@ impl<'a> Ui<'a> {
         let tokens = self.tokens;
         toggler(is_on)
             .label(label)
-            .text_size(13.5)
-            .size(18)
+            .text_size(14)
+            .size(20)
             .spacing(9)
             .on_toggle_maybe(on_toggle)
             .style(move |_, status| {
@@ -500,7 +521,10 @@ impl<'a> Ui<'a> {
     }
 
     pub fn line(&self) -> View<'a> {
-        let color = self.tokens.border;
+        self.line_of(self.tokens.border)
+    }
+
+    pub fn line_of(&self, color: Color) -> View<'a> {
         rule::horizontal(1)
             .style(move |_| rule::Style {
                 color,
@@ -514,14 +538,16 @@ impl<'a> Ui<'a> {
     /// For lists that have nothing in them.
     pub fn empty(&self, icon: Icon, message: String) -> View<'a> {
         let content = column![
-            self.icon(icon, 26.0, self.tokens.platinum),
-            self.small(message).align_x(Alignment::Center),
+            self.icon(icon, 22.0, self.tokens.muted),
+            self.body(message)
+                .color(self.tokens.muted)
+                .align_x(Alignment::Center),
         ]
-        .spacing(10)
+        .spacing(12)
         .align_x(Alignment::Center);
         container(content)
             .center_x(Length::Fill)
-            .padding(Padding::from([26, 16]))
+            .padding(Padding::from([36, 16]))
             .into()
     }
 
@@ -560,7 +586,7 @@ impl<'a> Ui<'a> {
         let mut list = column![];
         for (index, entry) in entries.into_iter().enumerate() {
             if index > 0 {
-                list = list.push(self.line());
+                list = list.push(self.line_of(self.tokens.hairline));
             }
             list = list.push(entry);
         }
@@ -570,7 +596,10 @@ impl<'a> Ui<'a> {
     /// Two columns with names and values.
     pub fn facts(&self, facts: Vec<(String, String)>) -> View<'a> {
         let facts = facts.into_iter();
-        let facts = facts.map(|(name, value)| (name, self.name(value).into()));
+        let facts = facts.map(|(name, value)| {
+            let value = self.body(value).color(self.tokens.text);
+            (name, value.align_x(Alignment::End).into())
+        });
         self.fact_lines(facts.collect())
     }
 
@@ -580,25 +609,31 @@ impl<'a> Ui<'a> {
                 self.body(name)
                     .color(self.tokens.muted)
                     .width(Length::FillPortion(2)),
-                container(value).width(Length::FillPortion(3)),
+                container(value)
+                    .align_right(Length::FillPortion(3))
+                    .height(Length::Shrink),
             ];
-            let line = line.spacing(12).align_y(Alignment::Center);
-            container(line).padding(Padding::from([8, 0])).into()
+            container(line.spacing(12))
+                .padding(Padding::from([6, 0]))
+                .into()
         });
-        self.list(lines.collect())
+        column(lines).into()
     }
 
     /// How much of something is used, below its name and the amount.
-    pub fn meter(&self, name: String, value: String, share: f32, color: Color) -> View<'a> {
+    pub fn meter(&self, name: String, amount: String, share: f32) -> View<'a> {
+        let words = self.percent(share * 100.0);
         column![
             row![
-                self.small(name),
-                space::horizontal(),
-                self.name(value).size(13)
-            ],
-            self.bar_of(share, color, Length::Fill),
+                self.name(name),
+                self.small(amount).width(Length::Fill),
+                self.body(words).color(self.tokens.load_words(share)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            self.bar(share, Length::Fill),
         ]
-        .spacing(8)
+        .spacing(7)
         .width(Length::Fill)
         .into()
     }
@@ -623,15 +658,15 @@ impl<'a> Ui<'a> {
     pub fn notice(&self, icon: Icon, tone: Tone, content: String) -> View<'a> {
         let color = self.tone(tone);
         let line = row![
-            self.icon(icon, 15.0, color),
-            self.body(content).size(13).width(Length::Fill),
+            self.icon(icon, 16.0, color),
+            self.body(content).width(Length::Fill),
         ]
-        .spacing(9)
+        .spacing(10)
         .align_y(Alignment::Center);
         container(line)
             .padding(Padding::from([9, 12]))
             .width(Length::Fill)
-            .style(move |_| framed(faded(color, 0.07), faded(color, 0.3), CONTROL_RADIUS))
+            .style(move |_| framed(faded(color, 0.1), Color::TRANSPARENT, CONTROL_RADIUS))
             .into()
     }
 
@@ -673,7 +708,7 @@ impl<'a> Ui<'a> {
         on_leave: Message,
     ) -> View<'a> {
         let tokens = self.tokens;
-        let shade = if tokens.is_dark { 0.72 } else { 0.35 };
+        let shade = if tokens.is_dark { 0.7 } else { 0.45 };
         let panel = container(content)
             .max_width(width)
             .style(move |_| container::Style {
@@ -682,7 +717,7 @@ impl<'a> Ui<'a> {
                     offset: Vector::new(0.0, 12.0),
                     blur_radius: 40.0,
                 },
-                ..framed(tokens.surface, tokens.platinum, RADIUS)
+                ..framed(tokens.surface, tokens.float_line, DIALOG_RADIUS)
             });
         let layer = container(opaque(panel))
             .center(Length::Fill)
@@ -692,6 +727,19 @@ impl<'a> Ui<'a> {
                 ..container::Style::default()
             });
         stack![base.into(), opaque(mouse_area(layer).on_press(on_leave))].into()
+    }
+}
+
+/// Something that lies on top of the page.
+pub fn floating(tokens: Tokens) -> container::Style {
+    let shade = if tokens.is_dark { 0.5 } else { 0.14 };
+    container::Style {
+        shadow: Shadow {
+            color: faded(Color::BLACK, shade),
+            offset: Vector::new(0.0, 8.0),
+            blur_radius: 24.0,
+        },
+        ..framed(tokens.float, tokens.float_line, FLOAT_RADIUS)
     }
 }
 

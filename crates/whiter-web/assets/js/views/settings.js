@@ -3,11 +3,17 @@
 import { applyLook, ACCENTS, look } from '../prefs.js';
 import { render } from '../app.js';
 import { call, session } from '../api.js';
-import { button, fill, h, heading, list, pageHead, row, state } from '../dom.js';
+import { button, h, heading, list, row, state } from '../dom.js';
 import { mebibytes } from '../format.js';
 import { language, setLanguage, t } from '../i18n.js';
-import { data } from '../store.js';
-import { ask, operate, reveal } from '../work.js';
+import { data, load } from '../store.js';
+import { begin } from '../sso.js';
+import { announce, ask, explain, operate, reveal } from '../work.js';
+import notices from './alerts.js';
+import server from './machine.js';
+import users from './people.js';
+import { drop, tabbed } from './tabbed.js';
+import vault from './vault.js';
 
 const ACCESS = document.querySelector('meta[name="whiter-access"]')?.content ?? 'vpn';
 const ACCESS_TONE = { vpn: 'ok', lan: 'warn', off: 'muted' };
@@ -24,10 +30,10 @@ function choices(label, entries) {
 }
 
 function appearance() {
-  return h('section', { class: 'card form-stack' }, heading(t('web-look')),
+  return h('section', null, heading(t('web-look')), h('div', { class: 'card form-stack' },
     choices(t('theme'), [['dark', '#000000'], ['light', '#F2F5F9']].map(([theme, color]) => ({ text: t(`theme-${theme}`), color, isActive: look.theme === theme, choose: () => applyLook({ theme }) }))),
     choices(t('accent'), Object.entries(ACCENTS).map(([accent, colors]) => ({ text: t(`accent-${accent}`), color: colors[look.theme], isActive: look.accent === accent, choose: () => applyLook({ accent }) }))),
-    choices(t('language'), [['tr', 'Türkçe'], ['en', 'English']].map(([id, text]) => ({ text, isActive: language === id, choose: () => setLanguage(id) }))));
+    choices(t('language'), [['tr', 'Türkçe'], ['en', 'English']].map(([id, text]) => ({ text, isActive: language === id, choose: () => setLanguage(id) })))));
 }
 
 function protection() {
@@ -108,28 +114,29 @@ function editQuota(quota) {
   });
 }
 
-function build() {
-  const { user } = session.current;
-  const projects = h('div');
-  const policy = h('div');
-  const role = { admin: 'role-admin', operator: 'role-operator', read_only: 'role-read-only' }[user.role];
-  const account = h('section', null, heading(t('web-account')),
-    h('div', { class: 'line-list' }, row(user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor))),
-    h('p', { class: 'hint' }, t('web-more-in-client')));
-  let seen = '';
-  return {
-    element: h('div', { class: 'view' }, pageHead(t('web-tab-settings')), h('div', { class: 'columns' }, h('div', { class: 'view' }, appearance(), account, projects), policy)),
-    update() {
-      const now = JSON.stringify([data.quotas ?? null, data.health?.version]);
-      if (now === seen) return;
-      seen = now;
-      fill(policy, protection());
-      fill(projects, heading(t('projects'), session.isAdmin && button(t('add'), () => editQuota(null), { symbol: 'plus' })), list((data.quotas ?? []).map((quota) => row(
-        [h('span', null, quota.display_name || quota.project_id), h('span', { class: 'quiet' }, quota.project_id)],
-        [`${quota.max_vcpus} vCPU`, mebibytes(quota.max_memory_mib), `${quota.max_storage_gib} GB`, quota.allowed_vlans?.length && `VLAN ${quota.allowed_vlans.join(', ')}`].filter(Boolean).join(' · '),
-        session.isAdmin && button(t('edit'), () => editQuota(quota)))), t('projects-empty')));
-    },
-  };
+/** The account at Google or a company that also opens this one. */
+function otherAccount({ username }) {
+  const name = data.ssoOffer?.name;
+  const link = (data.ssoLinks ?? []).find((one) => one.username === username);
+  if (!name && !link) return null;
+  const connect = () => begin(['auth', 'sso', 'links'], name, () => load('ssoLinks')).catch((error) => announce(explain(error), { tone: 'err' }));
+  return row(name ?? t('sso'), link ? [t('connected'), link.email].filter(Boolean).join(' · ') : t('sso-connect-note'),
+    link ? button(t('sso-disconnect'), () => drop(name ?? link.email ?? username, ['auth', 'sso', 'links', link.id], ['ssoLinks'], t('sso-disconnect-note'))) : button(t('sso-connect'), connect));
 }
 
-export default { build, topics: ['quotas', 'health'] };
+function general() {
+  const { user } = session.current;
+  const role = { admin: 'role-admin', operator: 'role-operator', read_only: 'role-read-only' }[user.role];
+  const account = h('section', null, heading(t('web-account')),
+    h('div', { class: 'line-list' }, row(user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor)), otherAccount(user)));
+  const projects = h('section', null, heading(t('projects'), session.isAdmin && button(t('add'), () => editQuota(null), { symbol: 'plus' })), list((data.quotas ?? []).map((quota) => row(
+    [h('span', null, quota.display_name || quota.project_id), h('span', { class: 'quiet' }, quota.project_id)],
+    [`${quota.max_vcpus} vCPU`, mebibytes(quota.max_memory_mib), `${quota.max_storage_gib} GB`, quota.allowed_vlans?.length && `VLAN ${quota.allowed_vlans.join(', ')}`].filter(Boolean).join(' · '),
+    session.isAdmin && button(t('edit'), () => editQuota(quota)))), t('projects-empty')));
+  return h('div', { class: 'columns' }, h('div', { class: 'view' }, appearance(), account, projects), protection());
+}
+
+export default {
+  ...tabbed('settings', 'web-tab-settings', { general: { label: 'web-general', topics: ['quotas', 'health', 'ssoOffer', 'ssoLinks'], show: general }, users, notices, vault, server }),
+  topics: ['quotas', 'health', 'ssoOffer', 'ssoLinks'],
+};

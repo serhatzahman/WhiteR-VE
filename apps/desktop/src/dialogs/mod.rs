@@ -3,7 +3,9 @@
 pub mod apps;
 mod backup;
 mod create;
+mod hosts;
 mod network;
+pub mod people;
 mod settings;
 mod workload;
 
@@ -38,7 +40,8 @@ pub enum Dialog {
     Isolate(u32),
     Rescue(u32),
     Template(u32),
-    Clone(u32),
+    /// As it is, or as it was at the time of a snapshot.
+    Clone(u32, Option<String>),
     /// To a certain host, if it was dropped there.
     Migrate(u32, Option<String>),
     Policy(u32),
@@ -47,6 +50,7 @@ pub enum Dialog {
     /// Device, and whether it is a disk whose content is lost.
     Detach(u32, String, bool),
     MoveDisk(u32, String),
+    GrowDisk(u32, String),
     Memory(u32),
     Limits(u32),
     BackUp(u32),
@@ -85,7 +89,13 @@ pub enum Dialog {
     DeleteToken(Uuid, String),
 
     User,
-    DisableUser,
+    EditUser(String),
+    ResetUser(String),
+    DisableUser(String),
+    Sso,
+    RemoveSso(String),
+    /// With the name of the account.
+    Disconnect(String, String),
     /// Of a project, or of a new one.
     Quota(Option<String>),
     Secret,
@@ -100,6 +110,17 @@ pub enum Dialog {
     DeleteBootEnvironment(String),
     Upload,
     DeleteFile(String, String),
+
+    /// The one of a host with a name, or a new one.
+    Share(Option<(String, String)>),
+    RemoveShare(String, String),
+    ShareAccount(Option<(String, String)>),
+    RemoveShareAccount(String, String),
+    Mail,
+    RemoveMail,
+    Ups,
+    RemoveUps,
+    InstallUpdate(String),
 }
 
 impl Dialog {
@@ -112,12 +133,18 @@ impl Dialog {
                 Topic::Pools,
                 Topic::Networks,
             ],
-            Self::InstallApp(_) => &[Topic::Apps, Topic::Pools],
+            Self::InstallApp(_) => &[Topic::Apps, Topic::Pools, Topic::Shares],
+            Self::Clone(..) => &[Topic::Installed],
             Self::Rescue(_) => &[Topic::Library, Topic::Catalog],
             Self::Attach(_) => &[Topic::Pools, Topic::Networks],
             Self::MoveDisk(..) | Self::Benchmark(_) => &[Topic::Pools],
             Self::BackUp(_) | Self::CopyRepository(_) | Self::Plan => &[Topic::Repositories],
             Self::EnergyPrice => &[Topic::Energy],
+            Self::User | Self::Sso => &[Topic::Sso],
+            Self::EditUser(_) | Self::ResetUser(_) | Self::DisableUser(_) => &[Topic::Users],
+            Self::Share(_) => &[Topic::Shares, Topic::ShareAccounts],
+            Self::Mail => &[Topic::Mail],
+            Self::Ups => &[Topic::Ups],
             _ => &[],
         }
     }
@@ -138,13 +165,14 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
         Dialog::Isolate(vmid) => maker.isolate(*vmid),
         Dialog::Rescue(vmid) => maker.rescue(*vmid),
         Dialog::Template(vmid) => maker.template(*vmid),
-        Dialog::Clone(vmid) => maker.clone_template(*vmid),
+        Dialog::Clone(vmid, snapshot) => maker.clone_workload(*vmid, snapshot.as_deref()),
         Dialog::Migrate(vmid, to) => maker.migrate(*vmid, to.as_deref()),
         Dialog::Policy(vmid) => maker.policy(*vmid),
         Dialog::Delete(vmid) => maker.delete(*vmid),
         Dialog::Attach(vmid) => maker.attach(*vmid),
         Dialog::Detach(vmid, device, is_disk) => maker.detach(*vmid, device, *is_disk),
         Dialog::MoveDisk(vmid, disk) => maker.move_disk(*vmid, disk),
+        Dialog::GrowDisk(vmid, disk) => maker.grow_disk(*vmid, disk),
         Dialog::Memory(vmid) => maker.memory(*vmid),
         Dialog::Limits(vmid) => maker.limits(*vmid),
         Dialog::BackUp(vmid) => maker.back_up(*vmid),
@@ -189,7 +217,20 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
         }
 
         Dialog::User => Some(maker.user()),
-        Dialog::DisableUser => Some(maker.disable_user()),
+        Dialog::EditUser(name) => maker.edit_user(name),
+        Dialog::ResetUser(name) => maker.reset_user(name),
+        Dialog::DisableUser(name) => maker.disable_user(name),
+        Dialog::Sso => Some(maker.sso()),
+        Dialog::RemoveSso(name) => {
+            let request = ApiRequest::new(Method::DELETE, &["auth", "sso", "settings"]);
+            let note = say!(maker.ui, "sso-remove-note");
+            Some(maker.drop(name, note, request, &[Topic::Sso, Topic::SsoOffer]))
+        }
+        Dialog::Disconnect(id, name) => {
+            let request = ApiRequest::new(Method::DELETE, &["auth", "sso", "links", id]);
+            let note = say!(maker.ui, "sso-disconnect-note");
+            Some(maker.drop(name, note, request, &[Topic::SsoLinks]))
+        }
         Dialog::Quota(project) => Some(maker.quota(project.as_deref())),
         Dialog::Secret => Some(maker.secret()),
         Dialog::DeleteSecret(id, name) => {
@@ -216,7 +257,30 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
         Dialog::DeleteFile(kind, name) => {
             Some(maker.remove(&["library", kind, name], name, Topic::Library))
         }
+
+        Dialog::Share(known) => maker.share(both(known)),
+        Dialog::RemoveShare(node, name) => Some(maker.remove_share(node, name)),
+        Dialog::ShareAccount(known) => Some(maker.share_account(both(known))),
+        Dialog::RemoveShareAccount(node, name) => Some(maker.remove_share_account(node, name)),
+        Dialog::Mail => Some(maker.mail()),
+        Dialog::RemoveMail => {
+            let name = say!(maker.ui, "mail");
+            Some(maker.remove(&["notices", "mail"], &name, Topic::Mail))
+        }
+        Dialog::Ups => Some(maker.ups()),
+        Dialog::RemoveUps => {
+            let request = ApiRequest::new(Method::DELETE, &["host", "ups"]);
+            let request = request.on(app.host.as_deref());
+            let note = say!(maker.ui, "ups-remove-note");
+            Some(maker.drop(&say!(maker.ui, "ups"), note, request, &[Topic::Ups]))
+        }
+        Dialog::InstallUpdate(version) => Some(maker.install_update(version)),
     }
+}
+
+fn both(known: &Option<(String, String)>) -> Option<(&str, &str)> {
+    let known = known.as_ref();
+    known.map(|(left, right)| (left.as_str(), right.as_str()))
 }
 
 struct Maker<'a> {
@@ -253,20 +317,19 @@ impl<'a> Maker<'a> {
 
     /// Something that can be made again.
     fn remove(&self, path: &[&str], name: &str, topic: Topic) -> Form {
-        let title = say!(self.ui, "remove-title", name = name);
         let mut request = ApiRequest::new(Method::DELETE, path);
         if matches!(topic, Topic::Library | Topic::Environments | Topic::Tailnet) {
             request = request.on(self.app.host.as_deref());
         }
-        let operation = Operation::new(title.clone(), Call::Plain(request)).outdates(&[topic]);
-        let note = say!(self.ui, "remove-note");
-        self.confirm(
-            Icon::Trash2,
-            title,
-            note,
-            say!(self.ui, "remove"),
-            operation,
-        )
+        self.drop(name, say!(self.ui, "remove-note"), request, &[topic])
+    }
+
+    /// Something whose loss has other consequences.
+    fn drop(&self, name: &str, note: String, request: ApiRequest, topics: &[Topic]) -> Form {
+        let title = say!(self.ui, "remove-title", name = name);
+        let operation = Operation::new(title.clone(), Call::Plain(request)).outdates(topics);
+        let submit = say!(self.ui, "remove");
+        self.confirm(Icon::Trash2, title, note, submit, operation)
     }
 
     fn projects(&self) -> Vec<Choice> {

@@ -41,6 +41,7 @@ import com.whiterve.android.bridge.Kind
 import com.whiterve.android.bridge.RestorePoint
 import com.whiterve.android.bridge.SourceFile
 import com.whiterve.android.bridge.StackService
+import com.whiterve.android.bridge.Status
 import com.whiterve.android.bridge.WorkloadDetails
 import com.whiterve.android.bridge.WorkloadItem
 import com.whiterve.android.data.Session
@@ -143,7 +144,7 @@ private fun Head(model: AppModel, session: Session, workload: WorkloadItem) = Co
 }
 
 private fun LazyListScope.summary(model: AppModel, session: Session, workload: WorkloadItem, details: WorkloadDetails?) {
-    item(key = "resources") { ResourcesCard(session, workload) }
+    item(key = "resources") { ResourcesCard(model, session, workload) }
     val services = details?.services.orEmpty()
     if (services.isNotEmpty()) item(key = "services") { ServicesCard(model, session, workload, services) }
     if (!workload.isTemplate) {
@@ -166,7 +167,11 @@ private fun LazyListScope.summary(model: AppModel, session: Session, workload: W
 }
 
 @Composable
-private fun ResourcesCard(session: Session, workload: WorkloadItem) = Card(title = stringResource(R.string.resources)) {
+private fun ResourcesCard(model: AppModel, session: Session, workload: WorkloadItem) = Card(title = stringResource(R.string.resources)) {
+    var growing by rememberSaveable { mutableStateOf<String?>(null) }
+    // The file systems of the others belong to the host.
+    val mayGrow = session.canOperate && !workload.isTemplate
+    val canGrow = mayGrow && (workload.isVm || workload.status == Status.STOPPED)
     val cpu = session.cpuShare(workload)
     val used = session.memoryUsed(workload)
     val total = workload.memory.toLong().coerceAtLeast(1)
@@ -181,8 +186,17 @@ private fun ResourcesCard(session: Session, workload: WorkloadItem) = Card(title
     }
     workload.disks.forEachIndexed { index, disk ->
         val name = stringResource(R.string.disk) + if (workload.disks.size > 1) " ${index + 1}" else ""
-        Fact(name, "${formatBytes(disk.size.toLong())} \u00B7 ${disk.pool}")
+        val about = "${formatBytes(disk.size.toLong())} \u00B7 ${disk.pool}"
+        if (canGrow) {
+            Entry(name, detail = about) {
+                Secondary(stringResource(R.string.grow), icon = R.drawable.ic_hard_drive) { growing = disk.id }
+            }
+        } else {
+            Fact(name, about)
+        }
     }
+    if (mayGrow && !canGrow) Muted(stringResource(R.string.grow_stopped))
+    workload.disks.find { it.id == growing }?.let { GrowQuestion(model, session, workload, it) { growing = null } }
     if (workload.hasVtpm) Fact(stringResource(R.string.vtpm), stringResource(R.string.yes))
 }
 
@@ -195,8 +209,8 @@ private fun NetworkCard(session: Session, workload: WorkloadItem, details: Workl
     }
     Fact(stringResource(R.string.connection), networks)
     val addresses = (session.addressesOf(workload) + details?.addresses.orEmpty()).distinct()
-    if (addresses.isNotEmpty()) Fact(stringResource(R.string.address), addresses.joinToString("\n"), isCode = true)
-    workload.tailnetName?.let { Fact(stringResource(R.string.name_in_tailnet), it, isCode = true) }
+    if (addresses.isNotEmpty()) Fact(stringResource(R.string.address), addresses.joinToString("\n"))
+    workload.tailnetName?.let { Fact(stringResource(R.string.name_in_tailnet), it) }
 }
 
 @Composable

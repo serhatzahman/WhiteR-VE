@@ -325,6 +325,37 @@ async fn run(
             let request = on(arguments.vmid()?, Method::POST, &["snapshots"]).body(body);
             context.run(&request).await?
         }
+        Action::CloneWorkload => {
+            let mut body = Map::new();
+            for (name, field) in [
+                ("new_vmid", "vmid"),
+                ("name", "name"),
+                ("snapshot", "snapshot"),
+                ("start", "auto_start"),
+            ] {
+                if let Some(value) = arguments.get(name) {
+                    body.insert(field.to_owned(), value.clone());
+                }
+            }
+            let request = on(arguments.vmid()?, Method::POST, &["clone"]);
+            let created = context.run(&request.body(Value::Object(body))).await?;
+            let created: Workload = serde_json::from_value(created)
+                .map_err(|err| Failure(format!("unexpected answer: {err}")))?;
+            in_short(&created)
+        }
+        Action::GrowDisk => {
+            let vmid = arguments.vmid()?;
+            let size = arguments.get("size_gib").cloned().unwrap_or_default();
+            let workload = client.workload(vmid).await?;
+            let disk = arguments.text("disk").or(workload.sole_disk());
+            let disk = disk.ok_or_else(|| {
+                "there are several disks, whose ids get_workload shows".to_owned()
+            })?;
+            let body = Value::from_iter([("size_gib", size.clone())]);
+            let request = on(vmid, Method::PUT, &["disks", disk, "size"]).body(body);
+            context.run(&request).await?;
+            done(format!("{disk} of workload {vmid} has {size} GiB."))
+        }
         Action::RestoreSnapshot => {
             let workload = client.workload(arguments.vmid()?).await?;
             let name = arguments.need_text("snapshot")?;

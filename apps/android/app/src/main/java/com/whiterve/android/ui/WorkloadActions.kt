@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** What someone wants to do with a workload, and has to say more about. */
-enum class Asked { STOP, REBOOT, SNAPSHOT, BACKUP, UPDATE, RESCUE, DESKTOP, ISOLATE, RELEASE, DELETE }
+enum class Asked { STOP, REBOOT, SNAPSHOT, BACKUP, UPDATE, CLONE, RESCUE, DESKTOP, ISOLATE, RELEASE, DELETE }
 
 val WorkloadItem.canStart get() = !isTemplate && (status == Status.STOPPED || status == Status.ERROR)
 
@@ -85,10 +85,12 @@ fun WorkloadMenu(model: AppModel, session: Session, workload: WorkloadItem, isSh
             .takeIf { isRunning && workload.isVm },
         choice(R.string.remote_desktop, R.drawable.ic_mouse_pointer_2, Asked.DESKTOP).takeIf { isRunning && workload.isVm },
     )
+    val clone = choice(R.string.clone, R.drawable.ic_copy, Asked.CLONE)
     val keep = if (workload.isTemplate) {
-        emptyList()
+        listOf(clone)
     } else {
         listOfNotNull(
+            clone.takeIf { workload.status == Status.STOPPED },
             choice(R.string.snapshot_take, R.drawable.ic_camera, Asked.SNAPSHOT),
             choice(R.string.back_up, R.drawable.ic_archive, Asked.BACKUP),
             choice(R.string.apps_update, R.drawable.ic_refresh_cw, Asked.UPDATE).takeIf { isRunning && workload.kind == Kind.STACK },
@@ -113,6 +115,7 @@ fun Ask(model: AppModel, session: Session, workload: WorkloadItem, asked: Asked,
         Asked.BACKUP -> BackupQuestion(model, session, workload, onClose)
         Asked.RESCUE -> RescueQuestion(model, session, listOf(workload), onClose)
         Asked.DESKTOP -> DesktopQuestion(model, session, workload, onClose)
+        Asked.CLONE -> CloneQuestion(model, session, workload, null, onClose)
         Asked.UPDATE -> UpdateQuestion(model, session, workload, onClose)
         Asked.REBOOT -> {
             val title = stringResource(R.string.job_reboot, workload.name)

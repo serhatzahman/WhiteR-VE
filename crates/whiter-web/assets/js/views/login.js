@@ -1,18 +1,25 @@
 // Signing in, and choosing a password of one's own the first time.
 
 import { brand, enter, lookMenu, render } from '../app.js';
-import { call, session } from '../api.js';
-import { h, state } from '../dom.js';
+import { call, get, session } from '../api.js';
+import { button, h, state } from '../dom.js';
 import { Form } from '../form.js';
 import { t } from '../i18n.js';
+import { begin } from '../sso.js';
 import { explain } from '../work.js';
 
 let lastUser = '';
+let provider = null;
 
-function card(note, fields, submit, send) {
+function card(note, fields, submit, send, other) {
   const form = new Form(fields);
   const problem = h('div', { class: 'form-info', role: 'alert', hidden: !note }, note);
   const go = h('button', { type: 'submit', class: 'btn btn-main' }, submit);
+  const explained = (error) => {
+    problem.className = 'form-error';
+    problem.textContent = error.status === 401 && !error.code.startsWith('password') ? t('web-login-wrong') : explain(error);
+    problem.hidden = false;
+  };
   const onsubmit = async (event) => {
     event.preventDefault();
     const values = form.check();
@@ -22,9 +29,7 @@ function card(note, fields, submit, send) {
     try {
       await send(values);
     } catch (error) {
-      problem.className = 'form-error';
-      problem.textContent = error.status === 401 && !error.code.startsWith('password') ? t('web-login-wrong') : explain(error);
-      problem.hidden = false;
+      explained(error);
     }
     go.disabled = false;
     go.textContent = submit;
@@ -33,7 +38,7 @@ function card(note, fields, submit, send) {
   return h('main', { class: 'login-page' },
     h('form', { class: 'login-wrap', novalidate: true, onsubmit },
       h('h1', null, brand('large')),
-      problem, form.element, go,
+      problem, form.element, go, other?.(explained),
       h('div', { class: 'login-foot' }, h('span', null, location.host), state([isEncrypted ? 'ok' : 'warn', t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted')]))),
     lookMenu());
 }
@@ -53,6 +58,31 @@ function newPassword() {
   });
 }
 
+/** Another way in, as soon as the server says that there is one. */
+function providers(explained) {
+  // The form should not move while somebody types.
+  const place = h('div', { class: 'login-other' });
+  const show = () => {
+    if (!provider) return;
+    const name = provider;
+    const go = button(t('sso-log-in', { name }), async () => {
+      go.disabled = true;
+      await begin(['auth', 'sso', 'start'], name, (answer) => {
+        session.open(answer);
+        enter();
+      }).catch(explained);
+      go.disabled = false;
+    });
+    place.replaceChildren(go);
+  };
+  show();
+  get(['auth', 'sso']).then(({ name }) => {
+    provider = name;
+    show();
+  }, () => {});
+  return place;
+}
+
 export default function login(reason) {
   if (session.current) return newPassword();
   return card(reason ? t(reason) : '', [
@@ -66,5 +96,5 @@ export default function login(reason) {
     session.open(await call('POST', ['auth', 'login'], { body }));
     if (session.current.user.must_change_password) render();
     else enter();
-  });
+  }, providers);
 }

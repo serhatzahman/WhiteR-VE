@@ -53,7 +53,7 @@ function address(path, query) {
   return url;
 }
 
-export async function call(method, path, { body, query, approval, node } = {}) {
+export async function call(method, path, { body, query, approval, node, credentials = 'omit' } = {}) {
   const headers = { accept: 'application/json' };
   const used = session.current;
   if (used) headers.authorization = `Bearer ${used.token}`;
@@ -67,7 +67,7 @@ export async function call(method, path, { body, query, approval, node } = {}) {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',
-      credentials: 'omit',
+      credentials,
       redirect: 'error',
     });
   } catch {
@@ -88,6 +88,35 @@ export async function call(method, path, { body, query, approval, node } = {}) {
     if (used === session.current) session.end('login-lost');
   }
   throw new ApiError(response.status, answer?.code ?? '', answer?.error ?? response.statusText);
+}
+
+/** How many files are on their way. Nobody has to touch anything meanwhile. */
+export const uploads = { count: 0 };
+
+/** Sends a file and tells how much of it has arrived. `stop` gives up. */
+export function upload(path, file, query, progress) {
+  const request = new XMLHttpRequest();
+  request.open('PUT', address(path, query));
+  request.setRequestHeader('authorization', `Bearer ${session.current.token}`);
+  request.setRequestHeader('content-type', 'application/octet-stream');
+  request.upload.addEventListener('progress', (event) => progress(event.loaded));
+  uploads.count += 1;
+  const finished = new Promise((resolve, reject) => {
+    request.addEventListener('load', () => {
+      let answer = null;
+      try {
+        answer = JSON.parse(request.responseText);
+      } catch {
+        // It says enough that it has failed.
+      }
+      if (request.status >= 200 && request.status < 300) resolve(answer);
+      else reject(new ApiError(request.status, answer?.code ?? '', answer?.error ?? request.statusText));
+    });
+    request.addEventListener('error', () => reject(new ApiError(0, 'unreachable', '')));
+    request.addEventListener('abort', () => reject(new ApiError(0, 'stopped', '')));
+  }).finally(() => { uploads.count -= 1; });
+  request.send(file);
+  return { finished, stop: () => request.abort() };
 }
 
 export const get = (path, query, node) => call('GET', path, { query, node });
@@ -130,7 +159,7 @@ export async function guarded(guard, method, path, body, asked) {
     }
     if (now?.status !== 'pending') {
       openRequests.delete(key);
-      throw new ApiError(428, now?.status === 'denied' ? 'denied' : 'expired', '');
+      throw new ApiError(428, ['denied', 'consumed'].includes(now?.status) ? now.status : 'expired', '');
     }
     await pause(APPROVAL_POLL);
   }

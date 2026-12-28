@@ -78,7 +78,7 @@ private fun NetworkEntry(network: NetworkItem) {
     val badges = network.badges
     if (badges.isNotEmpty() || network.leases.isNotEmpty()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 32.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -92,9 +92,9 @@ private fun NetworkEntry(network: NetworkItem) {
     }
     if (isOpen) {
         network.leases.forEach { lease ->
-            Row(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 32.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp)) {
                 Text("${lease.name}.internal", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Code(lease.address)
+                Text(lease.address, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -112,10 +112,10 @@ private fun TunnelsCard(model: AppModel, session: Session) = Card(title = string
         TunnelEntry(tunnel)
         when {
             own != null && tunnel.publicKey in own ->
-                Condition(stringResource(R.string.tunnel_joined), WhiteR.colors.ok, Modifier.padding(start = 48.dp, bottom = 8.dp))
+                Remark(stringResource(R.string.tunnel_joined), WhiteR.colors.ok, Modifier.padding(start = 32.dp, bottom = 8.dp))
             session.isAdmin -> Secondary(
                 stringResource(R.string.tunnel_join),
-                Modifier.padding(start = 48.dp, bottom = 4.dp),
+                Modifier.padding(start = 32.dp, bottom = 4.dp),
                 R.drawable.ic_shield_check,
             ) { joining = tunnel.name }
         }
@@ -162,8 +162,8 @@ private fun TailnetCard(model: AppModel, session: Session) {
     ) {
         Trouble(session.tailnet.problem)
         if (tailnet == null) return@Card
-        tailnet.dnsName?.let { Fact(stringResource(R.string.name), it, isCode = true) }
-        if (tailnet.addresses.isNotEmpty()) Fact(stringResource(R.string.address), tailnet.addresses.joinToString("\n"), isCode = true)
+        tailnet.dnsName?.let { Fact(stringResource(R.string.name), it) }
+        if (tailnet.addresses.isNotEmpty()) Fact(stringResource(R.string.address), tailnet.addresses.joinToString("\n"))
         if (isConnected) {
             Fact(stringResource(R.string.devices), stringResource(R.string.tailnet_members, tailnet.peersOnline.toInt(), tailnet.peersTotal.toInt()))
         }

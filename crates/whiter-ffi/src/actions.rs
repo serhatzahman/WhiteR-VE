@@ -8,6 +8,7 @@ use serde_json::Value;
 use uuid::Uuid;
 use whiter_client::{ApiRequest, BackupRef, ClientError, Consent, Guarded, Method, Task};
 
+use crate::manage::Upkeep;
 use crate::models::{Metric, SourceFile, share};
 use crate::{BridgeError, Cluster};
 
@@ -72,7 +73,8 @@ pub struct NewWorkload {
     pub start: bool,
 }
 
-#[derive(Debug, Clone, uniffi::Enum)]
+/// It has no `Debug` because some of it contains passwords.
+#[derive(Clone, uniffi::Enum)]
 pub enum Action {
     Start {
         vmid: u32,
@@ -188,6 +190,29 @@ pub enum Action {
     /// Starts the services of a stack again with the newest images.
     UpdateStack {
         vmid: u32,
+    },
+    /// Makes another workload with the same content.
+    Clone {
+        vmid: u32,
+        /// Begins with this earlier state instead of the present one.
+        snapshot: Option<String>,
+        new_vmid: u32,
+        name: String,
+        project: String,
+        /// Shares what does not change with the template. Only templates have a choice.
+        linked: Option<bool>,
+        /// Of a stack, because two of them cannot answer at the same ports.
+        compose: Option<String>,
+        start: bool,
+    },
+    /// Disks never get smaller.
+    GrowDisk {
+        vmid: u32,
+        disk: String,
+        size_gib: u32,
+    },
+    Upkeep {
+        what: Upkeep,
     },
 }
 
@@ -495,6 +520,37 @@ impl Cluster {
                 Call::Plain(ApiRequest::new(Method::POST, &["apps", &app, "install"]).body(body))
             }
             Action::UpdateStack { vmid } => Call::Plain(on_workload(vmid, Method::POST, "update")),
+            Action::Clone {
+                vmid,
+                snapshot,
+                new_vmid,
+                name,
+                project,
+                linked,
+                compose,
+                start,
+            } => {
+                let body = object([
+                    ("vmid", new_vmid.into()),
+                    ("name", name.into()),
+                    ("project_id", project.into()),
+                    ("snapshot", snapshot.into()),
+                    ("linked", linked.into()),
+                    ("compose", compose.into()),
+                    ("auto_start", start.into()),
+                ]);
+                Call::Plain(on_workload(vmid, Method::POST, "clone").body(body))
+            }
+            Action::GrowDisk {
+                vmid,
+                disk,
+                size_gib,
+            } => {
+                let path = ["workloads", &vmid.to_string(), "disks", &disk, "size"];
+                let body = object([("size_gib", size_gib.into())]);
+                Call::Plain(ApiRequest::new(Method::PUT, &path).body(body))
+            }
+            Action::Upkeep { what } => Call::Plain(what.request()),
             Action::RevokeToken { id } => {
                 Call::Plain(ApiRequest::new(Method::DELETE, &["auth", "tokens", &id]))
             }

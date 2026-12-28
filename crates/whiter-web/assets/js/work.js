@@ -34,9 +34,11 @@ export function explain(error) {
   const known = {
     unreachable: 'web-unreachable',
     denied: 'web-denied',
+    consumed: 'web-already-approved',
     password_wrong: 'web-password-wrong',
     expired: 'web-expired',
     given_up: 'web-given-up',
+    stopped: 'web-stopped',
     too_many_requests: 'web-too-many',
   };
   if (known[error.code]) return t(known[error.code]);

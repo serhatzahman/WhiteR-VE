@@ -193,6 +193,11 @@ fn a_model_creates_a_workload_and_needs_a_person_to_delete_it() -> TestResult {
         let vmid = r#"{"vmid":210}"#;
         let known = program.call("list_snapshots", vmid).await??;
         assert!(known.contains("before the update"), "{known}");
+        let copy = r#"{"vmid":210,"new_vmid":219,"name":"copy","snapshot":"first"}"#;
+        assert!(program.call("clone_workload", copy).await??.contains("219"));
+        let grow = r#"{"vmid":219,"size_gib":99}"#;
+        let grown = program.call("grow_disk", grow).await??;
+        assert!(grown.contains("has 99 GiB"), "{grown}");
         let past = program.call("usage_history", vmid).await??;
         assert!(past.starts_with("time_utc,cpu"), "{past}");
 
@@ -213,13 +218,14 @@ fn a_model_creates_a_workload_and_needs_a_person_to_delete_it() -> TestResult {
         let cancel =
             r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"x"}}"#;
         program.send(cancel).await?;
-        assert_eq!(server.client.list_workloads().await?.len(), 1);
+        // The workload and its copy.
+        assert_eq!(server.client.list_workloads().await?.len(), 2);
 
         let approved = approve_everything(server.colleague().await?, 1).await?;
         assert_eq!(approved, ["workload.delete"]);
         let done = program.call("delete_workload", delete).await??;
         assert_eq!(done, "Workload 210 (shop) is deleted.");
-        assert!(server.client.list_workloads().await?.is_empty());
+        assert_eq!(server.client.list_workloads().await?.len(), 1);
 
         let audited = audited(&server).await?;
         let has = |action: &str, target: &str| {

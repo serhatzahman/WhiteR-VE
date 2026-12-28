@@ -42,7 +42,7 @@ impl Profile {
         })
     }
 
-    async fn connect(self) -> Result<WhiteRClient, BridgeError> {
+    pub(crate) async fn connect(self) -> Result<WhiteRClient, BridgeError> {
         let tunnel = self.open_tunnel().await?;
         Ok(WhiteRClient::connect_through(&self.into(), tunnel).await?)
     }
@@ -65,6 +65,18 @@ pub struct Login {
     pub token: String,
     pub expires_in_secs: u64,
     pub user: User,
+}
+
+impl Login {
+    pub(crate) fn new(client: WhiteRClient, login: whiter_client::Login) -> Self {
+        let client = client.with_bearer_token(login.access_token.as_str());
+        Self {
+            cluster: Arc::new(Cluster::new(client)),
+            token: login.access_token.to_string(),
+            expires_in_secs: login.expires_in_secs,
+            user: login.user.into(),
+        }
+    }
 }
 
 /// Addresses as someone has typed them. `https` and the port of WhiteR VE may be left out.
@@ -90,34 +102,26 @@ pub async fn log_in(
     let password = Zeroizing::new(password);
     let has_certificate = profile.certificate.is_some();
     let client = profile.connect().await?;
-    let login = match client.login(&username, &password, code.as_deref()).await {
-        Ok(login) => login,
-        // Nobody was logged in before, so this is about the password.
-        Err(ClientError::Rejected { status, message }) => {
-            return Err(BridgeError::Refused {
-                status,
-                reason: message,
-            });
-        }
-        Err(err @ ClientError::Network(_)) if !has_certificate => {
-            // The server may only have a certificate that it has made itself.
-            if client.endpoint().starts_with("https:")
-                && let Ok(fingerprint) = fingerprint(client.endpoint(), client.tunnel()).await
-            {
-                return Err(BridgeError::UnknownCertificate { fingerprint });
-            }
-            return Err(err.into());
-        }
-        Err(err) => return Err(err.into()),
-    };
-    Ok(Login {
-        cluster: Arc::new(Cluster::new(
-            client.with_bearer_token(login.access_token.as_str()),
-        )),
-        token: login.access_token.to_string(),
-        expires_in_secs: login.expires_in_secs,
-        user: login.user.into(),
-    })
+    match client.login(&username, &password, code.as_deref()).await {
+        Ok(login) => Ok(Login::new(client, login)),
+        Err(err) => Err(unless_unknown(err, &client, has_certificate).await),
+    }
+}
+
+/// Why nobody was logged in. The server may only have a certificate that it has made itself.
+pub(crate) async fn unless_unknown(
+    err: ClientError,
+    client: &WhiteRClient,
+    has_certificate: bool,
+) -> BridgeError {
+    let may_be_unknown = matches!(err, ClientError::Network(_)) && !has_certificate;
+    if may_be_unknown
+        && client.endpoint().starts_with("https:")
+        && let Ok(fingerprint) = fingerprint(client.endpoint(), client.tunnel()).await
+    {
+        return BridgeError::UnknownCertificate { fingerprint };
+    }
+    BridgeError::before_login(err)
 }
 
 /// Uses the token of an earlier login. The first request shows whether it is still valid.
@@ -139,12 +143,12 @@ pub struct TunnelAccess {
 #[derive(uniffi::Object)]
 pub struct Cluster(RwLock<WhiteRClient>);
 
-fn all<T, U: From<T>>(items: Vec<T>) -> Vec<U> {
+pub(crate) fn all<T, U: From<T>>(items: Vec<T>) -> Vec<U> {
     items.into_iter().map(Into::into).collect()
 }
 
 /// Lists that someone may not see, or that the host does not have, are empty. Only a login that has ended is an error.
-fn visible<T>(answer: Result<Vec<T>, BridgeError>) -> Result<Vec<T>, BridgeError> {
+pub(crate) fn visible<T>(answer: Result<Vec<T>, BridgeError>) -> Result<Vec<T>, BridgeError> {
     match answer {
         Err(BridgeError::Refused { .. }) => Ok(Vec::new()),
         other => other,
@@ -162,11 +166,14 @@ impl Cluster {
         client.clone()
     }
 
-    async fn read<T: serde::de::DeserializeOwned>(&self, path: &[&str]) -> Result<T, BridgeError> {
+    pub(crate) async fn read<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &[&str],
+    ) -> Result<T, BridgeError> {
         Ok(self.client().get(path).await?)
     }
 
-    async fn read_on<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn read_on<T: serde::de::DeserializeOwned>(
         &self,
         host: Option<&str>,
         path: &[&str],

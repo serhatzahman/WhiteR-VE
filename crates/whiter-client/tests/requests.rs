@@ -15,7 +15,11 @@ async fn answer(
     let (mut stream, _) = listener.accept().await?;
     let mut request = Vec::new();
     let mut buffer = [0u8; 4096];
-    while !request.ends_with(b"}") {
+    let is_whole = |request: &[u8]| {
+        let has_body = request.windows(13).any(|part| part == b"content-type:");
+        request.ends_with(if has_body { b"}" } else { b"\r\n\r\n" })
+    };
+    while !is_whole(&request) {
         let read = stream.read(&mut buffer).await?;
         if read == 0 {
             break;
@@ -108,6 +112,46 @@ fn addresses_where_nobody_answers_are_skipped() -> TestResult {
         assert_eq!(client.endpoint(), profile.endpoints[0]);
         assert!(client.list_nodes().await.is_err());
         closing.abort();
+        Ok(())
+    })
+}
+
+#[test]
+fn a_sign_in_continues_in_the_browser() -> TestResult {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let client = WhiteRClient::new(&ClusterProfile {
+            name: "test".to_owned(),
+            endpoints: vec![format!("http://{}/", listener.local_addr()?)],
+            tls_sha256_pin: None,
+        })?;
+        let served = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for body in [
+                r#"{"url":"file:///etc/passwd","ticket":"t","code":"AB","expires_in_secs":9}"#,
+                r#"{"url":"https://id.example.com/a","ticket":"t.a","code":"AB","expires_in_secs":9}"#,
+                r#"{"status":"waiting"}"#,
+                r#"{"access_token":"new","expires_in_secs":60,"user":{"id":"6f1d2c1a-0000-4000-8000-000000000001","username":"elif","role":"operator","allowed_projects":[],"mfa_enabled":false,"disabled":false,"must_change_password":false,"created_utc":""}}"#,
+                r#"{"status":"connected"}"#,
+            ] {
+                asked.push(answer(&listener, "200 OK", body).await?);
+            }
+            Ok::<_, std::io::Error>(asked)
+        });
+        // Only pages are given to the browser.
+        let refused = client.begin_sso().await;
+        assert!(matches!(refused, Err(ClientError::UnexpectedAnswer(_))));
+        let attempt = client.begin_sso().await?;
+        assert_eq!(attempt.code, "AB");
+        let login = client.finish_sso(&attempt).await?.ok_or("nobody")?;
+        assert_eq!(login.user.username, "elif");
+        assert!(client.finish_sso(&attempt).await?.is_none());
+        let asked = served.await??;
+        let polls = asked.iter().filter(|one| one.starts_with("POST /api/v1/auth/sso/finish?ticket=t.a "));
+        assert_eq!(polls.count(), 3);
         Ok(())
     })
 }

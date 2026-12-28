@@ -44,10 +44,14 @@ Kasa parolasını başka bir yerde de saklayın. O olmadan kayıtlı gizli bilgi
 
 ## Güncelleme
 
-WhiteR VE, Debian'daki diğer programlar gibi bir pakettir: `whiter-ve`. Yeni paketi sunucuya kopyalayıp kurun. Servis yeniden başlar, **bütün iş yükleri çalışmaya devam eder**. Yalnızca o anda süren yedekleme ve taşıma gibi uzun işler yarıda kalır.
+Yeni sürüm çıkınca uygulamalar haber verir. **Ayarlar > Sunucular** (web arayüzünde **Ayarlar > Sunucu**, telefonda **Menü > Sunucular**) altındaki **Kur** düğmesi veya `whiterctl update --install` sürümü indirip kurar. Servis yeniden başlar, **bütün iş yükleri çalışmaya devam eder**. Yalnızca o anda süren yedekleme ve taşıma gibi uzun işler yarıda kalır.
+
+Yalnızca projenin imzasını taşıyan paketler kurulur. Sunucu günde bir kez GitHub'a yeni sürüm olup olmadığını sorar, kendisi hakkında bir şey göndermez. `/etc/whiter/whiterd.env` içindeki `WHITER_NO_UPDATE_CHECK=true` bunu kapatır.
+
+0.6.0 öncesi sürümlerde bu düğme yoktur. İlk seferde ve internetsiz sunucularda `whiter-ve` paketini sunucuya kopyalayıp kurun:
 
 ```bash
-apt install ./whiter-ve_0.5.0_amd64.deb
+apt install ./whiter-ve_0.6.0_amd64.deb
 ```
 
 - Kümede sunucuları birer birer güncelleyin; `whiterctl status` sonuncuyu çevrimiçi gösterene kadar bekleyin.

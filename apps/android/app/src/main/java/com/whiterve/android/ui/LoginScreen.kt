@@ -33,11 +33,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import com.whiterve.android.AppModel
 import com.whiterve.android.Phase
 import com.whiterve.android.R
 import com.whiterve.android.bridge.BridgeException
+import com.whiterve.android.bridge.BrowserLogin
 import com.whiterve.android.bridge.Role
 import com.whiterve.android.bridge.parseAddresses
 import com.whiterve.android.data.SavedCluster
@@ -45,6 +48,7 @@ import com.whiterve.android.data.Session
 import com.whiterve.android.data.explain
 import com.whiterve.android.ui.theme.Mono
 import com.whiterve.android.ui.theme.WhiteR
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** The logo, and a column that also fits on a tablet. */
@@ -78,15 +82,21 @@ fun LoginScreen(model: AppModel) {
     var isBusy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var isChecked by remember { mutableStateOf(false) }
+    var isBrowser by remember { mutableStateOf(false) }
     var seen by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val guard = LocalGuard.current
 
-    fun attempt(certificate: String?) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var browser by remember { mutableStateOf<BrowserLogin?>(null) }
+    var waiting by remember { mutableStateOf<Job?>(null) }
+
+    fun attempt(certificate: String?, withBrowser: Boolean) {
         isChecked = true
+        isBrowser = withBrowser
         val all = parseAddresses(addresses)
-        if (all.isEmpty() || username.isBlank() || password.isEmpty()) return
+        if (all.isEmpty() || !withBrowser && (username.isBlank() || password.isEmpty())) return
         val cluster = SavedCluster(
             name = name.trim().ifEmpty { all.first().substringAfter("://").substringBefore(':') },
             addresses = all,
@@ -97,14 +107,25 @@ fun LoginScreen(model: AppModel) {
         )
         isBusy = true
         problem = null
-        scope.launch {
+        waiting = scope.launch {
             try {
+                if (withBrowser) {
+                    val begun = model.beginBrowserLogin(cluster, tunnel)
+                    browser = begun
+                    val login = begun.finish() ?: return@launch
+                    // Nobody can show a fingerprint while the browser covers the app.
+                    lifecycle.withResumed {}
+                    browser = null
+                    model.enter(cluster, tunnel, login, remember, guard)
+                    return@launch
+                }
                 model.logIn(cluster, tunnel, password, code.trim().ifEmpty { null }, remember, guard)
             } catch (unknown: BridgeException.UnknownCertificate) {
                 seen = unknown.fingerprint
             } catch (other: BridgeException) {
                 problem = context.explain(other)
             } finally {
+                browser = null
                 isBusy = false
             }
         }
@@ -112,7 +133,10 @@ fun LoginScreen(model: AppModel) {
 
     Welcome {
         model.notice?.let { Text(stringResource(it), color = WhiteR.colors.warn, style = MaterialTheme.typography.bodyMedium) }
-        if (preferences.clusters.size > 1 || (known == null && preferences.clusters.isNotEmpty())) {
+        val only = preferences.clusters.singleOrNull()
+        if (only != null && known == null) {
+            Secondary(only.name, Modifier.fillMaxWidth(), R.drawable.ic_server) { model.switchTo(only.name) }
+        } else if (preferences.clusters.size > 1) {
             Segments(preferences.clusters.map { it.name to it.name }, known?.name) { model.switchTo(it) }
         }
         val missing = stringResource(R.string.field_required)
@@ -134,12 +158,12 @@ fun LoginScreen(model: AppModel) {
                 Field(
                     stringResource(R.string.username),
                     username,
-                    problem = missing.takeIf { isChecked && username.isBlank() },
+                    problem = missing.takeIf { isChecked && !isBrowser && username.isBlank() },
                 ) { username = it }
                 Field(
                     stringResource(R.string.password),
                     password,
-                    problem = missing.takeIf { isChecked && password.isEmpty() },
+                    problem = missing.takeIf { isChecked && !isBrowser && password.isEmpty() },
                     keyboard = KeyboardType.Password,
                 ) { password = it }
                 Field(
@@ -158,13 +182,15 @@ fun LoginScreen(model: AppModel) {
             }
         }
         problem?.let { Text(it, color = WhiteR.colors.err, style = MaterialTheme.typography.bodyMedium) }
+        // A certificate that was accepted belongs to its addresses.
+        val certificate = { known?.certificate?.takeIf { parseAddresses(addresses) == known.addresses } }
         Primary(
             stringResource(if (isBusy) R.string.login_busy else R.string.log_in),
             Modifier.fillMaxWidth(),
             enabled = !isBusy,
-        ) {
-            // A certificate that was accepted belongs to its addresses.
-            attempt(known?.certificate?.takeIf { parseAddresses(addresses) == known.addresses })
+        ) { attempt(certificate(), withBrowser = false) }
+        Secondary(stringResource(R.string.sso), Modifier.fillMaxWidth(), R.drawable.ic_globe, enabled = !isBusy) {
+            attempt(certificate(), withBrowser = true)
         }
         if (known != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -178,9 +204,10 @@ fun LoginScreen(model: AppModel) {
     seen?.let { fingerprint ->
         CertificateQuestion(fingerprint, stringResource(R.string.certificate_compare), { seen = null }) {
             seen = null
-            attempt(fingerprint)
+            attempt(fingerprint, isBrowser)
         }
     }
+    browser?.let { BrowserQuestion(it.url(), it.code()) { waiting?.cancel() } }
 }
 
 @Composable

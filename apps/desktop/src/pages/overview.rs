@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use iced::widget::{button, column, container, mouse_area, responsive, row, space, text};
+use iced::widget::{button, column, container, responsive, row, space, text};
 use iced::{Alignment, Border, Color, Length, Padding};
 use whiter_client::{ApiRequest, Method, NodeOverview};
 use whiter_core::{Workload, WorkloadKind, WorkloadStatus};
@@ -16,11 +16,10 @@ use crate::app::{self, App, Menu, Place};
 use crate::data::Topic;
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
-use crate::shell::{create, menu_item, more};
-use crate::theme::faded;
-use crate::ui::{GAP, INSET, Tone, Ui, View, joined, share};
+use crate::shell::{create, menu_item, more, page_head};
+use crate::ui::{GAP, INSET, Kind, RADIUS, Tone, Ui, View, joined, share};
 use crate::work::{Call, Operation};
-use crate::{past, say, theme};
+use crate::{chart, past, say};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
@@ -133,7 +132,7 @@ pub fn view(app: &App) -> View<'_> {
 fn view_page(app: &App, width: f32) -> View<'_> {
     let ui = app.ui();
     let cluster = app.data.cluster.value.as_ref();
-    let name = cluster.map_or_else(String::new, |cluster| cluster.name.clone());
+    let name = cluster.map_or("", |cluster| cluster.name.as_str());
     let nodes = cluster.map_or(&[][..], |cluster| cluster.nodes.as_slice());
     let watts: f32 = nodes.iter().filter_map(|node| node.watts).sum();
     let watts = if watts > 0.0 {
@@ -141,78 +140,91 @@ fn view_page(app: &App, width: f32) -> View<'_> {
     } else {
         String::new()
     };
-    let asleep = nodes.iter().filter(|node| node.standby).count();
-    let asleep = if asleep > 0 {
-        say!(ui, "nodes-asleep", count = asleep)
-    } else {
-        String::new()
-    };
-    let count = say!(ui, "nodes-count", count = nodes.len());
-    let about = ui.body(joined([&count, &watts, &asleep]));
-    let mut actions = Vec::new();
+    let about = ui.body(joined([name, &watts])).color(ui.tokens.muted);
+    let search = |new| app::Message::Overview(Message::Search(new));
+    let mut actions = vec![ui.search(&app.overview.search, search)];
     if app.can_operate() {
         let open = app::Message::Menu(Menu::Create(Place::Page));
         let new = ui.primary(Icon::Plus, say!(ui, "new-workload"), open);
         actions.push(create(app, Place::Page, new));
     }
-    let head = ui.page_head(name, Some(about.color(ui.tokens.muted).into()), actions);
-
-    let hosts = nodes.iter().map(|node| view_host(app, node));
-    let hosts = iced::widget::grid(hosts)
-        .fluid(560)
-        .height(Length::Shrink)
-        .spacing(GAP);
-    let past = past::view_hosts(app);
-    let last: View<'_> = if width >= 900.0 {
-        row![past, container(view_pools(app)).width(300)]
-            .spacing(GAP)
-            .into()
-    } else {
-        column![past, view_pools(app)].spacing(GAP).into()
-    };
-    let content = column![view_summary(app), hosts, view_table(app, width), last];
+    let head = page_head(app, say!(ui, "tab-overview"), Some(about.into()), actions);
+    let below = row![
+        view_hosts(app, nodes),
+        container(view_pools(app)).width(if width >= 900.0 { 320 } else { 250 }),
+    ]
+    .spacing(GAP);
+    let content = column![
+        view_figures(app),
+        view_table(app, width),
+        below,
+        past::view_hosts(app),
+    ];
     column![head, ui.page(content.spacing(GAP))]
-        .spacing(20)
+        .spacing(16)
         .into()
 }
 
-// The whole cluster in a few numbers
+// The whole cluster in four figures
 
-struct Number {
-    icon: Icon,
+const FIGURE: f32 = 124.0;
+/// More workloads than these are shown by their state.
+const MANY_PARTS: usize = 24;
+
+struct Figure<'a> {
     name: String,
     value: String,
-    most: String,
-    share: f32,
-    color: Color,
-    note: String,
+    about: String,
+    is_high: bool,
+    /// At the bottom: a line over time, or what the number consists of.
+    picture: View<'a>,
 }
 
-fn view_number<'a>(ui: Ui<'a>, number: Number) -> View<'a> {
-    let name = row![
-        ui.icon(number.icon, 15.0, ui.tokens.muted),
-        ui.small(number.name).size(13),
+fn view_figure<'a>(ui: Ui<'a>, figure: Figure<'a>) -> View<'a> {
+    let value = ui.number(figure.value, 28.0).line_height(1.2);
+    let value = if figure.is_high {
+        value.color(ui.tokens.warn)
+    } else {
+        value
+    };
+    let about = ui.small(figure.about).wrapping(text::Wrapping::None);
+    let about = container(about).padding(Padding::ZERO.bottom(4));
+    let words = column![
+        ui.body(figure.name).color(ui.tokens.muted),
+        row![value, about].spacing(8).align_y(Alignment::End),
     ];
-    let mut value = row![ui.number(number.value, 23.0)].spacing(5);
-    if !number.most.is_empty() {
-        let most = ui.small(format!("/ {}", number.most)).size(13);
-        value = value.push(container(most).padding(Padding::ZERO.bottom(3)));
-    }
+    let words = container(words.spacing(1)).padding(Padding::from([13.0, INSET - 1.0]).bottom(0));
     let content = column![
-        name.spacing(8).align_y(Alignment::Center),
-        value.align_y(Alignment::End),
-        ui.bar_of(number.share, number.color, Length::Fill),
-        ui.small(number.note).wrapping(text::Wrapping::None),
-    ]
-    .spacing(8);
+        words.width(Length::Fill).clip(true),
+        space::vertical(),
+        figure.picture
+    ];
+    ui.card(content).padding(1).height(FIGURE).into()
+}
+
+/// `parts` are colors with their widths.
+fn view_parts<'a>(parts: impl IntoIterator<Item = (Color, u16)>) -> View<'a> {
+    let parts = parts.into_iter().map(|(color, width)| {
+        let part = container(space::horizontal())
+            .height(6)
+            .width(Length::FillPortion(width.max(1)));
+        let part = part.style(move |_| container::Style {
+            background: Some(color.into()),
+            border: Border::default().rounded(3),
+            ..container::Style::default()
+        });
+        part.into()
+    });
+    in_figure(row(parts).spacing(3))
+}
+
+fn in_figure<'a>(content: impl Into<View<'a>>) -> View<'a> {
     container(content)
-        .padding(Padding::from([16.0, INSET]))
-        .width(Length::Fill)
-        .clip(true)
+        .padding(Padding::from([0.0, INSET - 1.0]).bottom(17))
         .into()
 }
 
-fn view_summary(app: &App) -> View<'_> {
+fn view_figures(app: &App) -> View<'_> {
     let ui = app.ui();
     let tokens = ui.tokens;
     let all = app.data.workloads.all().iter();
@@ -230,48 +242,69 @@ fn view_summary(app: &App) -> View<'_> {
             None => others.push((name, 1)),
         }
     }
-    let others = others
-        .iter()
-        .map(|(name, count)| format!("{name}: {count}"));
-    let others: Vec<String> = others.collect();
-    let workloads = Number {
-        icon: Icon::Boxes,
-        name: say!(ui, "workloads"),
+    let mut about = vec![format!("/ {}", own.len())];
+    about.extend(
+        others
+            .iter()
+            .map(|(name, count)| format!("{name}: {count}")),
+    );
+    let order = [Tone::Ok, Tone::Accent, Tone::Warn, Tone::Err, Tone::Neutral];
+    let color = |tone| match tone {
+        Tone::Neutral => tokens.track,
+        other => ui.tone(other),
+    };
+    let count = |tone: &Tone| own.iter().filter(|one| status(ui, one).0 == *tone).count();
+    let counts = order.iter().map(|tone| (color(*tone), count(tone)));
+    let parts: Vec<(Color, u16)> = if own.len() > MANY_PARTS {
+        let parts = counts.filter(|(_, count)| *count > 0);
+        parts
+            .map(|(color, count)| (color, u16::try_from(count).unwrap_or(u16::MAX)))
+            .collect()
+    } else {
+        counts
+            .flat_map(|(color, count)| std::iter::repeat_n((color, 1), count))
+            .collect()
+    };
+    let workloads = Figure {
+        name: say!(ui, "running-workloads"),
         value: running.to_string(),
-        most: own.len().to_string(),
-        share: share(running as f64, own.len() as f64),
-        // Everything runs, which is no reason for a warning.
-        color: tokens.accent,
-        note: others.join(" · "),
+        about: about.join(" · "),
+        is_high: false,
+        picture: view_parts(parts),
     };
 
     let nodes = app.data.nodes();
+    let history = || app.data.live.history.iter();
     let cpu = nodes.iter().map(|node| node.cpu_usage_pct).sum::<f32>();
     let cpu = cpu / nodes.len().max(1) as f32;
-    let history = app.data.live.history.iter();
-    let peak = history.map(|sample| sample.cpu_pct).fold(cpu, f32::max);
-    let cpu = Number {
-        icon: Icon::Cpu,
-        name: "CPU".to_owned(),
+    let hosts = app.data.cluster.value.as_ref();
+    let hosts = hosts.map_or(&[][..], |cluster| cluster.nodes.as_slice());
+    let asleep = hosts.iter().filter(|node| node.standby).count();
+    let asleep = if asleep > 0 {
+        say!(ui, "nodes-asleep", count = asleep)
+    } else {
+        String::new()
+    };
+    let cpu = Figure {
+        name: say!(ui, "processor"),
         value: ui.percent(cpu),
-        most: String::new(),
-        share: cpu / 100.0,
-        color: tokens.load(cpu / 100.0),
-        note: format!("{} {}", say!(ui, "chart-peak"), ui.percent(peak)),
+        about: joined([&say!(ui, "nodes-count", count = hosts.len()), &asleep]),
+        is_high: tokens.is_high(cpu / 100.0),
+        picture: chart::spark(tokens.cpu, history().map(|sample| sample.cpu_pct).collect()),
     };
 
     let used: u64 = nodes.iter().map(|node| node.memory_used_mib).sum();
     let whole: u64 = nodes.iter().map(|node| node.memory_total_mib).sum();
-    let free = ui.mebibytes(whole.saturating_sub(used));
     let taken = share(used as f64, whole as f64);
-    let memory = Number {
-        icon: Icon::MemoryStick,
+    let memory = Figure {
         name: say!(ui, "memory"),
-        value: ui.mebibytes(used),
-        most: ui.mebibytes(whole),
-        share: taken,
-        color: tokens.load(taken),
-        note: say!(ui, "free", size = free),
+        value: ui.percent(taken * 100.0),
+        about: format!("{} / {}", ui.mebibytes(used), ui.mebibytes(whole)),
+        is_high: tokens.is_high(taken),
+        picture: chart::spark(
+            tokens.memory,
+            history().map(|sample| sample.memory_pct).collect(),
+        ),
     };
 
     let pools = || app.data.pools.all().iter().filter(|pool| pool.online);
@@ -279,93 +312,133 @@ fn view_summary(app: &App) -> View<'_> {
     let free: u64 = pools().map(|pool| pool.available_bytes).sum();
     let used = whole.saturating_sub(free);
     let taken = share(used as f64, whole as f64);
-    let storage = Number {
-        icon: Icon::HardDrive,
+    // As wide as the pools are large, each filled as far as it is in use.
+    let parts = pools().map(|pool| {
+        let used = pool.total_bytes.saturating_sub(pool.available_bytes);
+        let part = share(pool.total_bytes as f64, whole as f64) * 1000.0;
+        let taken = share(used as f64, pool.total_bytes as f64);
+        ui.bar(taken, Length::FillPortion((part as u16).max(60)))
+    });
+    let storage = Figure {
         name: say!(ui, "storage"),
-        value: ui.bytes(used),
-        most: ui.bytes(whole),
-        share: taken,
-        color: tokens.load(taken),
-        note: say!(ui, "free", size = ui.bytes(free)),
+        value: ui.percent(taken * 100.0),
+        about: format!("{} / {}", ui.bytes(used), ui.bytes(whole)),
+        is_high: tokens.is_high(taken),
+        picture: in_figure(row(parts).spacing(3)),
     };
-    let edge = || {
-        iced::widget::rule::vertical(1).style(move |_| iced::widget::rule::Style {
-            color: tokens.border,
-            radius: 0.0.into(),
-            fill_mode: iced::widget::rule::FillMode::Full,
-            snap: true,
-        })
-    };
-    let numbers = row![
-        view_number(ui, workloads),
-        edge(),
-        view_number(ui, cpu),
-        edge(),
-        view_number(ui, memory),
-        edge(),
-        view_number(ui, storage),
-    ];
-    ui.card(numbers.height(126)).padding(1).into()
+    let figures = [workloads, cpu, memory, storage].map(|figure| view_figure(ui, figure));
+    row(figures).spacing(14).into()
+}
+
+// Tables
+
+/// A share as a bar with words beside it.
+fn view_gauge<'a>(ui: Ui<'a>, share: f32, words: String) -> View<'a> {
+    let words = ui.body(words).color(ui.tokens.load_words(share));
+    row![
+        ui.bar(share, Length::Fill),
+        words.width(56).wrapping(text::Wrapping::None),
+    ]
+    .spacing(11)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn in_line<'a>(cells: Vec<(Length, View<'a>)>, height: f32) -> View<'a> {
+    let cells = cells.into_iter().map(|(width, cell)| {
+        let cell = container(cell).width(width).clip(true);
+        cell.into()
+    });
+    row(cells)
+        .spacing(16)
+        .height(height)
+        .align_y(Alignment::Center)
+        .padding(Padding::from([0.0, INSET - 1.0]))
+        .into()
+}
+
+/// The names of the columns between two lines.
+fn view_names<'a>(ui: Ui<'a>, cells: Vec<(Length, View<'a>)>) -> View<'a> {
+    column![ui.line(), in_line(cells, 38.0), ui.line()].into()
 }
 
 // Hosts
+
+const STATE: f32 = 116.0;
+
+fn view_hosts<'a>(app: &'a App, nodes: &'a [NodeOverview]) -> View<'a> {
+    let ui = app.ui();
+    let name = |name: String| ui.small(name).wrapping(text::Wrapping::None).into();
+    let mut names = vec![
+        (Length::FillPortion(6), name(say!(ui, "name"))),
+        (STATE.into(), name(say!(ui, "state"))),
+        (72.into(), name(say!(ui, "workloads"))),
+        (Length::FillPortion(4), name(say!(ui, "processor"))),
+        (Length::FillPortion(4), name(say!(ui, "memory"))),
+        (84.into(), name(say!(ui, "disk-health"))),
+    ];
+    if app.is_admin() {
+        names.push((36.into(), space::horizontal().into()));
+    }
+    let title = container(ui.title(say!(ui, "hosts"))).padding(Padding::from([14.0, INSET - 1.0]));
+    let mut table = column![title, view_names(ui, names)];
+    for (index, node) in nodes.iter().enumerate() {
+        if index > 0 {
+            table = table.push(ui.line_of(ui.tokens.hairline));
+        }
+        table = table.push(view_host(app, node));
+    }
+    ui.card(table).padding(1).into()
+}
 
 fn view_host<'a>(app: &'a App, node: &'a NodeOverview) -> View<'a> {
     let ui = app.ui();
     let known = &node.node;
     // The latest numbers arrive faster than the overview.
-    let live = app.data.nodes().iter();
-    let live = live.clone().find(|live| live.name == known.name);
+    let live = app.data.nodes().iter().find(|live| live.name == known.name);
     let live = live.unwrap_or(known);
     let (tone, state) = condition(ui, node);
     let here = app.data.workloads.all().iter();
-    let here: Vec<_> = here
-        .filter(|one| one.node == known.name && !is_template(one))
-        .collect();
-    let running = here
-        .iter()
-        .filter(|one| one.status == WorkloadStatus::Running)
-        .count();
-    let running = say!(ui, "running-of", running = running, all = here.len());
-    let name = column![
-        ui.name(known.name.as_str()).font(theme::STRONG),
-        ui.small(joined([&running, &power(app, node)])),
-    ]
-    .spacing(2);
-    let mut head = row![
-        ui.tile(Icon::Server, ui.tokens.secondary),
-        name.width(Length::Fill),
-        ui.state(tone, state),
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center);
-    if app.is_admin() {
-        head = head.push(view_host_menu(app, node));
-    }
-    let mut content = column![head].spacing(16);
-    if node.online {
-        let load = live.cpu_usage_pct / 100.0;
+    let here = here.filter(|one| one.node == known.name && !is_template(one));
+    let (running, others): (Vec<_>, Vec<_>) =
+        here.partition(|one| one.status == WorkloadStatus::Running);
+    let running = format!("{} / {}", running.len(), running.len() + others.len());
+    let nothing = || ui.small("–").into();
+    let measured = |share: f32| view_gauge(ui, share, ui.percent(share * 100.0));
+    let (cpu, memory, health) = if node.online {
+        let memory = share(live.memory_used_mib as f64, live.memory_total_mib as f64);
         let health = f32::from(live.smart_health_pct);
         let color = if health < 80.0 {
             ui.tokens.warn
         } else {
-            ui.tokens.ok
+            ui.tokens.secondary
         };
-        let cpu = ui.percent(live.cpu_usage_pct);
-        content = content.push(view_memory(app, live, &here)).push(
-            row![
-                ui.meter("CPU".to_owned(), cpu, load, ui.tokens.load(load)),
-                ui.meter(
-                    say!(ui, "disk-health"),
-                    ui.percent(health),
-                    health / 100.0,
-                    color
-                ),
-            ]
-            .spacing(24),
-        );
+        let health = ui.body(ui.percent(health)).color(color).into();
+        (
+            measured(live.cpu_usage_pct / 100.0),
+            measured(memory),
+            health,
+        )
+    } else {
+        (nothing(), nothing(), nothing())
+    };
+    let power = power(app, node);
+    let mut name = column![ui.name(known.name.as_str())];
+    if !power.is_empty() {
+        name = name.push(ui.small(power).wrapping(text::Wrapping::None));
     }
-    ui.card(content).into()
+    let mut cells = vec![
+        (Length::FillPortion(6), name.into()),
+        (STATE.into(), ui.state(tone, state)),
+        (72.into(), ui.body(running).into()),
+        (Length::FillPortion(4), cpu),
+        (Length::FillPortion(4), memory),
+        (84.into(), health),
+    ];
+    if app.is_admin() {
+        cells.push((36.into(), view_host_menu(app, node)));
+    }
+    in_line(cells, ROW)
 }
 
 pub fn condition(ui: Ui<'_>, node: &NodeOverview) -> (Tone, String) {
@@ -396,7 +469,7 @@ fn power(app: &App, node: &NodeOverview) -> String {
 fn view_host_menu<'a>(app: &'a App, node: &'a NodeOverview) -> View<'a> {
     let ui = app.ui();
     let name = &node.node.name;
-    more(app, Menu::Host(name.clone()), || {
+    more(app, Menu::Host(name.clone()), Kind::Ghost, || {
         let test = app::Message::Ask(Dialog::Benchmark(name.clone()));
         let (label, change) = if node.node.maintenance_mode {
             let leave = maintenance(ui, name, false);
@@ -412,124 +485,22 @@ fn view_host_menu<'a>(app: &'a App, node: &'a NodeOverview) -> View<'a> {
     })
 }
 
-/// Who uses the memory of a host, as one strip.
-fn view_memory<'a>(
-    app: &'a App,
-    node: &'a whiter_core::ClusterNode,
-    here: &[&'a Workload],
-) -> View<'a> {
-    let ui = app.ui();
-    let tokens = ui.tokens;
-    let whole = node.memory_total_mib;
-    let mut users: Vec<(&Workload, u64)> = here
-        .iter()
-        .filter_map(|one| Some((*one, used_memory(app, one)?)))
-        .collect();
-    users.sort_by_key(|(one, used)| (std::cmp::Reverse(*used), one.vmid));
-    let of_workloads: u64 = users.iter().map(|(_, used)| used).sum();
-    let parts: Vec<_> = users
-        .into_iter()
-        .map(|(one, used)| {
-            let is_isolated = one.status == WorkloadStatus::Isolated;
-            (one, share(used as f64, whole as f64), used, is_isolated)
-        })
-        .collect();
-    let itself = node.memory_used_mib.saturating_sub(of_workloads);
-    let strip = responsive(move |size| {
-        let mut strip = row![].spacing(1);
-        for (one, share, used, is_isolated) in &parts {
-            let width = share * size.width;
-            if width < 3.0 {
-                continue;
-            }
-            let fill = if *is_isolated {
-                faded(tokens.err, 0.35)
-            } else {
-                tokens.platinum
-            };
-            // A name that is cut after a letter or two tells nothing.
-            let needed = one.name.chars().count() as f32 * 7.4 + 14.0;
-            let name = if needed <= width {
-                one.name.as_str()
-            } else {
-                ""
-            };
-            let name = ui.name(name).size(12).wrapping(text::Wrapping::None);
-            let part = container(name)
-                .padding(Padding::from([0, 7]))
-                .center_y(Length::Fill)
-                .width(width - 1.0)
-                .clip(true)
-                .style(move |_| container::Style {
-                    background: Some(fill.into()),
-                    ..container::Style::default()
-                });
-            let part = mouse_area(part)
-                .on_press(app::Message::Select(one.vmid))
-                .interaction(iced::mouse::Interaction::Pointer);
-            let hint = format!("{}: {}", one.name, ui.mebibytes(*used));
-            strip = strip.push(ui.with_hint(part, hint));
-        }
-        let own = crate::ui::share(itself as f64, whole as f64) * size.width;
-        if own >= 3.0 {
-            let part = container(space::horizontal())
-                .width(own)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(faded(tokens.platinum, 0.45).into()),
-                    ..container::Style::default()
-                });
-            let hint = format!("{}: {}", say!(ui, "host-itself"), ui.mebibytes(itself));
-            strip = strip.push(ui.with_hint(part, hint));
-        }
-        container(strip)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .clip(true)
-            .style(move |_| container::Style {
-                background: Some(tokens.elevated.into()),
-                border: Border::default().rounded(4),
-                ..container::Style::default()
-            })
-            .into()
-    });
-    let used = ui.mebibytes(node.memory_used_mib);
-    let amount = format!("{used} / {}", ui.mebibytes(whole));
-    column![
-        row![
-            ui.small(say!(ui, "memory")),
-            space::horizontal(),
-            ui.name(amount).size(13),
-        ],
-        container(strip).height(32),
-    ]
-    .spacing(8)
-    .into()
-}
-
 // Workloads
 
-/// How wide the parts of a line are. Little room is for the most important ones.
-#[derive(Clone, Copy)]
-struct Widths {
-    has_address: bool,
-    memory: f32,
-}
-
-const STATE: f32 = 118.0;
-const NODE: f32 = 88.0;
-const CPU: f32 = 138.0;
-const ADDRESS: f32 = 132.0;
-const ACTIONS: f32 = 68.0;
+const ROW: f32 = 49.0;
+const NODE: f32 = 92.0;
+const ADDRESS: f32 = 116.0;
+const ACTIONS: f32 = 76.0;
+const NAME: Length = Length::FillPortion(6);
+const GAUGE: Length = Length::FillPortion(5);
+/// With less room the addresses are left out.
+const WITH_ADDRESS: f32 = 960.0;
 
 fn view_table(app: &App, width: f32) -> View<'_> {
     let ui = app.ui();
     let state = &app.overview;
     let send = |message| app::Message::Overview(message);
-    let widths = Widths {
-        has_address: width >= 960.0,
-        memory: if width >= 900.0 { 214.0 } else { 140.0 },
-    };
+    let has_address = width >= WITH_ADDRESS;
     let kinds = [
         (say!(ui, "filter-all"), None),
         ("KVM".to_owned(), Some(WorkloadKind::KvmVm)),
@@ -537,16 +508,11 @@ fn view_table(app: &App, width: f32) -> View<'_> {
         ("OCI".to_owned(), Some(WorkloadKind::OciCompose)),
     ]
     .map(|(name, kind)| (name, kind == state.filter, send(Message::Filter(kind))));
-    let search = ui.input(&say!(ui, "search-workloads"), &state.search, move |new| {
-        send(Message::Search(new))
-    });
     let head = row![
         ui.title(say!(ui, "workloads")),
         space::horizontal(),
-        search.width(270),
         ui.pills(kinds.into()),
     ]
-    .spacing(10)
     .align_y(Alignment::Center);
 
     let all = app.data.workloads.all().iter();
@@ -554,7 +520,8 @@ fn view_table(app: &App, width: f32) -> View<'_> {
         .filter(|known| app.shows(&known.project_id) && state.shows(app, known))
         .collect();
     state.sort(app, &mut shown);
-    let mut table = column![container(head).padding(INSET)];
+    let head = container(head).padding(Padding::from([10.0, INSET - 1.0]).right(11));
+    let mut table = column![head];
     if let Some(error) = &app.data.workloads.error {
         let error = ui.notice(Icon::TriangleAlert, Tone::Err, error.clone());
         table = table.push(container(error).padding(Padding::from([0.0, INSET]).bottom(INSET)));
@@ -570,44 +537,37 @@ fn view_table(app: &App, width: f32) -> View<'_> {
                 let clear = ui.secondary(Icon::X, clear, send(Message::Clear));
                 let clear = container(clear).center_x(Length::Fill);
                 let hint = ui.empty(Icon::Search, say!(ui, "nothing-found"));
-                column![hint, clear.padding(Padding::ZERO.bottom(INSET))].into()
+                column![hint, clear.padding(Padding::ZERO.bottom(36))].into()
             }
         };
-        return ui.card(table.push(nothing)).padding(0).into();
+        return ui
+            .card(table.push(ui.line()).push(nothing))
+            .padding(1)
+            .into();
     }
-    table = table.push(view_names(app, widths));
-    for known in shown {
-        table = table.push(ui.line()).push(view_line(app, known, widths));
+    table = table.push(view_columns(app, has_address));
+    let last = shown.len().saturating_sub(1);
+    for (index, known) in shown.into_iter().enumerate() {
+        if index > 0 {
+            table = table.push(ui.line_of(ui.tokens.hairline));
+        }
+        table = table.push(view_line(app, known, has_address, index == last));
     }
-    // The corners of the last line must not cover those of the card.
-    let table = table.push(space::vertical().height(6));
     ui.card(table).padding(1).into()
 }
 
-fn in_line<'a>(cells: Vec<(Length, View<'a>)>) -> View<'a> {
-    let cells = cells.into_iter().map(|(width, cell)| {
-        let cell = container(cell).width(width);
-        cell.into()
-    });
-    row(cells)
-        .spacing(16)
-        .align_y(Alignment::Center)
-        .padding(Padding::from([0.0, INSET - 1.0]))
-        .into()
-}
-
-fn view_names(app: &App, widths: Widths) -> View<'_> {
+fn view_columns(app: &App, has_address: bool) -> View<'_> {
     let ui = app.ui();
     let name = |column: Column, name: String| {
         let order = app.overview.order.filter(|(known, _)| *known == column);
         let tokens = ui.tokens;
         let (color, mark) = match order {
-            Some((_, false)) => (tokens.text, ui.icon(Icon::ChevronUp, 13.0, tokens.text)),
-            Some((_, true)) => (tokens.text, ui.icon(Icon::ChevronDown, 13.0, tokens.text)),
-            None => (tokens.muted, space::horizontal().width(13).into()),
+            Some((_, false)) => (tokens.text, ui.icon(Icon::ChevronUp, 14.0, tokens.text)),
+            Some((_, true)) => (tokens.text, ui.icon(Icon::ChevronDown, 14.0, tokens.text)),
+            None => (tokens.muted, space::horizontal().width(14).into()),
         };
-        let content = row![ui.small(name).size(13).color(color), mark]
-            .spacing(4)
+        let content = row![ui.small(name).color(color), mark]
+            .spacing(3)
             .align_y(Alignment::Center);
         button(content)
             .padding(Padding::from([8, 0]))
@@ -616,24 +576,26 @@ fn view_names(app: &App, widths: Widths) -> View<'_> {
             .into()
     };
     let mut cells = vec![
-        (Length::Fill, name(Column::Name, say!(ui, "name"))),
+        (NAME, name(Column::Name, say!(ui, "name"))),
         (STATE.into(), name(Column::State, say!(ui, "state"))),
         (NODE.into(), name(Column::Node, say!(ui, "node"))),
-        (CPU.into(), name(Column::Cpu, "CPU".to_owned())),
-        (
-            widths.memory.into(),
-            name(Column::Memory, say!(ui, "memory")),
-        ),
+        (GAUGE, name(Column::Cpu, say!(ui, "processor"))),
+        (GAUGE, name(Column::Memory, say!(ui, "memory"))),
     ];
-    if widths.has_address {
+    if has_address {
         let address = name(Column::Address, say!(ui, "address"));
         cells.push((ADDRESS.into(), address));
     }
     cells.push((ACTIONS.into(), space::horizontal().into()));
-    in_line(cells)
+    view_names(ui, cells)
 }
 
-fn view_line<'a>(app: &'a App, workload: &'a Workload, widths: Widths) -> View<'a> {
+fn view_line<'a>(
+    app: &'a App,
+    workload: &'a Workload,
+    has_address: bool,
+    is_last: bool,
+) -> View<'a> {
     let ui = app.ui();
     let (tone, state) = status(ui, workload);
     let about = joined([
@@ -643,31 +605,15 @@ fn view_line<'a>(app: &'a App, workload: &'a Workload, widths: Widths) -> View<'
     ]);
     let about = column![
         ui.name(workload.name.as_str())
-            .font(theme::STRONG)
             .wrapping(text::Wrapping::None),
         ui.small(about).wrapping(text::Wrapping::None),
     ];
     let nothing = || ui.small("–").into();
-    let measured = |share: f32, bar: f32, value: String| {
-        row![
-            ui.bar(share, bar),
-            ui.body(value).size(13).wrapping(text::Wrapping::None),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .into()
-    };
     let cpu = cpu_share(app, workload)
-        .map_or_else(nothing, |cpu| measured(cpu, 84.0, ui.percent(cpu * 100.0)));
+        .map_or_else(nothing, |cpu| view_gauge(ui, cpu, ui.percent(cpu * 100.0)));
     let memory = used_memory(app, workload).map_or_else(nothing, |used| {
-        let whole = workload.memory.to_mib();
-        let taken = share(used as f64, whole as f64);
-        let amount = format!("{} / {}", ui.mebibytes(used), ui.mebibytes(whole));
-        if widths.memory > 200.0 {
-            measured(taken, 76.0, amount)
-        } else {
-            ui.body(amount).size(13).into()
-        }
+        let taken = share(used as f64, workload.memory.to_mib() as f64);
+        view_gauge(ui, taken, ui.mebibytes(used))
     });
     let mut actions = row![space::horizontal()];
     if app.can_operate() && !is_template(workload) {
@@ -679,33 +625,36 @@ fn view_line<'a>(app: &'a App, workload: &'a Workload, widths: Widths) -> View<'
             actions = actions.push(ui.icon_button(Icon::Play, say!(ui, "start"), start));
         }
     }
-    let actions = actions.push(view_menu(app, workload));
+    let actions = actions.push(view_menu(app, workload, Kind::Ghost));
     let mut cells = vec![
-        (Length::Fill, container(about.spacing(2)).clip(true).into()),
+        (NAME, about.into()),
         (STATE.into(), ui.state(tone, state)),
         (NODE.into(), ui.body(workload.node.as_str()).into()),
-        (CPU.into(), cpu),
-        (widths.memory.into(), memory),
+        (GAUGE, cpu),
+        (GAUGE, memory),
     ];
-    if widths.has_address {
+    if has_address {
         let address = addresses(app, workload).into_iter().next();
-        let address = ui.mono(address.unwrap_or_default());
-        cells.push((ADDRESS.into(), address.into()));
+        let address = address.map_or_else(nothing, |address| ui.body(address).into());
+        cells.push((ADDRESS.into(), address));
     }
     cells.push((ACTIONS.into(), actions.into()));
     let tokens = ui.tokens;
-    button(in_line(cells))
-        .padding(Padding::from([9, 0]))
+    // The corners of the last line must not cover those of the card.
+    let corners = if is_last { RADIUS - 1.0 } else { 0.0 };
+    button(in_line(cells, ROW))
+        .padding(0)
         .width(Length::Fill)
         .style(move |_, status| {
             let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let fill = if is_hot {
-                faded(tokens.elevated, 0.7)
+                tokens.elevated
             } else {
                 Color::TRANSPARENT
             };
             button::Style {
                 background: Some(fill.into()),
+                border: Border::default().rounded(iced::border::bottom(corners)),
                 ..button::Style::default()
             }
         })
@@ -726,19 +675,13 @@ fn view_pools(app: &App) -> View<'_> {
         let used = pool.total_bytes.saturating_sub(pool.available_bytes);
         let taken = share(used as f64, pool.total_bytes as f64);
         let amount = format!("{} / {}", ui.bytes(used), ui.bytes(pool.total_bytes));
-        let head = row![
-            ui.name(pool.name.as_str()),
-            space::horizontal(),
-            ui.body(amount).size(13),
-        ];
-        let bar = ui.bar_of(taken, ui.tokens.load(taken), Length::Fill);
-        column![head, bar].spacing(8).into()
+        ui.meter(pool.name.clone(), amount, taken)
     });
     let content: View<'_> = match (&slot.error, slot.all().is_empty()) {
         (Some(error), true) => ui.small(error.as_str()).into(),
         (None, true) if slot.value.is_none() => ui.small(say!(ui, "loading")).into(),
         (None, true) => ui.small(say!(ui, "pools-empty")).into(),
-        _ => column(pools).spacing(18).into(),
+        _ => column(pools).spacing(16).into(),
     };
     let nothing = space::horizontal().width(0);
     ui.section(say!(ui, "storage-pools"), nothing, content)

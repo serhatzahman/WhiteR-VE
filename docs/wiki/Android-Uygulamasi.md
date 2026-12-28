@@ -17,7 +17,7 @@ Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İç
 - **Yedekleme**: depolar, geri yükleme noktaları ve anında kurtarma.
 - **Ağ**: ağlar ve dağıttıkları adresler, WireGuard, Tailscale ve Headscale, yayımlanan servisler.
 - **Menü > Topoloji**: neyin neye bağlı olduğunu gösteren harita. Yolunu görmek için bir iş yüküne, ağa veya sunucuya dokunun.
-- **Menü > Sunucular**: bakım, diskler ve enerji. **Menü > MCP ve anahtarlar**: yapay zekâ asistanlarının erişimi ve onayları.
+- **Menü > Sunucular**: bakım, diskler, enerji, [UPS](Elektrik-Kesintisi.md) ve [güncelleme](Kurulum.md#güncelleme). **Menü > Paylaşılan klasörler**: [ağ sürücüleri](Paylasilan-Klasorler.md). **Menü > Kullanıcılar**: [kimlerin girebildiği](Kullanicilar.md). **Menü > MCP ve anahtarlar**: yapay zekâ asistanlarının erişimi ve onayları.
 - **Menü > Ayarlar**: hesap, kümeler, [bildirimler](Bildirimler.md#telefonda), uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
 - Ana ekran widget'ı iş yüklerini, yükü ve bekleyen onayları gösterir.
 - Giriş bilgileri ve tüneller telefonun anahtar deposuyla şifrelenir. **Parmak izi veya yüzle kilitle** açıkken bu denetim yapılmadan giriş okunamaz. Zarar verebilecek işlemler parmak izi, yüz veya ekran kilidini yeniden sorar.
@@ -29,11 +29,15 @@ Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İç
 <td width="25%" align="center"><img src="images/tr/phone-apps.webp" alt="Uygulama mağazası"><br><sub>Uygulama mağazası</sub></td>
 </tr></table>
 
+## Kurulum
+
+[Sürümler](https://github.com/serhatzahman/WhiteR-VE/releases) sayfasındaki `.apk` dosyasını telefonda indirip açın. Android bir kez, tarayıcının uygulama kurmasına izin verip vermediğinizi sorar. Yeni sürümler aynı şekilde üzerine kurulur, ayarlar kalır.
+
 ## Konsollar
 
 <img src="images/phone-console.webp" alt="Bir konteynerin kabuğu" width="270">
 
-Ekran, kabuk, seri konsol ve uzak masaüstü vardır. Ek tuş satırında `Ctrl`, `Alt`, `Esc`, `Tab` ve oklar bulunur. Konuk sistemin klavye düzeni ayarlardan seçilir (ABD veya Türkçe Q).
+Ekran, kabuk, seri konsol ve uzak masaüstü vardır. Ek tuş satırında `Ctrl`, `Alt`, `Esc`, `Tab` ve oklar bulunur. Konuk sistemin klavye düzeni ayarlardan seçilir (ABD veya Türkçe Q). Ekranın sesi, hoparlör simgesine dokunana kadar kapalıdır. Konukta bir metin kopyalanınca onu telefonun panosuna alan bir düğme çıkar ([konukta gerekenler](Masaustu-Uygulamasi.md#ses-ve-pano)).
 
 ## Ayrı uygulama gerektirmeyen WireGuard
 
@@ -59,6 +63,6 @@ Windows'ta aynı işi `scripts\package-android.ps1` yapar. Paketler imzalanmadan
 ## Bilinmesi gereken sınırlar
 
 - Kendi Compose dosyanızla kurulan stack'ler masaüstünden veya `whiterctl` ile oluşturulur. Telefon var olanları yönetir.
-- Yedek depoları ve planlar masaüstünden ayarlanır.
+- Yedek depoları ve planlar masaüstünden ayarlanır. Kasa, iş yükünün güvenlik duvarı, donanım değişiklikleri ve başka hesapla girişin sağlayıcısı da öyle.
 - Uzak masaüstü telefondan doğrudan bağlanır; telefon konuğa kendisi veya tünelden ulaşabilmelidir.
 - Widget yaklaşık on beş dakikada bir yenilenir, güç tasarrufunda daha geç.

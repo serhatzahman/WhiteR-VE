@@ -8,13 +8,15 @@ use whiter_client::{
 };
 use whiter_core::{
     AlertRule, ClusterNode, JitApproval, JitApprovalStatus, NoticeKind, ProjectQuota, SecretEntry,
-    StoragePoolStatus, TailnetStatus, Workload, WorkloadStatus, WorkloadUsage,
+    ShareAccount, StoragePoolStatus, TailnetStatus, UserPublicView, Workload, WorkloadStatus,
+    WorkloadUsage,
 };
 
 pub use whiter_client::{
     AppOffer, AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, Energy,
-    HostHealth, InstalledApp, LibraryItem, NetworkState, Notices, Plan, Policy, Recovery,
-    Repository, RouteState, Schedule, ServerTask, TokenState, TunnelState,
+    HostHealth, HostUpdate, InstalledApp, LibraryItem, MailState, NetworkState, Notices, Plan,
+    Policy, Recovery, Repository, RouteState, Schedule, ServerTask, ShareState, SsoLink, SsoOffer,
+    SsoState, TokenState, TunnelState, UpsState,
 };
 
 /// Points of the graph, one for every snapshot.
@@ -147,11 +149,21 @@ topics! {
     catalog Catalog: Vec<CatalogItem> = ["catalog"];
     apps Apps: Vec<AppOffer> = ["apps"];
     installed Installed: Vec<InstalledApp> = ["apps", "installed"];
+    shares Shares: Vec<ShareState> = ["shares"];
+    share_accounts ShareAccounts: Vec<ShareAccount> = ["share-accounts"];
+    users Users: Vec<UserPublicView> = ["auth", "users"];
+    sso_offer SsoOffer: SsoOffer = ["auth", "sso"];
+    sso Sso: SsoState = ["auth", "sso", "settings"];
+    sso_links SsoLinks: Vec<SsoLink> = ["auth", "sso", "links"];
+    mail Mail: MailState = ["notices", "mail"];
+    update Update: HostUpdate = ["host", "update"] host;
+    ups Ups: UpsState = ["host", "ups"] host;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sample {
     pub cpu_pct: f32,
+    pub memory_pct: f32,
     pub iops: f32,
 }
 
@@ -218,8 +230,11 @@ impl Data {
         match event {
             LiveEvent::ClusterSnapshot { nodes, usage, .. } => {
                 let count = nodes.len().max(1) as f32;
+                let used: u64 = nodes.iter().map(|node| node.memory_used_mib).sum();
+                let whole: u64 = nodes.iter().map(|node| node.memory_total_mib).sum();
                 self.live.history.push_back(Sample {
                     cpu_pct: nodes.iter().map(|node| node.cpu_usage_pct).sum::<f32>() / count,
+                    memory_pct: crate::ui::share(used as f64, whole as f64) * 100.0,
                     iops: nodes.iter().map(|node| node.disk_iops).sum(),
                 });
                 if self.live.history.len() > HISTORY {

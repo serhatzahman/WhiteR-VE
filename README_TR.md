@@ -46,20 +46,22 @@ Resimlerde örnek veriler vardır. Daha fazlası [belgelerde](docs/wiki/Ana-Sayf
 
 ## Özellikler
 
-- **Kurulum**: boş bir bilgisayarı, bir veya birkaç diskte ZFS kullanan bir sunucuya dönüştüren ISO; sorarak veya sormadan kurar. Güncellemeler paket olarak gelir, bu sırada bütün iş yükleri çalışmaya devam eder.
+- **Kurulum**: boş bir bilgisayarı, bir veya birkaç diskte ZFS kullanan bir sunucuya dönüştüren ISO; sorarak veya sormadan kurar. Yeni sürüm tek tıkla kurulur, bu sırada bütün iş yükleri çalışmaya devam eder.
 - **İş yükleri**: UEFI, vTPM, cloud-init ve PCI aktarımı olan KVM makineleri; yetkisiz LXC konteynerleri; Podman ile Compose stack'leri.
-- **Uygulama mağazası**: Nextcloud, Jellyfin, Home Assistant, Immich ve 13 uygulama daha birkaç soruyla kurulur.
-- **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler makine çalışırken aralarında taşınır.
+- **Uygulama mağazası**: Nextcloud, Jellyfin, Home Assistant, Immich, Pi-hole ve 14 uygulama daha birkaç soruyla kurulur.
+- **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler büyütülür, makine çalışırken aralarında taşınır.
+- **Paylaşılan klasörler**: Windows, macOS ve telefonlar için ağ sürücüsü; içindeki film ve fotoğrafları uygulamalar da kullanır.
 - **Geçiş**: VMware, Proxmox VE ve Hyper-V'den içe aktarma.
 - **Ağ**: VLAN, VXLAN, otomatik adres ve adlar, canlı trafik gösteren güvenlik duvarı, WireGuard, Tailscale ve Headscale, Let's Encrypt kullanan ters proxy.
 - **Küme**: canlı taşıma, yüksek erişilebilirlik, yük dengeleme ve gereksiz sunucuları kapatma.
-- **Anlık görüntü ve grafikler**: birkaç saniyede eski bir ana dönme ve bir yıla kadar kullanım geçmişi.
+- **Anlık görüntü ve grafikler**: birkaç saniyede eski bir ana dönme, o andan yeni iş yükü oluşturma ve bir yıla kadar kullanım geçmişi.
 - **Yedekleme**: şifreli, yalnızca yeni olanı saklar; anında geri yükleme, kendiliğinden deneme, tek dosya alma, başka yere veya Amazon S3, Backblaze B2 gibi bir buluta kopya.
-- **Bildirimler**: Google hizmeti olmadan telefona; ayrıca masaüstü uygulamasına, Telegram, Discord, Slack, ntfy veya Gotify'a.
-- **Güvenlik**: yok edici işlemleri ikinci bir yönetici onaylar, her değişiklik imzalı denetim kaydına geçer, gizli bilgiler şifreli kasada durur, projeler birbirinden ayrıdır.
+- **Bildirimler**: Google hizmeti olmadan telefona; ayrıca masaüstü uygulamasına, e-postaya, Telegram, Discord, Slack, ntfy veya Gotify'a.
+- **Elektrik kesintisi**: UPS'in aküsü bitmeden düzgünce kapanma.
+- **Güvenlik**: ikinci adımla veya Google, Microsoft ya da şirket hesabıyla giriş; yok edici işlemleri ikinci bir yönetici onaylar, her değişiklik imzalı denetim kaydına geçer, gizli bilgiler şifreli kasada durur, projeler birbirinden ayrıdır.
 - **Otomasyon**: `whiterctl`, YAML açıklamaları, Terraform ve OpenTofu sağlayıcısı, yapay zekâ asistanları için MCP sunucusu.
-- **Uygulamalar**: Türkçe ve İngilizce, siyah ve beyaz tema, ekran, kabuk ve uzak masaüstü. Telefon uygulamasında WireGuard hazır gelir.
-- **Web arayüzü**: iş yükleri, konsollar, yedekler, ağlar ve uygulama mağazası, hiçbir şey kurmadan tarayıcıda.
+- **Uygulamalar**: Türkçe ve İngilizce, siyah ve beyaz tema, ses ve ortak panolu ekran, kabuk ve uzak masaüstü. Telefon uygulamasında WireGuard hazır gelir.
+- **Web arayüzü**: iş yükleri, konsollar, depolama, yedekler, ağlar, kullanıcılar ve uygulama mağazası, hiçbir şey kurmadan tarayıcıda.
 
 ## Parçalar
 
@@ -109,10 +111,12 @@ cargo run --release -p whiter-desktop
 | [Ağlar](docs/wiki/Aglar.md) | [Geliştirme](docs/wiki/Gelistirme.md) |
 | [Küme](docs/wiki/Kume.md) | [Ana sayfa](docs/wiki/Ana-Sayfa.md) |
 | [Anlık görüntüler ve grafikler](docs/wiki/Anlik-Goruntu-ve-Grafikler.md) | [Web arayüzü](docs/wiki/Web-Arayuzu.md) |
+| [Paylaşılan klasörler](docs/wiki/Paylasilan-Klasorler.md) | [Kullanıcılar ve giriş](docs/wiki/Kullanicilar.md) |
+| [Elektrik kesintisi](docs/wiki/Elektrik-Kesintisi.md) | |
 
 ## Durum
 
-Sunucu, web arayüzü, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Uygulamaların hazır paketleri henüz yoktur; onları [`scripts`](scripts) klasöründeki betikler oluşturur.
+Sunucu, web arayüzü, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Windows ve Linux masaüstü uygulaması ile Android uygulamasının hazır paketleri de aynı sayfadadır.
 
 ## Lisans
 

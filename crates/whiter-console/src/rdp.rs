@@ -1,13 +1,17 @@
 //! Remote desktop of a guest, for Windows and for xrdp or GNOME on Linux. The connection goes
 //! directly to the address of the guest.
 
+mod media;
+
 use std::sync::Arc;
 use std::time::Duration;
 
+use ironrdp_cliprdr::CliprdrClient;
 use ironrdp_connector::connection_activation::ConnectionActivationState;
 use ironrdp_connector::sspi::generator::NetworkRequest;
 use ironrdp_connector::{
-    ClientConnector, ConnectionResult, ConnectorResult, Credentials, DesktopSize, ServerName,
+    AudioPlaybackMode, ClientConnector, ConnectionResult, ConnectorResult, Credentials,
+    DesktopSize, ServerName,
 };
 use ironrdp_displaycontrol::client::DisplayControlClient;
 use ironrdp_displaycontrol::pdu::MonitorLayoutEntry;
@@ -28,6 +32,7 @@ use tracing::debug;
 use whiter_client::{SeenCertificate, Tunnel, connect_tcp, is_pin_mismatch, pinned_tls_config};
 use zeroize::Zeroizing;
 
+use self::media::Media;
 use crate::ConsoleError;
 use crate::screen::{Area, Buttons, Inputs, Screen, ScreenInput, ScreenPhase, ScreenSession};
 
@@ -73,8 +78,10 @@ pub async fn open_rdp(target: RdpTarget) -> Result<ScreenSession, ConsoleError> 
         let runtime = Handle::current();
         let session = tokio::task::spawn_blocking(move || {
             runtime.block_on(async move {
-                let (connected, framed) = within(Box::pin(connect(target, known))).await?;
-                Box::pin(Session::new(screen, connected, framed).run(inputs)).await
+                let media = Media::new(Arc::clone(&screen));
+                let connecting = Box::pin(connect(target, known, &media));
+                let (connected, framed) = within(connecting).await?;
+                Box::pin(Session::new(screen, media, connected, framed).run(inputs)).await
             })
         });
         session
@@ -121,14 +128,17 @@ fn tls(err: impl std::fmt::Display) -> ConsoleError {
 /// Negotiates until both sides are ready for TLS.
 async fn negotiate(
     target: Arc<RdpTarget>,
+    media: &Media,
 ) -> Result<(ClientConnector, ironrdp_tokio::ShouldUpgrade, TcpStream), ConsoleError> {
     let stream = connect_tcp(target.tunnel.as_ref(), &target.host, target.port).await?;
     let _ = stream.set_nodelay(true);
     let address = stream.local_addr()?;
     let channels =
         DrdynvcClient::new().with_dynamic_channel(DisplayControlClient::new(|_| Ok(Vec::new())));
-    let mut connector =
-        ClientConnector::new(settings(&target), address).with_static_channel(channels);
+    let mut connector = ClientConnector::new(settings(&target), address)
+        .with_static_channel(channels)
+        .with_static_channel(media.clipboard())
+        .with_static_channel(media.sound());
     let mut framed = TokioFramed::new(stream);
     let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
         .await
@@ -143,7 +153,7 @@ fn server_name(host: &str) -> Result<rustls::pki_types::ServerName<'static>, Con
 }
 
 async fn ask_certificate(target: Arc<RdpTarget>) -> Result<String, ConsoleError> {
-    let (_, _, stream) = negotiate(Arc::clone(&target)).await?;
+    let (_, _, stream) = negotiate(Arc::clone(&target), &Media::default()).await?;
     let (config, seen) = SeenCertificate::record().map_err(tls)?;
     let handshake = TlsConnector::from(Arc::new(config))
         .connect(server_name(&target.host)?, stream)
@@ -158,8 +168,9 @@ async fn ask_certificate(target: Arc<RdpTarget>) -> Result<String, ConsoleError>
 async fn connect(
     target: Arc<RdpTarget>,
     known: String,
+    media: &Media,
 ) -> Result<(ConnectionResult, Secure), ConsoleError> {
-    let (mut connector, upgrade, stream) = negotiate(Arc::clone(&target)).await?;
+    let (mut connector, upgrade, stream) = negotiate(Arc::clone(&target), media).await?;
     let config = pinned_tls_config(&known).map_err(tls)?;
     let stream = TlsConnector::from(Arc::new(config))
         .connect(server_name(&target.host)?, stream)
@@ -231,7 +242,7 @@ fn settings(target: &RdpTarget) -> ironrdp_connector::Config {
         enable_audio_playback: false,
         enable_audio_capture: false,
         redirect_multiple_audio_devices: false,
-        audio_playback_mode: None,
+        audio_playback_mode: Some(AudioPlaybackMode::Client),
         compression_type: None,
         multitransport_flags: None,
         support_dyn_vc_gfx_protocol: false,
@@ -263,6 +274,7 @@ fn fitting(width: u16, height: u16) -> (u16, u16) {
 
 struct Session {
     screen: Arc<Screen>,
+    media: Media,
     framed: Secure,
     stage: ActiveStage,
     image: DecodedImage,
@@ -272,7 +284,7 @@ struct Session {
 }
 
 impl Session {
-    fn new(screen: Arc<Screen>, connected: ConnectionResult, framed: Secure) -> Self {
+    fn new(screen: Arc<Screen>, media: Media, connected: ConnectionResult, framed: Secure) -> Self {
         let DesktopSize { width, height } = connected.desktop_size;
         let stage = ActiveStageBuilder {
             static_channels: connected.static_channels,
@@ -286,6 +298,7 @@ impl Session {
         };
         Self {
             screen,
+            media,
             framed,
             stage: stage.build(),
             image: DecodedImage::new(PixelFormat::RgbA32, width, height),
@@ -298,7 +311,7 @@ impl Session {
     async fn run(mut self, mut inputs: Inputs) -> Result<(), ConsoleError> {
         self.resize_picture()?;
         loop {
-            let outputs = tokio::select! {
+            let mut outputs = tokio::select! {
                 frame = self.framed.read_pdu() => {
                     let (action, payload) = match frame {
                         Ok(frame) => frame,
@@ -317,6 +330,7 @@ impl Session {
                     None => return Ok(()),
                 },
             };
+            outputs.extend(self.exchange_texts()?);
             let mut has_drawn = false;
             for output in outputs {
                 match output {
@@ -348,6 +362,21 @@ impl Session {
                 self.screen.show();
             }
         }
+    }
+
+    /// Continues with the clipboard, if the guest has one.
+    fn exchange_texts(&mut self) -> Result<Vec<ActiveStageOutput>, ConsoleError> {
+        let Some(channel) = self.stage.get_svc_processor_mut::<CliprdrClient>() else {
+            return Ok(Vec::new());
+        };
+        let answers = self.media.answers(channel).map_err(protocol)?;
+        let frames = answers.into_iter().map(|answer| {
+            let frame = self.stage.process_svc_processor_messages(answer);
+            frame
+                .map(ActiveStageOutput::ResponseFrame)
+                .map_err(protocol)
+        });
+        frames.collect()
     }
 
     fn resize_picture(&self) -> Result<(), ConsoleError> {
@@ -450,6 +479,8 @@ impl Session {
                         Operation::KeyReleased(code)
                     });
                 }
+                ScreenInput::Clipboard(text) => self.media.copy(text),
+                ScreenInput::Sound(wanted) => self.media.listen(wanted),
                 ScreenInput::Resize { width, height } => {
                     let (width, height) = fitting(width, height);
                     let is_new = (width, height) != (self.image.width(), self.image.height());

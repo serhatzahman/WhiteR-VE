@@ -12,7 +12,7 @@ use crate::app::Message;
 use crate::icons::Icon;
 use crate::say;
 use crate::theme::{self, faded};
-use crate::ui::{CONTROL_RADIUS, Kind, Tone, Ui, View};
+use crate::ui::{CONTROL_RADIUS, Kind, LINE, Tone, Ui, View};
 
 /// One of several values, with its name for people.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -446,7 +446,7 @@ impl Form {
         }
         let head = row![
             ui.icon(self.icon, 18.0, ui.tokens.muted),
-            ui.title(self.title.as_str()).size(16),
+            ui.title(self.title.as_str()),
             space::horizontal(),
             ui.icon_button(Icon::X, say!(ui, "close"), Some(Message::CloseDialog)),
         ]
@@ -590,7 +590,7 @@ impl Form {
         };
         let mut content = column![].spacing(6).width(Length::Fill);
         if !matches!(field.input, Input::Toggle(_)) {
-            content = content.push(ui.name(field.label.as_str()).size(13));
+            content = content.push(ui.name(field.label.as_str()));
         }
         content = content.push(input);
         let mistake = self
@@ -617,11 +617,11 @@ fn view_area<'a>(
         .placeholder(placeholder)
         .on_action(move |action| Message::Form(Edit::Area(at, action)))
         .font(theme::MONO)
-        .size(12.5)
+        .size(13)
         .height(180)
         .padding(10)
         .style(move |_, status| text_editor::Style {
-            background: tokens.canvas.into(),
+            background: tokens.surface.into(),
             border: Border::default()
                 .rounded(CONTROL_RADIUS)
                 .width(1)
@@ -650,14 +650,15 @@ pub fn pick<'a>(
         on_select(known.iter().position(|one| *one == choice).unwrap_or(0))
     });
     list.placeholder(say!(ui, "choose"))
-        .text_size(13.5)
-        .padding(Padding::from([7, 11]))
+        .text_size(14)
+        .text_line_height(LINE)
+        .padding(Padding::from([9, 12]))
         .width(Length::Fill)
         .style(move |_, status| pick_list::Style {
             text_color: tokens.text,
             placeholder_color: tokens.muted,
             handle_color: tokens.muted,
-            background: tokens.canvas.into(),
+            background: tokens.surface.into(),
             border: Border::default()
                 .rounded(CONTROL_RADIUS)
                 .width(1)
@@ -667,14 +668,14 @@ pub fn pick<'a>(
                 }),
         })
         .menu_style(move |_| iced::widget::overlay::menu::Style {
-            background: tokens.elevated.into(),
+            background: tokens.float.into(),
             border: Border::default()
                 .rounded(CONTROL_RADIUS)
                 .width(1)
-                .color(tokens.platinum),
+                .color(tokens.float_line),
             text_color: tokens.secondary,
-            selected_text_color: tokens.on_accent,
-            selected_background: tokens.accent.into(),
+            selected_text_color: tokens.text,
+            selected_background: tokens.pressed.into(),
             shadow: iced::Shadow::default(),
         })
         .into()
@@ -690,13 +691,13 @@ pub fn tick<'a>(
     checkbox(is_marked)
         .label(label)
         .size(16)
-        .text_size(13.5)
+        .text_size(14)
         .on_toggle(on_toggle)
         .style(move |_, _| checkbox::Style {
             background: if is_marked {
                 tokens.accent
             } else {
-                tokens.canvas
+                tokens.surface
             }
             .into(),
             icon_color: tokens.on_accent,

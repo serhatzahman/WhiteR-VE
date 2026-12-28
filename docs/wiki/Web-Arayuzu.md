@@ -66,12 +66,14 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 ## Neler yapılabilir
 
 - **Genel bakış**: kullanım, iş yükleri, başlatma ve durdurma, anlık görüntü, yedek, kopyalama, yalıtma, denetim kaydı; yeni makine, konteyner ve stack.
-- **Konsol**: konteyner ve stack'lerin kabuğu, sanal makinelerin seri konsolu ve ekranı.
+- **Konsol**: konteyner ve stack'lerin kabuğu, sanal makinelerin seri konsolu ve ekranı, [ses ve ortak panoyla](Masaustu-Uygulamasi.md#ses-ve-pano).
 - **Topoloji**: sunucular, iş yükleri ve köprüler; iş yükünü başka sunucuya taşıma.
 - **Uygulamalar**: [uygulama mağazasından](Uygulamalar.md) kurma ve güncelleme.
+- **Depolama**: havuzlar, imaj ve ISO yükleme, katalog, [paylaşılan klasörler](Paylasilan-Klasorler.md).
 - **Yedekleme**: depolar, planlar, denetleme, deneme ve geri yükleme.
 - **Ağ**: köprüler, WireGuard, Tailscale, yayınlanan servisler ve erişim anahtarları.
-- **Ayarlar**: görünüm, dil, parola, ikinci adım ve projeler.
+- **Güvenlik duvarı**: iş yükünün kendi sekmesinde.
+- **Ayarlar**: görünüm, dil, parola, ikinci adım, projeler, [kullanıcılar ve giriş](Kullanicilar.md), bildirimler, [e-posta](Bildirimler.md#e-postayla), uyarı kuralları, kasa, [UPS](Elektrik-Kesintisi.md) ve [güncelleme](Kurulum.md#güncelleme).
 
 ![Tarayıcıda topoloji](images/tr/web-topology.webp)
 
@@ -92,7 +94,8 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 
 ## Bilinmesi gereken sınırlar
 
-- Kullanıcılar, kasa, güvenlik duvarı, uyarılar, dosya yükleme, PCI aygıtları, donanım değişiklikleri ve Windows uzak masaüstü (RDP) yalnızca masaüstü uygulamasındadır.
+- PCI aygıtları, donanım değişikliklerinin çoğu ve Windows uzak masaüstü (RDP) yalnızca masaüstü uygulamasındadır.
+- Tarayıcılar, sayfanın panoyu okumasından önce sorar. Firefox ve Safari buna sürekli izin vermez; orada metin için küçük bir pencere açılır.
 - Güvenlik anahtarı (FIDO2) tarayıcıda henüz kullanılamaz. Parola ve ikinci adım çalışır.
 - Tailscale ve WireGuard, o anda bağlı olduğunuz sunucuda kurulur.
 - Bağlı olduğunuz tüneli kaldırırsanız bağlantınız kesilir.

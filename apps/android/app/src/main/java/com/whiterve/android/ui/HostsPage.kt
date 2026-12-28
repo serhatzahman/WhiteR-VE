@@ -3,13 +3,13 @@ package com.whiterve.android.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,14 +25,23 @@ import com.whiterve.android.bridge.Host
 import com.whiterve.android.data.Session
 import com.whiterve.android.data.Topic
 import com.whiterve.android.ui.theme.WhiteR
+import kotlinx.coroutines.launch
 
 @Composable
-fun HostsPage(model: AppModel, session: Session, onBack: () -> Unit) = Refreshed(session, Topic.HOSTS) {
+fun HostsPage(model: AppModel, session: Session, onBack: () -> Unit) = Refreshed(
+    session,
+    if (session.isAdmin) Topic.HOSTS + Topic.HOST else Topic.HOSTS,
+) {
     val hosts = session.hosts
     item(key = "head") { SubpageHead(stringResource(R.string.hosts), stringResource(R.string.kpi_of_hosts, hosts.count { it.online }, hosts.size), onBack) }
     item(key = "problem") { Trouble(session.state.problem) }
     items(hosts.size, key = { "host ${hosts[it].name}" }) { HostCard(model, session, hosts[it]) }
     item(key = "energy") { EnergyCard(session) }
+    if (hosts.size > 1) item(key = "choice") { HostChoice(session) }
+    if (session.isAdmin) {
+        item(key = "version") { VersionCard(model, session) }
+        item(key = "battery") { BatteryCard(model, session) }
+    }
     item(key = "disks") { DisksCard(session) }
 }
 
@@ -44,9 +53,8 @@ private fun HostCard(model: AppModel, session: Session, host: Host) = Card {
     val title = stringResource(R.string.job_maintenance, host.name)
     val (text, color) = condition(host)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Symbol(R.drawable.ic_server)
-        Column(Modifier.weight(1f)) {
-            Text(host.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Text(host.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Condition(text, color)
         }
         if (session.isAdmin && host.online) {
@@ -54,7 +62,7 @@ private fun HostCard(model: AppModel, session: Session, host: Host) = Card {
             val choice = Choice(begin, R.drawable.ic_wrench) {
                 if (host.maintenance) model.run(session, title, Action.SetMaintenance(host.name, false)) else isAsking = true
             }
-            More("${stringResource(R.string.more)}: ${host.name}", listOf(listOf(choice)), Modifier.offset(x = 12.dp))
+            More("${stringResource(R.string.more)}: ${host.name}", listOf(listOf(choice)), Modifier.slim())
         }
     }
     if (host.online) {
@@ -86,7 +94,16 @@ private fun EnergyCard(session: Session) = Card(title = stringResource(R.string.
     energy.cost?.let { Fact(stringResource(R.string.energy_cost), "%.2f %s".format(locale, it, energy.currency.orEmpty())) }
 }
 
-/** Only the host that answers knows its disks. */
+/** What is below it is different on every host. */
+@Composable
+private fun HostChoice(session: Session) {
+    val scope = rememberCoroutineScope()
+    val names = session.hosts.filter { it.online }.map { it.name }
+    // The one that is connected says its name together with its disks.
+    val chosen = session.host ?: session.health.value?.host
+    Segments(names.map { it to it }, chosen) { scope.launch { session.lookAt(it) } }
+}
+
 @Composable
 private fun DisksCard(session: Session) {
     val health = session.health.value

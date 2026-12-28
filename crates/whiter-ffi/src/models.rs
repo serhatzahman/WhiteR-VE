@@ -7,8 +7,8 @@ use whiter_client::{
 };
 use whiter_core::{
     AlertMetric, AlertRule, ClusterNode, HistoryRange, HistoryView, JitApproval, NicNetwork,
-    Segment, Snapshot, SnapshotContent, SnapshotState, StoragePoolStatus, TailnetStatus, Workload,
-    WorkloadKind, WorkloadStatus,
+    ROOT_DISK, Segment, Snapshot, SnapshotContent, SnapshotState, StoragePoolStatus, TailnetStatus,
+    Workload, WorkloadKind, WorkloadStatus,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -28,6 +28,7 @@ pub struct User {
     pub projects: Vec<String>,
     pub has_second_factor: bool,
     pub must_change_password: bool,
+    pub disabled: bool,
 }
 
 impl From<UserPublicView> for User {
@@ -42,6 +43,7 @@ impl From<UserPublicView> for User {
             projects: user.allowed_projects,
             has_second_factor: user.mfa_enabled,
             must_change_password: user.must_change_password,
+            disabled: user.disabled,
         }
     }
 }
@@ -145,6 +147,7 @@ impl From<WorkloadStatus> for Status {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DiskItem {
+    pub id: String,
     pub size: u64,
     pub pool: String,
 }
@@ -170,6 +173,8 @@ pub struct WorkloadItem {
     pub networks: Vec<String>,
     /// Without a network of its own, it may still use the one of the host.
     pub uses_host_network: bool,
+    /// What a stack consists of.
+    pub compose: Option<String>,
 }
 
 /// Names of the networks, and whether the one of the host is used.
@@ -196,12 +201,13 @@ fn networks_of(workload: &Workload) -> (Vec<String>, bool) {
 
 fn disks_of(workload: &Workload) -> Vec<DiskItem> {
     let machine = workload.vm.iter().flat_map(|vm| &vm.disks);
-    let machine = machine.map(|disk| (disk.size_gib, &disk.pool));
+    let machine = machine.map(|disk| (disk.id.as_str(), disk.size_gib, &disk.pool));
     let container = workload.container.iter().map(|one| &one.disk);
     let roots = container.chain(workload.stack.iter().map(|one| &one.disk));
     machine
-        .chain(roots.map(|disk| (disk.size_gib, &disk.pool)))
-        .map(|(size_gib, pool)| DiskItem {
+        .chain(roots.map(|disk| (ROOT_DISK, disk.size_gib, &disk.pool)))
+        .map(|(id, size_gib, pool)| DiskItem {
+            id: id.to_owned(),
             size: u64::from(size_gib) * GIB,
             pool: pool.clone(),
         })
@@ -232,6 +238,7 @@ impl From<Workload> for WorkloadItem {
             tailnet_name: workload.tailscale_dns,
             has_vtpm: workload.shielded_vtpm,
             is_template: workload.vm.is_some_and(|vm| vm.template),
+            compose: workload.stack.map(|stack| stack.compose),
         }
     }
 }
@@ -446,6 +453,8 @@ pub enum QuestionKind {
     /// Has to be accepted.
     Agreement,
     Password,
+    /// Name of a folder that is shared. Without one, the application keeps the files itself.
+    Folder,
 }
 
 /// What someone has to say before an application is installed.
@@ -465,7 +474,8 @@ impl StoreQuestion {
     fn new(setting: AppSetting) -> Option<Self> {
         let kind = match setting.kind {
             AppSettingKind::Text => QuestionKind::Text,
-            AppSettingKind::Address => QuestionKind::Address,
+            AppSettingKind::Address | AppSettingKind::HostAddress => QuestionKind::Address,
+            AppSettingKind::Share => QuestionKind::Folder,
             AppSettingKind::Port => QuestionKind::Port,
             AppSettingKind::Timezone => QuestionKind::Timezone,
             AppSettingKind::Choice => QuestionKind::Choice,

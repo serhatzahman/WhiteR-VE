@@ -3,7 +3,7 @@ mod shared;
 use std::sync::Barrier;
 
 use super::*;
-use crate::auth::{UserRole, hash_password_argon2id};
+use crate::auth::hash_password_argon2id;
 use crate::vault::VaultArgon2Params;
 use crate::{
     AlertMetric, DiskBus, DiskSpec, DynamicMemory, MemorySpec, MemoryUnit, NicModel, NicNetwork,
@@ -710,6 +710,17 @@ fn users_are_case_insensitive_and_updates_invalidate_tokens() -> TestResult {
     let disabled = store.set_user_disabled("Admin", true)?;
     assert!(disabled.disabled);
     assert_eq!(disabled.token_version, 3);
+    let projects = vec!["web".to_owned()];
+    let changed = store.set_user_access("Admin", UserRole::Operator, projects.clone(), false)?;
+    assert_eq!(changed.role, UserRole::Operator);
+    assert_eq!(changed.allowed_projects, projects);
+    assert!(!changed.disabled);
+    store.set_user_totp("Admin", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")?;
+    let reset = store.reset_user("Admin", new_hash.clone(), false)?;
+    assert!(reset.must_change_password && reset.totp_secret_encrypted.is_some());
+    let reset = store.reset_user("Admin", new_hash, true)?;
+    assert!(reset.totp_secret_encrypted.is_none());
+    assert_eq!(reset.token_version, 7);
     assert!(matches!(
         store.set_user_disabled("nobody", true),
         Err(CoreError::NotFound(_))

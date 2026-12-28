@@ -15,8 +15,10 @@ pub mod network;
 mod network_stub;
 pub mod notice;
 mod router;
+pub mod share;
 pub mod snapshot;
 pub mod store;
+pub mod ups;
 pub mod validate;
 pub mod vault;
 pub mod vm;
@@ -30,9 +32,10 @@ pub use auth::{
 };
 pub use cluster::{NodeStatus, NodeView, SelfFencing, WorkloadUsage};
 pub use container::{
-    ContainerConfig, ContainerNic, ContainerUsage, RegistryLogin, RootDisk, ServiceStatus,
-    StackConfig, StackSecrets, TerminalInput, TerminalRequest, TerminalSession, WorkloadChange,
-    validate_registry, validate_secret_name, validate_terminal_size, validate_variable_name,
+    CloneSource, ContainerConfig, ContainerNic, ContainerUsage, ROOT_DISK, RegistryLogin, RootDisk,
+    ServiceStatus, StackConfig, StackSecrets, TerminalInput, TerminalRequest, TerminalSession,
+    WorkloadChange, validate_registry, validate_secret_name, validate_terminal_size,
+    validate_variable_name,
 };
 pub use history::{
     HOST_SERIES, History, HistoryPoint, HistoryRange, HistoryView, Traffic, condense,
@@ -52,6 +55,9 @@ pub use network::{
 pub use network_stub::{StubNetworkBackend, StubNetworkState};
 pub use notice::{Notice, NoticeFeed, NoticeKind, Severity};
 pub use router::{RoutingBackend, UnavailableBackend};
+pub use share::{
+    Share, ShareAccount, share_key, validate_folder, validate_share_name, validate_share_password,
+};
 pub use snapshot::{
     Snapshot, SnapshotContent, SnapshotState, TakenSnapshot, WorkloadSnapshots,
     validate_snapshot_description, validate_snapshot_name,
@@ -60,6 +66,7 @@ pub use store::{
     Change, ChangeSet, NetworkStore, Record, RecordStore, Records, RedbStateStore, Replicator,
     StateDump, StateStore, WorkloadKeys,
 };
+pub use ups::{UpsSettings, UpsSource, UpsStatus};
 pub use validate::{
     validate_ip_address, validate_node_name, validate_project_id, validate_tailscale_dns,
     validate_vmid, validate_workload, validate_workload_name,
@@ -435,6 +442,18 @@ pub trait HypervisorBackend: Send + Sync {
     ) -> CoreResult<()> {
         Err(unsupported("changing devices"))
     }
+    /// Makes a disk at least `size_gib` large, which can be repeated. The guest of a running VM
+    /// sees the new size immediately. Containers and stacks have to be stopped, and use the space
+    /// from their next start on.
+    async fn grow_disk(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _disk_id: &str,
+        _size_gib: u32,
+    ) -> CoreResult<()> {
+        Err(unsupported("growing disks"))
+    }
     /// Turns a stopped workload into a golden image that clones can share blocks with.
     async fn convert_to_template(&self, _vmid: u32, _workload_id: Uuid) -> CoreResult<()> {
         Err(unsupported("templates"))
@@ -539,6 +558,18 @@ pub trait HypervisorBackend: Send + Sync {
         Err(unsupported("guest agent"))
     }
     // Container operations.
+
+    /// Takes the place of [`HypervisorBackend::provision_workload`] for a container or stack that
+    /// begins with the content of another one. It gets an identity of its own.
+    async fn clone_workload(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _source: &CloneSource,
+        _provisioning: Option<&GuestProvisioning>,
+    ) -> CoreResult<()> {
+        Err(unsupported("copying containers"))
+    }
 
     /// Loads and pulls the images of a stopped or running stack and replaces its services. Fails
     /// before changing anything if the Compose file is not acceptable.

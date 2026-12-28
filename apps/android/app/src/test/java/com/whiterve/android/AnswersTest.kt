@@ -35,7 +35,7 @@ class AnswersTest {
         after = null,
     )
 
-    private fun answers(vararg projects: String) = Answers(
+    private fun answers(vararg projects: String, app: StoreApp = this.app) = Answers(
         app,
         CreateOptions(
             freeVmid = 100u, projects = projects.toList(), hosts = listOf("a"),
@@ -60,6 +60,14 @@ class AnswersTest {
         assertEquals("creative", action?.values?.get("MODE"))
         answers.values["PORT"] = "70000"
         assertNull(answers.finish())
+    }
+
+    @Test
+    fun `a folder is optional and only sent if one is chosen`() {
+        val answers = answers("home", app = app.copy(questions = listOf(question("MEDIA", QuestionKind.FOLDER))))
+        assertEquals(emptyMap<String, String>(), answers.finish()?.values)
+        answers.values["MEDIA"] = "films"
+        assertEquals(mapOf("MEDIA" to "films"), answers.finish()?.values)
     }
 
     @Test

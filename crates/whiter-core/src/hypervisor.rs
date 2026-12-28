@@ -12,12 +12,12 @@ use uuid::Uuid;
 
 use crate::validate::{validate_node_name, validate_workload};
 use crate::{
-    BlockAccess, BoxedDisk, BoxedStream, ClusterNode, ContainerUsage, CoreError, CoreResult,
-    DiskMoveStart, GuestProvisioning, HostOsAdapter, HypervisorBackend, HypervisorCapabilities,
-    MachineLayout, MigrationDisk, MigrationOffer, PoolBenchmark, Progress, RescueBootSpec,
-    ServiceStatus, SharedLink, SnapshotContent, StackConfig, StackSecrets, StopMode, StorageKind,
-    StoragePoolStatus, TakenSnapshot, TerminalInput, TerminalRequest, TerminalSession, VmDevice,
-    Workload, WorkloadStatus,
+    BlockAccess, BoxedDisk, BoxedStream, CloneSource, ClusterNode, ContainerUsage, CoreError,
+    CoreResult, DiskMoveStart, GuestProvisioning, HostOsAdapter, HypervisorBackend,
+    HypervisorCapabilities, MachineLayout, MigrationDisk, MigrationOffer, PoolBenchmark, Progress,
+    ROOT_DISK, RescueBootSpec, ServiceStatus, SharedLink, SnapshotContent, StackConfig,
+    StackSecrets, StopMode, StorageKind, StoragePoolStatus, TakenSnapshot, TerminalInput,
+    TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadStatus,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -336,6 +336,56 @@ impl HypervisorBackend for StubHypervisorBackend {
         self.expect_defined(vmid, workload_id)
     }
 
+    async fn grow_disk(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        disk_id: &str,
+        size_gib: u32,
+    ) -> CoreResult<()> {
+        self.expect_defined(vmid, workload_id)?;
+        let mut specs = self.specs()?;
+        let spec = specs.get_mut(&vmid);
+        let is_vm = spec.as_ref().is_some_and(|spec| spec.vm.is_some());
+        if !is_vm && self.recorded_state(vmid)? != Some(WorkloadStatus::Stopped) {
+            return Err(CoreError::Conflict(format!(
+                "workload {vmid} has to be stopped"
+            )));
+        }
+        if let Some(size) = spec.and_then(|spec| spec.disk_size_mut(disk_id)) {
+            *size = size_gib.max(*size);
+        }
+        Ok(())
+    }
+
+    async fn clone_workload(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        source: &CloneSource,
+        _provisioning: Option<&GuestProvisioning>,
+    ) -> CoreResult<()> {
+        self.expect_defined(vmid, workload_id)?;
+        self.expect_defined(source.vmid, source.workload_id)?;
+        let mut disks = self.disks.lock().map_err(|_| lock_poisoned())?;
+        let content = match &source.snapshot {
+            None => disks
+                .get(&(source.workload_id, ROOT_DISK.to_owned()))
+                .cloned(),
+            Some(name) => {
+                let snapshots = self.snapshots()?;
+                let snapshot = snapshots
+                    .get(&(source.workload_id, name.clone()))
+                    .ok_or_else(|| CoreError::NotFound(format!("there is no snapshot {name}")))?;
+                snapshot.get(ROOT_DISK).cloned()
+            }
+        };
+        if let Some(content) = content {
+            disks.insert((workload_id, ROOT_DISK.to_owned()), content);
+        }
+        Ok(())
+    }
+
     async fn take_snapshot(
         &self,
         vmid: u32,
@@ -346,7 +396,7 @@ impl HypervisorBackend for StubHypervisorBackend {
         let spec = self.specs()?.get(&vmid).cloned();
         let ids: Vec<String> = match spec.as_ref().and_then(|spec| spec.vm.as_ref()) {
             Some(vm) => vm.disks.iter().map(|disk| disk.id.clone()).collect(),
-            None => vec!["rootfs".to_owned()],
+            None => vec![ROOT_DISK.to_owned()],
         };
         let disks = self.disks.lock().map_err(|_| lock_poisoned())?;
         let content = ids.iter().map(|id| {

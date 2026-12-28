@@ -148,6 +148,53 @@ fn disabling_a_user_revokes_their_token() -> TestResult {
 }
 
 #[test]
+fn administrators_change_accounts_of_others() -> TestResult {
+    run_async(async {
+        let app = TestApp::start(&test_config(false)).await?;
+        let operator = app.user("op", "operator", "prod-core").await?;
+        let users = "/api/v1/auth/users";
+        let (status, _) = app.send(Method::GET, users, &operator, None).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let all = app.call(Method::GET, users, None).await?;
+        let names = all.as_array().ok_or("no list")?.iter();
+        let names: Vec<String> = names.map(|user| text(user, "username")).collect();
+        assert_eq!(names, ["admin", "op"]);
+        assert!(!all.to_string().contains("argon2"));
+
+        let access = json_obj([
+            ("role", Value::from("read_only")),
+            ("allowed_projects", Value::from(vec!["web"])),
+        ]);
+        let own = format!("{users}/admin");
+        let refused = app.call(Method::PUT, &own, Some(access.clone())).await;
+        assert!(refused.is_err_and(|err| err.starts_with("409")));
+        let path = format!("{users}/op");
+        let changed = app.call(Method::PUT, &path, Some(access)).await?;
+        assert_eq!(text(&changed, "role"), "read_only");
+        // What the old token allowed is no longer true.
+        let list = "/api/v1/workloads";
+        let (status, _) = app.send(Method::GET, list, &operator, None).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let reset = json_obj([
+            ("password", Value::from("for-one-login")),
+            ("forget_second_factor", Value::from(true)),
+        ]);
+        app.call(Method::POST, &format!("{path}/reset"), Some(reset))
+            .await?;
+        let (status, _) = login(&app.router, "op", USER_PASSWORD, None).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, session) = login(&app.router, "op", "for-one-login", None).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            session.pointer("/user/must_change_password"),
+            Some(&Value::Bool(true))
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn totp_enrollment_takes_two_steps_and_codes_work_once() -> TestResult {
     run_async(async {
         let app = TestApp::start(&test_config(false)).await?;

@@ -1,12 +1,13 @@
 //! Policies, vApps, the calendar, energy, and the host itself, on a host of its own.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::http::{Method, StatusCode};
 use chrono::{TimeDelta, Utc};
 use serde_json::Value;
 use whiter_api::AppState;
-use whiter_core::{Records, WorkloadStatus};
+use whiter_core::{Records, UpsStatus, WorkloadStatus};
 use whiter_ha::{EnergyDay, ScheduledAction, WorkloadPolicy};
 use whiter_host::SimulatedHost;
 
@@ -437,6 +438,80 @@ fn administrators_look_after_the_host() -> TestResult {
             let (status, _) = app.send(Method::GET, uri, &user, None).await?;
             assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_host_ends_in_time_when_the_power_fails() -> TestResult {
+    run_async(async {
+        let (app, host) = app(false).await?;
+        let uri = "/api/v1/host/ups";
+        let settings: Value = serde_json::from_str(
+            r#"{"source": {"kind": "usb"}, "after_secs": 300, "min_charge_pct": 40,
+                "cut_outlets": true}"#,
+        )?;
+        // A device that does not answer would be no help.
+        let (status, body) = app
+            .send(Method::PUT, uri, &app.admin, Some(settings.clone()))
+            .await?;
+        assert!(status.is_server_error(), "{body}");
+        let battery = |on_battery, charge| UpsStatus {
+            on_battery,
+            charge_pct: Some(charge),
+            ..UpsStatus::default()
+        };
+        host.set_ups(battery(false, 100));
+        let (status, body) = app
+            .send(Method::PUT, uri, &app.admin, Some(settings.clone()))
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let operator = app.user("operator", "operator", "prod-core").await?;
+        for method in [Method::GET, Method::PUT, Method::DELETE] {
+            let body = (method == Method::PUT).then(|| settings.clone());
+            let (status, _) = app.send(method, uri, &operator, body).await?;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+
+        let policy = json_obj([("autostart", Value::from(true))]);
+        let of_vm = "/api/v1/workloads/100/policy";
+        app.send(Method::PUT, of_vm, &app.admin, Some(policy))
+            .await?;
+        assert_eq!(app.workload(100)?.status, WorkloadStatus::Running);
+        host.take_actions();
+        host.set_ups(battery(true, 80));
+        app.state.watch_power(Instant::now()).await?;
+        assert!(host.take_actions().is_empty());
+        let (_, view) = app.send(Method::GET, uri, &app.admin, None).await?;
+        assert_eq!(
+            view.pointer("/status/charge_pct"),
+            Some(&Value::from(80)),
+            "{view}"
+        );
+        assert!(view.get("on_battery_secs").is_some());
+
+        host.set_ups(battery(true, 40));
+        app.state.watch_power(Instant::now()).await?;
+        assert_eq!(host.take_actions(), ["cut outlets", "shut_down"]);
+        assert!(app.state.hypervisor.list_running().await?.is_empty());
+        // Nothing starts any more, but the workload is still wanted.
+        app.state.refresh_workloads().await?;
+        app.state.keep_running().await?;
+        assert!(app.state.hypervisor.list_running().await?.is_empty());
+        let start = "/api/v1/workloads/100/start";
+        let (status, _) = app.send(Method::POST, start, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let (_, policy) = app.send(Method::GET, of_vm, &app.admin, None).await?;
+        assert_eq!(policy.get("wanted"), Some(&Value::from(true)));
+
+        let (_, notices) = app
+            .send(Method::GET, "/api/v1/notices", &app.admin, None)
+            .await?;
+        let notices = notices.to_string();
+        assert!(notices.contains("power_lost") && notices.contains("powering_off"));
+        let (status, _) = app.send(Method::DELETE, uri, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(host.take_actions(), ["forget the UPS"]);
         Ok(())
     })
 }

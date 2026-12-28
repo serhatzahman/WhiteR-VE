@@ -2,7 +2,7 @@
 
 import { call } from '../api.js';
 import { go } from '../app.js';
-import { facts, fill, h, pageHead } from '../dom.js';
+import { amount, facts, h, pageHead, sync, values } from '../dom.js';
 import { Form, optional } from '../form.js';
 import { bytes, mebibytes, mib } from '../format.js';
 import { t } from '../i18n.js';
@@ -151,17 +151,15 @@ function build() {
     const quota = (data.quotas ?? []).find((one) => one.project_id === values.project);
     const own = (data.workloads ?? []).filter((one) => one.project_id === values.project);
     const sum = (pick) => own.reduce((total, one) => total + pick(one), 0);
-    const line = (label, used, most, show) => [label, `${show(used)} / ${show(most)}`, used > most ? 'err-text' : ''];
-    const entries = [];
-    if (quota) {
-      entries.push(
+    const line = (name, used, most, show) => amount(name, `${show(used)} / ${show(most)}`, most ? (used / most) * 100 : 0, { tone: used > most ? 'err' : '' });
+    sync(preview, quota && [
+      h('dl', { class: 'amounts' },
         line('vCPU', sum((one) => one.vcpus) + (values.vcpus || 0), quota.max_vcpus, String),
         line(t('memory'), sum((one) => mib(one.memory)) + (values.memory || 0), quota.max_memory_mib, mebibytes),
-        line(t('disk-gib'), sum((one) => disksOf(one).reduce((total, disk) => total + disk.size_gib, 0)) + (values.disk || 0), quota.max_storage_gib, String),
-        [t('quota-vlans'), quota.allowed_vlans.join(', ') || t('none')],
-      );
-    }
-    fill(preview, facts(entries));
+        line(t('disk-gib'), sum((one) => disksOf(one).reduce((total, disk) => total + disk.size_gib, 0)) + (values.disk || 0), quota.max_storage_gib, String)),
+      h('h3', null, t('network')),
+      facts([[t('quota-vlans'), quota.allowed_vlans.join(', ') || t('none')]]),
+    ]);
   }
 
   const reset = () => {
@@ -201,7 +199,7 @@ function build() {
   const element = h('div', { class: 'view' }, pageHead(t('web-new-workload')),
     h('div', { class: 'columns wide-first' },
       h('form', { class: 'card form-stack', novalidate: true, onsubmit }, problem, holder, h('div', { class: 'sheet-actions' }, submit, h('button', { type: 'button', class: 'btn', onclick: back }, t('cancel')))),
-      h('aside', { class: 'card beside' }, h('h2', null, t('web-quota-preview')), preview, h('p', { class: 'hint' }, t('web-quota-note')))));
+      values(t('web-quota-preview'), preview, h('p', { class: 'hint' }, t('web-quota-note')))));
 
   return {
     element,

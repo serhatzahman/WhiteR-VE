@@ -1059,6 +1059,17 @@
      "url": null
     },
     {
+     "name": "MEDIA",
+     "label": {
+      "en": "Shared folder with films",
+      "tr": "Film klasörü"
+     },
+     "kind": "share",
+     "default": null,
+     "options": [],
+     "url": null
+    },
+    {
      "name": "files_password",
      "label": {
       "en": "Password for uploading files",
@@ -1598,5 +1609,178 @@
     }
    ]
   }
- ]
+ ],
+ "shares": [
+  {
+   "node": "pve-01",
+   "name": "filmler",
+   "project_id": "web-team",
+   "path": "/mnt/filmler",
+   "accounts": [
+    "ayse",
+    "tv"
+   ],
+   "read_only": true,
+   "used_by": [
+    107
+   ]
+  },
+  {
+   "node": "pve-01",
+   "name": "belgeler",
+   "project_id": "office",
+   "path": "/srv/shares/belgeler",
+   "accounts": [
+    "ayse"
+   ],
+   "read_only": false,
+   "used_by": []
+  },
+  {
+   "node": "pve-02",
+   "name": "modeller",
+   "project_id": "infra",
+   "path": "/srv/shares/modeller",
+   "accounts": [],
+   "read_only": false,
+   "used_by": []
+  }
+ ],
+ "share_accounts": [
+  {
+   "node": "pve-01",
+   "name": "ayse"
+  },
+  {
+   "node": "pve-01",
+   "name": "tv"
+  }
+ ],
+ "users": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "username": "admin",
+   "role": "admin",
+   "allowed_projects": [
+    "*"
+   ],
+   "mfa_enabled": true,
+   "disabled": false,
+   "must_change_password": false,
+   "created_utc": "2026-10-01T08:00:00Z"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "username": "ayse",
+   "role": "operator",
+   "allowed_projects": [
+    "web-team",
+    "office"
+   ],
+   "mfa_enabled": true,
+   "disabled": false,
+   "must_change_password": false,
+   "created_utc": "2026-10-01T08:00:00Z"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "username": "mert",
+   "role": "read_only",
+   "allowed_projects": [
+    "web-team"
+   ],
+   "mfa_enabled": false,
+   "disabled": false,
+   "must_change_password": true,
+   "created_utc": "2026-10-01T08:00:00Z"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "username": "stajyer",
+   "role": "read_only",
+   "allowed_projects": [
+    "web-team"
+   ],
+   "mfa_enabled": false,
+   "disabled": true,
+   "must_change_password": false,
+   "created_utc": "2026-10-01T08:00:00Z"
+  }
+ ],
+ "sso_offer": {
+  "name": "Google"
+ },
+ "sso": {
+  "settings": {
+   "name": "Google",
+   "issuer": "https://accounts.google.com",
+   "client_id": "whiter.apps.googleusercontent.com",
+   "address": "https://pve.example.com",
+   "domains": [
+    "example.com"
+   ],
+   "trust_emails": false,
+   "new_users": {
+    "role": "read_only",
+    "allowed_projects": [
+     "web-team"
+    ]
+   }
+  },
+  "redirect_uri": "https://pve.example.com/api/v1/auth/sso/callback"
+ },
+ "sso_links": [
+  {
+   "id": "1",
+   "username": "ayse",
+   "email": "ayse@example.com"
+  }
+ ],
+ "mail": {
+  "settings": {
+   "server": "smtp.example.com",
+   "port": 465,
+   "security": "tls",
+   "username": "whiter@example.com",
+   "from": "whiter@example.com",
+   "to": [
+    "admin@example.com"
+   ],
+   "critical_only": false
+  },
+  "problem": null
+ },
+ "update": {
+  "current": "0.5.0",
+  "latest": "0.6.0",
+  "page": "https://github.com/serhatzahman/WhiteR-VE/releases",
+  "checked_utc": "2026-10-04T06:12:00Z",
+  "problem": null,
+  "can_install": true,
+  "installation": {
+   "state": "idle"
+  }
+ },
+ "ups": {
+  "settings": {
+   "node": "pve-01",
+   "source": {
+    "kind": "usb",
+    "driver": "usbhid-ups"
+   },
+   "after_secs": null,
+   "min_charge_pct": 30,
+   "cut_outlets": true
+  },
+  "status": {
+   "on_battery": false,
+   "is_low": false,
+   "charge_pct": 100,
+   "runtime_secs": 2520,
+   "load_pct": 21,
+   "model": "Smart-UPS 1500",
+   "needs_battery": false
+  },
+  "problem": null
+ }
 }

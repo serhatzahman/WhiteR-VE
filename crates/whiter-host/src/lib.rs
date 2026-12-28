@@ -12,16 +12,24 @@ mod media;
 mod power;
 mod profile;
 mod sensors;
+#[cfg(unix)]
+mod shares;
 mod simulated;
+mod update;
+mod ups;
 #[cfg(target_os = "linux")]
 mod watchdog;
 
 pub use benchmark::NetworkBenchmark;
 pub use boot::{BootEnvironment, install_kernel, validate_boot_environment_name};
-pub use control::{HostControl, HostHealth, LinuxHost, LinuxHostConfig, PowerAction, PowerState};
+pub use control::{
+    HostControl, HostHealth, LinuxHost, LinuxHostConfig, PowerAction, PowerState, ShareConfig,
+};
 pub use media::validate_disk_id;
 pub use profile::{Deviation, HostProfile};
 pub use sensors::{DiskHealth, Temperature};
 pub use simulated::SimulatedHost;
+pub use update::Installation;
+pub use ups::{LocalUps, ask_server};
 #[cfg(target_os = "linux")]
 pub use watchdog::Watchdog;

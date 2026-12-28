@@ -14,6 +14,9 @@ const MANY = 18;
 const FEW_MORE = 4;
 const COLORS = 5;
 const GAP = 14;
+/** Radius of the corners of a line, and the distance of lines side by side. */
+const CORNER = 12;
+const BESIDE = 10;
 
 /** Workloads without a bridge either share the way of the host or have none. */
 const HOST = '*host';
@@ -142,7 +145,7 @@ function build() {
   const dock = h('div', { class: 'map-dock' });
   const element = h('div', { class: 'view wide' },
     h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, h('h1', { tabindex: '-1' }, t('web-tab-topology')), h('p', { class: 'page-about' }, t('web-topology-hint'))), h('div', { class: 'filters' }, field)),
-    h('div', { class: 'map card' }, stage, dock));
+    h('div', { class: 'map' }, stage, dock));
   let map = survey();
 
   const choose = (key) => {
@@ -167,10 +170,9 @@ function build() {
   const networkItem = ({ name, about, color }) => {
     const isBroken = about && !about.active;
     const marks = [about?.nat && 'NAT', about?.dhcp && 'DHCP', about?.vlan_aware && 'VLAN'].filter(Boolean);
-    return place(keyOf.network(name), `map-network ${color}`, segmentOf(about),
-      h('span', { class: isBroken ? 'map-symbol broken' : 'map-symbol' }, icon(isBroken ? 'triangle-alert' : 'network')),
-      h('span', { class: 'map-words' }, h('strong', null, name), h('span', { class: isBroken ? 'detail err-text' : 'detail' }, isBroken ? t('web-inactive') : about?.address ?? segmentOf(about)),
-        marks.length > 0 && h('span', { class: 'map-marks' }, marks.map((mark) => h('span', { class: 'mark' }, mark)))));
+    return place(keyOf.network(name), `map-network ${color}${isBroken ? ' broken' : ''}`, segmentOf(about),
+      h('span', { class: 'map-mark' }), h('span', { class: 'map-words' }, h('strong', null, name), h('span', { class: 'detail' }, isBroken ? t('web-inactive') : about?.address ?? segmentOf(about)),
+        marks.length > 0 && h('span', { class: 'detail' }, marks.join(' · '))));
   };
 
   const chip = (one) => {
@@ -188,7 +190,7 @@ function build() {
     const isShort = all.length > MANY + FEW_MORE && !expanded.has(key) && !search;
     const color = map.networks.find((known) => known.name === name)?.color ?? '';
     return h('section', { key, class: `map-lane ${color}`, 'data-key': key, 'aria-label': `${node.name}, ${nameOfLane(name)}` },
-      h('div', { class: 'map-lane-head' }, h('span', { class: name.startsWith('*') ? 'port none' : 'port' }), h('span', null, nameOfLane(name)), h('span', { class: 'map-count' }, all.length)),
+      h('div', { class: 'map-lane-head' }, h('span', { class: `plate ${color}` }, nameOfLane(name), h('span', { class: 'map-count' }, all.length))),
       h('div', { class: 'map-chips' }, (isShort ? all.slice(0, MANY) : all).map(chip),
         isShort && h('button', { type: 'button', key: 'more', class: 'map-item map-rest', onclick: () => {
           expanded.add(key);
@@ -199,17 +201,16 @@ function build() {
   const hostItem = ({ node, here, lanes }) => {
     const isOnline = node.online !== false;
     const memory = (node.memory_used_mib / node.memory_total_mib) * 100;
-    const measure = (label, value) => h('span', { class: 'map-measure' }, h('span', null, label), meter(value, value > 85 ? 'warn' : ''), h('span', null, percent(value)));
+    const measure = (label, value) => h('span', { class: 'map-measure' }, label, h('strong', { class: value > 85 ? 'warn-text' : null }, percent(value)));
     return h('div', { class: 'map-host', key: node.name, 'data-host': node.name },
-      place(keyOf.host(node.name), 'map-host-head', node.name, h('span', { class: 'map-symbol' }, icon('server')),
-        h('span', { class: 'map-words' }, h('strong', null, node.name), state(conditionOf(node))),
-        isOnline && h('span', { class: 'map-measures' }, measure(t('kpi-cpu'), node.cpu_usage_pct), measure(t('memory'), memory))),
+      place(keyOf.host(node.name), 'map-host-head', node.name, h('span', { class: 'map-host-name' }, node.name), state(conditionOf(node)),
+        isOnline && [h('span', { class: 'map-measures' }, measure(t('kpi-cpu'), node.cpu_usage_pct), measure(t('memory'), memory)), meter(memory, memory > 85 ? 'warn' : '')]),
       lanes.map((one) => lane(node, one)), !here.length && h('p', { class: 'empty' }, t('workloads-empty')));
   };
 
   const outsideItems = () => [
-    ...map.ways.map((way) => place(keyOf.way(way.name), 'map-way', way.kind, h('span', { class: 'map-symbol' }, icon('shield-check')), h('span', { class: 'map-words' }, h('strong', null, way.name), h('span', { class: 'detail' }, t('web-map-devices', { count: way.count }))))),
-    ...map.cards.map((card) => place(keyOf.card(card.name), 'map-card', card.name, h('span', { class: 'map-symbol' }, icon(card.isTunnel ? 'waypoints' : 'plug')), h('span', { class: 'map-words' }, h('strong', null, card.name), h('span', { class: 'detail' }, t(card.isTunnel ? 'web-map-other-hosts' : 'web-map-card'))))),
+    ...map.ways.map((way) => place(keyOf.way(way.name), 'map-way', way.kind, h('span', { class: 'map-words' }, h('strong', null, way.name), h('span', { class: 'detail' }, t('web-map-devices', { count: way.count }))))),
+    ...map.cards.map((card) => place(keyOf.card(card.name), 'map-card', card.name, h('span', { class: 'map-words' }, h('strong', null, card.name), h('span', { class: 'detail' }, t(card.isTunnel ? 'web-map-other-hosts' : 'web-map-card'))))),
   ];
 
   // Where things are, and the lines between them
@@ -254,15 +255,24 @@ function build() {
       const head = find(keyOf.lane(host, name))?.firstChild;
       return head && boxOf(head).middle;
     };
+    /** Lines end at the edge of the host. */
+    const edgeOf = (key) => {
+      const item = find(key);
+      return item && boxOf(item.closest('.map-host')).left;
+    };
+    // The way through a VPN leads to the name of the host.
+    const entryOf = (host) => {
+      const head = find(keyOf.host(host));
+      return head && { left: edgeOf(keyOf.host(host)), middle: boxOf(head.firstChild).middle };
+    };
     const ends = new Map(map.networks.map(({ name }) => [name, map.hosts.map(({ node }) => laneMiddle(node.name, name)).filter(Number.isFinite)]));
     const start = boxOf(middle).top;
     const until = start + innerHeight * 0.62;
     const [way] = map.ways;
-    const way0 = way?.host && find(keyOf.host(way.host));
-    const entry = way0 ? boxOf(way0).middle : null;
-    // The line of the VPN passes above the networks.
-    const low = settle(middle, map.networks.map(({ name }) => [keyOf.network(name), ends.get(name).length ? mean(ends.get(name)) : Infinity]), entry === null ? start : entry + 2 * GAP, until);
+    const entry = (way?.host && entryOf(way.host)?.middle) ?? null;
+    // The lines of the VPNs pass above the networks.
     const afterWays = settle(outside, map.ways.map((one) => [keyOf.way(one.name), entry ?? start]), start);
+    const low = settle(middle, map.networks.map(({ name }) => [keyOf.network(name), ends.get(name).length ? mean(ends.get(name)) : Infinity]), entry === null ? start : Math.max(entry + 2 * GAP, afterWays), until);
     const middles = (card) => mean(card.networks.map((name) => boxOf(find(keyOf.network(name))).middle));
     const last = settle(outside, map.cards.map((card) => [keyOf.card(card.name), middles(card)]), map.ways.length ? afterWays + 2 * GAP : start, until + GAP);
     stage.style.minHeight = `${Math.ceil(Math.max(low, last) + 2 * GAP)}px`;
@@ -271,30 +281,45 @@ function build() {
     lines.setAttribute('viewBox', `0 0 ${width} ${height}`);
     lines.style.height = `${height}px`;
     const paths = [];
-    const add = (from, to, d, kind) => paths.push(s('path', { d, class: `map-line ${kind}`, 'data-from': from, 'data-to': to }));
-    const bend = (x1, y1, x2, y2) => `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`;
-    for (const card of map.cards) {
-      const from = boxOf(find(keyOf.card(card.name)));
-      for (const name of card.networks) {
-        const to = boxOf(find(keyOf.network(name)));
-        const known = map.networks.find((one) => one.name === name);
-        add(keyOf.card(card.name), keyOf.network(name), bend(from.right, from.middle, to.left, to.middle), `${known.color}${known.about?.active === false ? ' broken' : ''}`);
-      }
-    }
-    for (const { name, color, about } of map.networks) {
-      const from = boxOf(find(keyOf.network(name)));
-      for (const { node } of map.hosts) {
-        const head = find(keyOf.lane(node.name, name));
-        if (!head) continue;
-        add(keyOf.network(name), head.dataset.key, bend(from.right, from.middle, boxOf(head).left, laneMiddle(node.name, name)), `${color}${about?.active === false ? ' broken' : ''}`);
-      }
-    }
+    /** Lines of one network. Where another one crosses, it passes below. */
+    const add = (kind, ways) => paths.push(
+      ...ways.map(({ d }) => s('path', { d, class: 'map-line gap' })),
+      ...ways.map(({ from, to, d }) => s('path', { d, class: `map-line ${kind}`, 'data-from': from, 'data-to': to })),
+      ...ways.flatMap(({ from, to, ends }) => ends.map(([cx, cy]) => s('circle', { cx, cy, r: 4.5, class: `map-port ${kind}`, 'data-from': from, 'data-to': to }))));
+    /** To the right, up or down at `turn`, and to the right again, with round corners. */
+    const route = (x1, y1, x2, y2, turn) => {
+      const round = Math.min(CORNER, Math.abs(y2 - y1) / 2);
+      const down = Math.sign(y2 - y1) * round;
+      const d = round < 1 ? `M${x1},${y1} L${x2},${y2}` : `M${x1},${y1} H${turn - round} Q${turn},${y1} ${turn},${y1 + down} V${y2 - down} Q${turn},${y2} ${turn + round},${y2} H${x2}`;
+      return { d, ends: [[x1, y1], [x2, y2]] };
+    };
+    const lanes = (from, to, count) => (at) => from + ((to - from) * (at + 1)) / (count + 1);
+    const over = boxOf(middle);
+    const kindOf = ({ color, about }) => `${color}${about?.active === false ? ' broken' : ''}`;
+
     for (const one of map.ways) {
-      const head = one.host && find(keyOf.host(one.host));
-      if (!head) continue;
-      const [from, to, over] = [boxOf(find(keyOf.way(one.name))), boxOf(head), boxOf(middle)];
-      add(keyOf.way(one.name), keyOf.host(one.host), `${bend(from.right, from.middle, over.left, to.middle)} H${to.left}`, 'way');
+      const to = one.host && entryOf(one.host);
+      if (!to) continue;
+      const from = boxOf(find(keyOf.way(one.name)));
+      add('way', [{ from: keyOf.way(one.name), to: keyOf.host(one.host), ...route(from.right, from.middle, to.left, to.middle, (from.right + over.left) / 2) }]);
     }
+    const pairs = map.cards.flatMap((card) => {
+      const from = boxOf(find(keyOf.card(card.name)));
+      const ends = card.networks.map((name) => ({ name, y: boxOf(find(keyOf.network(name))).middle })).sort((one, other) => one.y - other.y);
+      const starts = ends.map((end, at) => ({ ...end, card, x: from.right, start: from.middle + (at - (ends.length - 1) / 2) * BESIDE }));
+      // Upwards the first one turns first, and downwards the last one. That way none of them cross.
+      return [...starts.filter((one) => one.y < one.start), ...starts.filter((one) => one.y >= one.start).reverse()];
+    });
+    const between = lanes(over.left - (parseFloat(getComputedStyle(stage).columnGap) || 0), over.left, pairs.length);
+    pairs.forEach(({ name, y, card, x, start: from }, at) => {
+      add(kindOf(map.networks.find((one) => one.name === name)), [{ from: keyOf.card(card.name), to: keyOf.network(name), ...route(x, from, over.left, y, between(at)) }]);
+    });
+    const reaching = map.networks.map((network) => ({ network, from: boxOf(find(keyOf.network(network.name))) })).sort((one, other) => one.from.middle - other.from.middle);
+    const toHosts = lanes(over.right, boxOf(hosts).left, reaching.length);
+    reaching.forEach(({ network, from }, at) => {
+      add(kindOf(network), map.hosts.map(({ node }) => ({ node, key: keyOf.lane(node.name, network.name) })).filter(({ key }) => find(key))
+        .map(({ node, key }) => ({ from: keyOf.network(network.name), to: key, ...route(from.right, from.middle, edgeOf(key), laneMiddle(node.name, network.name), toHosts(at)) })));
+    });
     sync(lines, paths);
     light();
   }
@@ -311,8 +336,8 @@ function build() {
 
   const fact = (label, value, kind = '') => value && h('div', { class: 'dock-fact' }, h('dt', null, label), h('dd', { class: kind }, value));
   const used = (label, share, words) => share !== null && h('div', { class: 'dock-fact measured' }, h('dt', null, label), h('dd', null, h('span', null, words), meter(share, share > 90 ? 'warn' : '')));
-  const dockOf = (symbol, name, about, entries, ...actions) => [
-    h('div', { class: 'dock-name' }, h('span', { class: 'map-symbol' }, icon(symbol)), h('div', { class: 'map-words' }, h('strong', null, name), h('div', { class: 'dock-about' }, about))),
+  const dockOf = (name, about, entries, ...actions) => [
+    h('div', { class: 'dock-name' }, h('div', { class: 'map-words' }, h('strong', null, name), h('div', { class: 'dock-about' }, about))),
     h('dl', { class: 'dock-facts' }, entries),
     h('div', { class: 'actions' }, actions, iconButton('x', t('web-map-clear'), () => choose(selected))),
   ];
@@ -324,7 +349,7 @@ function build() {
       const one = workload(id);
       const [cpu, memory] = [cpuShare(one), memoryShare(one)];
       const route = (data.routes ?? []).find((known) => known.vmid === one.vmid);
-      return dockOf(SYMBOLS[one.kind], one.name, [state(status(one)), h('span', null, [one.vmid, KINDS[one.kind], one.project_id, one.node].join(' · '))], [
+      return dockOf(one.name, [state(status(one)), h('span', null, [one.vmid, KINDS[one.kind], one.project_id, one.node].join(' · '))], [
         used(t('kpi-cpu'), cpu, percent(cpu ?? 0)),
         used(t('memory'), memory, `${mebibytes(usage.get(one.vmid)?.memory_mib ?? 0)} / ${mebibytes(mib(one.memory))}`),
         fact(t('network'), networksOf(one).map(nameOfLane).join(', ')),
@@ -337,7 +362,7 @@ function build() {
     }
     if (kind === 'n') {
       const { about } = map.networks.find((one) => one.name === id);
-      return dockOf('network', id, [about && state([about.active ? 'ok' : 'err', t(about.active ? 'web-active' : 'web-inactive')]), about?.description && h('span', null, about.description)], [
+      return dockOf(id, [about && state([about.active ? 'ok' : 'err', t(about.active ? 'web-active' : 'web-inactive')]), about?.description && h('span', null, about.description)], [
         fact(t('segment'), segmentOf(about)),
         fact(t('address'), about?.address ?? t('web-no-address'), about?.address ? 'mono' : ''),
         fact('DHCP', about?.dhcp && String(about.leases?.length ?? 0)),
@@ -349,7 +374,7 @@ function build() {
     if (kind === 'h') {
       const { node, here } = map.hosts.find((one) => one.node.name === id);
       const isOnline = node.online !== false;
-      return dockOf('server', id, [state(conditionOf(node))], [
+      return dockOf(id, [state(conditionOf(node))], [
         isOnline && used(t('kpi-cpu'), node.cpu_usage_pct, percent(node.cpu_usage_pct)),
         isOnline && used(t('memory'), (node.memory_used_mib / node.memory_total_mib) * 100, `${mebibytes(node.memory_used_mib)} / ${mebibytes(node.memory_total_mib)}`),
         Number.isFinite(node.smart_health_pct) && fact(t('web-disk-health'), percent(node.smart_health_pct)),
@@ -358,11 +383,11 @@ function build() {
     }
     if (kind === 'c') {
       const card = map.cards.find((one) => one.name === id);
-      return dockOf(card.isTunnel ? 'waypoints' : 'plug', id, h('span', null, t(card.isTunnel ? 'web-map-other-hosts' : 'web-map-card')), [fact(t('networks'), card.networks.join(', '))]);
+      return dockOf(id, h('span', null, t(card.isTunnel ? 'web-map-other-hosts' : 'web-map-card')), [fact(t('networks'), card.networks.join(', '))]);
     }
     if (kind === 'v') {
       const way = map.ways.find((one) => one.name === id);
-      return dockOf('shield-check', id, [state([way.tone, t(way.tone === 'ok' ? 'web-active' : 'web-inactive')]), h('span', null, way.kind)], [
+      return dockOf(id, [state([way.tone, t(way.tone === 'ok' ? 'web-active' : 'web-inactive')]), h('span', null, way.kind)], [
         fact(t('address'), way.address, 'mono'), fact(t('node'), way.host), fact(t('web-map-problem'), way.error, 'err-text'), fact(t('web-map-peers'), String(way.count)),
       ], h('a', { class: 'btn', key: 'page', href: address('network', 'vpn') }, t('web-vpn')));
     }

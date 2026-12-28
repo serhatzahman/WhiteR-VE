@@ -11,6 +11,7 @@ use crate::dialogs::Dialog;
 use crate::form::object;
 use crate::i18n::Translator;
 use crate::icons::Icon;
+use crate::shell::page_head;
 use crate::ui::{GAP, Kind, Tone, View, local_time, share};
 use crate::work::{Call, Operation};
 use crate::{key, say};
@@ -40,8 +41,8 @@ fn view_page(app: &App, width: f32) -> View<'_> {
         .spacing(GAP)
         .into()
     };
-    let head = ui.page_head(say!(ui, "tab-backup"), None, Vec::new());
-    column![head, ui.page(content)].spacing(20).into()
+    let head = page_head(app, say!(ui, "tab-backup"), None, Vec::new());
+    column![head, ui.page(content)].spacing(16).into()
 }
 
 /// A backup with everything that can be done with it.

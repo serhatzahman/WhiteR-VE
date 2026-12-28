@@ -115,6 +115,39 @@ impl UserIds {
     }
 }
 
+/// Gives everything below `dir` that belongs to users of one slot to the same users of another.
+/// Nobody else may change the directory meanwhile.
+pub fn hand_over(dir: &Path, from: Slot, to: Slot) -> CoreResult<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, lchown};
+
+    let translate = |id: u32| {
+        let inner = id.checked_sub(from.first_id()).filter(|id| *id < RANGE);
+        inner.map(|inner| to.first_id() + inner)
+    };
+    let mut left = vec![dir.to_owned()];
+    while let Some(path) = left.pop() {
+        let metadata = std::fs::symlink_metadata(&path).map_err(io_error("inspect", &path))?;
+        let (owner, group) = (translate(metadata.uid()), translate(metadata.gid()));
+        if owner.is_some() || group.is_some() {
+            lchown(&path, owner, group).map_err(io_error("change the owner of", &path))?;
+            // Which takes some of the permissions away.
+            if !metadata.is_symlink() {
+                std::fs::set_permissions(
+                    &path,
+                    std::fs::Permissions::from_mode(metadata.mode() & 0o7777),
+                )
+                .map_err(io_error("protect", &path))?;
+            }
+        }
+        if metadata.is_dir() {
+            for entry in std::fs::read_dir(&path).map_err(io_error("list", &path))? {
+                left.push(entry.map_err(io_error("list", &path))?.path());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Checks that the superuser may use all ranges, which `newuidmap` insists on.
 pub fn check_host() -> CoreResult<()> {
     for file in FILES_OF_SHADOW {
@@ -179,6 +212,23 @@ mod tests {
         let broken = state(0, "7")?;
         std::fs::write(broken.join(FILE), "x")?;
         assert!(ids.assign(&state(0, "8")?, 1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn only_ids_of_the_slot_are_handed_over() -> TestResult {
+        use std::os::unix::fs::{MetadataExt, symlink};
+
+        // Tests have no right to change owners, so nothing here may need it.
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir(dir.path().join("a"))?;
+        std::fs::write(dir.path().join("a/file"), "x")?;
+        symlink("/nowhere", dir.path().join("a/link"))?;
+        let before = dir.path().join("a/file").metadata()?;
+        hand_over(dir.path(), Slot(1), Slot(2))?;
+        let after = dir.path().join("a/file").metadata()?;
+        assert_eq!((before.uid(), before.mode()), (after.uid(), after.mode()));
+        assert!(hand_over(&dir.path().join("b"), Slot(1), Slot(2)).is_err());
         Ok(())
     }
 

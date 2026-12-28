@@ -62,6 +62,8 @@ impl Maker<'_> {
                             message: must_accept.clone(),
                         });
                     }
+                    // Without one, the application keeps these files itself.
+                    AppSettingKind::Share if form.get(slot).is_empty() => continue,
                     _ => form.required(slot, &texts)?,
                 };
                 values.insert(setting.name.clone(), value.into());
@@ -115,6 +117,15 @@ impl Maker<'_> {
                     .map(|one| choice(one.clone(), one.clone()))
                     .collect();
                 Field::new(slot, label, Input::Choice(options, first.or(Some(0))))
+            }
+            AppSettingKind::Share => {
+                let mut shares = vec![choice("", say!(ui, "app-share-none"))];
+                shares.extend(self.app.data.shares.all().iter().map(|known| {
+                    let share = &known.share;
+                    let label = format!("{} ({}, {})", share.name, share.project_id, share.node);
+                    choice(share.name.clone(), label)
+                }));
+                Field::choice(slot, label, shares).hint(say!(ui, "app-share-hint"))
             }
             AppSettingKind::Timezone => Field::text(slot, label, super::timezone()),
             _ => Field::text(slot, label, default),

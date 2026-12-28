@@ -104,6 +104,7 @@ impl AppState {
         if is_new {
             // Only by the host that has noticed it, so that nobody gets it several times.
             self.webhooks.dispatch(&self.cluster_name, what);
+            log("mail", self.mail(what));
             self.announce_notices()?;
         }
         Ok(is_new)

@@ -4,19 +4,24 @@
 //! installed it is an ordinary stack that can be changed freely.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::Ipv4Addr;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use whiter_core::{CoreError, CoreResult, validate_secret_name, validate_variable_name};
+use whiter_core::{
+    CoreError, CoreResult, validate_secret_name, validate_share_name, validate_variable_name,
+};
 use zeroize::Zeroizing;
 
 use crate::compose::Stack;
 
-const BUILT_IN: [&str; 17] = [
+const BUILT_IN: [&str; 19] = [
     include_str!("../apps/nextcloud.yaml"),
     include_str!("../apps/immich.yaml"),
     include_str!("../apps/jellyfin.yaml"),
     include_str!("../apps/home-assistant.yaml"),
+    include_str!("../apps/pi-hole.yaml"),
+    include_str!("../apps/adguard-home.yaml"),
     include_str!("../apps/vaultwarden.yaml"),
     include_str!("../apps/paperless-ngx.yaml"),
     include_str!("../apps/navidrome.yaml"),
@@ -91,10 +96,15 @@ pub enum AppSettingKind {
     Address,
     /// Port of the host.
     Port,
+    /// IPv4 address of the host in its network, for services that need a well-known port.
+    HostAddress,
     Timezone,
     Choice,
     /// Has to be accepted with `true`.
     Agreement,
+    /// Shared folder of the host that takes the place of the volume with the same name in lowercase
+    /// letters. Without one, the application keeps the volume to itself.
+    Share,
     /// Chosen by the user and kept in the vault.
     Password,
     /// Chosen by the server and kept in the vault. Nobody has to know it.
@@ -168,6 +178,11 @@ fn is_web_address(text: &str) -> bool {
     })
 }
 
+/// How the Compose file of an application lists the volume that a shared folder can replace.
+fn own_volume(setting: &str) -> String {
+    format!(" {}: {{}}", setting.to_ascii_lowercase())
+}
+
 impl AppSetting {
     fn check(&self, value: &str) -> CoreResult<()> {
         let name = &self.name;
@@ -178,11 +193,16 @@ impl AppSetting {
         }
         let problem = match self.kind {
             AppSettingKind::Text | AppSettingKind::Generated => None,
+            AppSettingKind::Share => return validate_share_name(value),
             AppSettingKind::Address => {
                 (!is_web_address(value)).then_some("has to begin with https://".to_owned())
             }
             AppSettingKind::Port => (!value.parse::<u16>().is_ok_and(|port| port >= FIRST_PORT))
                 .then(|| format!("has to be a port from {FIRST_PORT} to 65535")),
+            AppSettingKind::HostAddress => (!value
+                .parse::<Ipv4Addr>()
+                .is_ok_and(|address| !address.is_unspecified() && !address.is_loopback()))
+            .then_some("has to be an address such as 192.168.1.10".to_owned()),
             AppSettingKind::Timezone => (!value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"/_+-".contains(&b)))
@@ -213,9 +233,25 @@ impl App {
     ) -> CoreResult<PreparedApp> {
         let mut variables = BTreeMap::new();
         let mut secrets = BTreeMap::new();
+        let mut compose = format!("{MARK}: {}\n{}", self.id, self.compose);
         for setting in &self.settings {
             let name = setting.name.clone();
             let given = values.remove(&name);
+            if setting.kind == AppSettingKind::Share {
+                let own = own_volume(&name);
+                // Only the list of volumes has it like this.
+                if compose.matches(&own).count() != 1 {
+                    return Err(invalid(format!("'{name}' needs a volume '{own}'")));
+                }
+                if let Some(folder) = given.filter(|folder| !folder.is_empty()) {
+                    setting.check(&folder)?;
+                    let volume = own.trim_end_matches("{}");
+                    let shared = format!("{volume}{{ external: true, name: {} }}", *folder);
+                    compose = compose.replace(&own, &shared);
+                    variables.insert(name, folder.to_string());
+                }
+                continue;
+            }
             if setting.kind == AppSettingKind::Generated {
                 if given.is_some() {
                     return Err(invalid(format!("'{name}' is chosen by the server")));
@@ -239,7 +275,6 @@ impl App {
             let id = &self.id;
             return Err(invalid(format!("{id} has no setting '{name}'")));
         }
-        let compose = format!("{MARK}: {}\n{}", self.id, self.compose);
         Stack::parse(&compose, &variables)?;
         Ok(PreparedApp {
             compose,
@@ -287,7 +322,9 @@ impl App {
                 AppSettingKind::Generated => continue,
                 AppSettingKind::Agreement => "true",
                 AppSettingKind::Password => "an example",
+                AppSettingKind::HostAddress => "192.0.2.10",
                 AppSettingKind::Timezone => "Etc/UTC",
+                AppSettingKind::Share => "films",
                 _ => setting.default.as_deref().unwrap_or("https://example.com"),
             };
             values.insert(name.clone(), Zeroizing::new(example.to_owned()));
@@ -395,6 +432,7 @@ mod tests {
                     AppSettingKind::Password => "long enough",
                     AppSettingKind::Agreement => "true",
                     AppSettingKind::Timezone => "Europe/Istanbul",
+                    AppSettingKind::HostAddress => "192.168.1.10",
                     _ => return None,
                 };
                 Some((setting.name.as_str(), value))

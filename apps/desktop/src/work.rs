@@ -11,7 +11,7 @@ use iced::{Task, stream};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
-use whiter_client::{ApiRequest, ClientError, Consent, Guarded, WhiteRClient};
+use whiter_client::{ApiRequest, ClientError, Consent, Guarded, NoApproval, WhiteRClient};
 
 use crate::data::Topic;
 use crate::dialogs::Dialog;
@@ -127,13 +127,14 @@ pub enum Progress {
     AwaitsApproval,
     Done(Value),
     Failed(String),
+    NotApproved(NoApproval),
     /// The login is not valid any more.
     LoggedOut,
 }
 
 impl Progress {
     pub fn is_final(&self) -> bool {
-        matches!(self, Self::Done(_) | Self::Failed(_) | Self::LoggedOut)
+        !matches!(self, Self::Working(..) | Self::AwaitsApproval)
     }
 }
 
@@ -147,6 +148,7 @@ pub fn run<M: Send + 'static>(
         let last = match run_all(&client, calls, &mut output).await {
             Ok(answer) => Progress::Done(answer),
             Err(ClientError::Rejected { status: 401, .. }) => Progress::LoggedOut,
+            Err(ClientError::NotApproved { reason, .. }) => Progress::NotApproved(reason),
             Err(err) => Progress::Failed(err.explain()),
         };
         let _ = output.send(last).await;

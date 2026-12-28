@@ -104,6 +104,8 @@ fn a_description_is_met_and_then_left_alone() -> TestResult {
                 "{ mode: bridge, bridge: vmbr0, vlan: 100 }",
             )
             .replace("ports: [\"5432\"]", "ports: []")
+            .replace("size_gib: 8", "size_gib: 12")
+            .replace("size_gib: 50", "size_gib: 60")
             .replace("max_vcpus: 2", "max_vcpus: 3");
         let next = plan(client, &changed).await?;
         assert_eq!(
@@ -118,6 +120,8 @@ fn a_description_is_met_and_then_left_alone() -> TestResult {
         assert!(plan(client, &changed).await?.steps.is_empty());
         let same = client.workload(210).await?;
         assert_eq!((same.id, same.memory.to_mib()), (shop.id, 1536));
+        assert_eq!(same.root_disk().map(|disk| disk.size_gib), Some(12));
+        assert_eq!(same.status, WorkloadStatus::Running);
         assert_eq!(client.workload(211).await?.id, database.id);
         Ok(())
     })

@@ -16,6 +16,9 @@ use whiter_storage::{KEY_SECRET, path_text};
 use whiter_core::json::object;
 
 pub const VIRTIO_MEM_ID: &str = "vmem0";
+/// Passes the clipboard on to the agent for desktops in the guest.
+pub const CLIPBOARD_ID: &str = "clipboard-chr";
+const SOUND_ID: &str = "sound0";
 const MIB: u64 = 1024 * 1024;
 /// x86-64-v2 with AES. Fails to start on hosts that lack a part of it.
 const PORTABLE_CPU: &str =
@@ -126,6 +129,8 @@ pub struct LaunchPlan {
     pub seed_image: Option<PathBuf>,
     /// The QEMU process reads the workload key from its standard input.
     pub key_on_stdin: bool,
+    /// See [`MachineLayout::has_media`].
+    pub has_media: bool,
     /// The guest arrives from another host, whose virtual hardware has to be the same.
     pub incoming: Option<MachineLayout>,
 }
@@ -508,10 +513,28 @@ pub fn qemu_arguments(
     args.socket("serial-chr", &paths.serial_socket())?;
     args.option("-serial", "chardev:serial-chr");
     args.option("-device", "VGA,id=vga0");
-    args.option(
-        "-vnc",
-        format!("unix:{}", option_path(&paths.vnc_socket())?),
-    );
+    let mut display = format!("unix:{}", option_path(&paths.vnc_socket())?);
+    if plan.has_media {
+        args.option(
+            "-chardev",
+            format!("qemu-vdagent,id={CLIPBOARD_ID},mouse=off,clipboard=on"),
+        );
+        // The name that the agents of the SPICE project look for.
+        args.option(
+            "-device",
+            format!("virtserialport,chardev={CLIPBOARD_ID},name=com.redhat.spice.0"),
+        );
+        // Nothing is played on the host. Only those who look at the screen hear it.
+        args.option("-audiodev", format!("none,id={SOUND_ID}"));
+        // Where such machines have it, which is out of the way of everything else.
+        args.option("-device", "ich9-intel-hda,id=hda0,bus=pcie.0,addr=0x1b");
+        args.option(
+            "-device",
+            format!("hda-output,bus=hda0.0,audiodev={SOUND_ID}"),
+        );
+        display += &format!(",audiodev={SOUND_ID}");
+    }
+    args.option("-vnc", display);
     args.socket("qmp-chr", &paths.qmp_socket())?;
     args.option("-mon", "chardev=qmp-chr,mode=control");
     args.option("-pidfile", path_text(&paths.pid_file())?);
@@ -579,13 +602,35 @@ mod tests {
             &paths(),
         )?;
         let text = args.join(" ");
-        for absent in ["tpm", "secret", "virtio-mem", "ide-cd", "luks", "smm=on"] {
+        for absent in [
+            "tpm",
+            "secret",
+            "virtio-mem",
+            "ide-cd",
+            "luks",
+            "smm=on",
+            "audiodev",
+            "vdagent",
+        ] {
             assert!(!text.contains(absent), "{absent}");
         }
         assert!(has(&args, "-m", "size=1024M"));
         assert!(has(&args, "-sandbox", "spawn=deny"));
         // Commas in paths must not start a new QEMU option.
         assert!(has(&args, "-chardev", "path=/vms/a,,b"));
+        Ok(())
+    }
+
+    #[test]
+    fn sound_and_clipboard_go_to_the_screen() -> CoreResult<()> {
+        let plan = LaunchPlan {
+            has_media: true,
+            ..LaunchPlan::default()
+        };
+        let args = qemu_arguments(&workload(VmConfig::default(), false), &plan, &paths())?;
+        assert!(has(&args, "-vnc", "vnc.sock,audiodev=sound0"));
+        assert!(has(&args, "-audiodev", "none,id=sound0"));
+        assert!(has(&args, "-device", "com.redhat.spice.0"));
         Ok(())
     }
 
@@ -709,6 +754,7 @@ mod tests {
             machine: machine.to_owned(),
             ports: BTreeMap::from([("net1".to_owned(), port.to_owned())]),
             nats: vec![String::new(), "net1".to_owned()],
+            has_media: false,
         };
         let start = |layout: MachineLayout| {
             let plan = LaunchPlan {

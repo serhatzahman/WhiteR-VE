@@ -28,7 +28,7 @@ use super::{
     JOB_TIMEOUT, KvmBackend, QmpSession, Vm, checked_nats, ensure_same_workload, find_disk, lock,
     nats_of, paths_of, recovery, volume_name,
 };
-use crate::command::{nat_gap, node_name};
+use crate::command::{CLIPBOARD_ID, nat_gap, node_name};
 use crate::qmp::QmpError;
 
 /// The state of the TPM comes last.
@@ -139,6 +139,38 @@ impl QmpSession<'_> {
         }
     }
 
+    /// What the clipboard is connected with, unless the machine has none.
+    async fn clipboard(&mut self) -> CoreResult<Option<String>> {
+        let devices = self.query("query-chardev").await?;
+        let text = |device: &Value, key| Some(device.get(key)?.as_str()?.to_owned());
+        let mut devices = devices.as_array().into_iter().flatten();
+        let device = devices.find(|device| text(device, "label").as_deref() == Some(CLIPBOARD_ID));
+        Ok(device.and_then(|device| text(device, "filename")))
+    }
+
+    /// Connects the agent for desktops in the guest with those who look at the screen. It finds
+    /// nobody at the other end otherwise.
+    async fn share_clipboard(&mut self, shared: bool) -> CoreResult<()> {
+        let Some(present) = self.clipboard().await? else {
+            return Ok(());
+        };
+        if shared == (present != "null") {
+            return Ok(());
+        }
+        let backend = if shared {
+            let options = [("mouse", false), ("clipboard", true)];
+            object([
+                ("type", Value::from("qemu-vdagent")),
+                ("data", Value::from_iter(options)),
+            ])
+        } else {
+            object([("type", Value::from("null")), ("data", object([]))])
+        };
+        let change = object([("id", Value::from(CLIPBOARD_ID)), ("backend", backend)]);
+        self.command("chardev-change", change).await?;
+        Ok(())
+    }
+
     async fn set_migration_options(&mut self) -> CoreResult<()> {
         let capabilities = ["pause-before-switchover", "auto-converge", "return-path"];
         let capabilities = capabilities.map(|name| {
@@ -237,6 +269,17 @@ impl KvmBackend {
             )));
         }
         self.check_host_support(spec)?;
+        let has_media = offer
+            .machine
+            .as_ref()
+            .is_some_and(|layout| layout.has_media);
+        if has_media && !self.supports_media {
+            return Err(CoreError::Unsupported(
+                "QEMU on this host has no sound or no clipboard, so the workload has to be \
+                 stopped to move here"
+                    .to_owned(),
+            ));
+        }
         let vm = Vm::new(&self.config.vm_dir, spec);
         begin_arrival(&vm.paths.dir, offer, &FILES)?;
         let key = self.disk_key(spec).await?;
@@ -433,6 +476,7 @@ impl KvmBackend {
             for disk in vm.spec().vm_config().disks {
                 qmp.remove_node(&remote_node(&disk.id)).await?;
             }
+            qmp.share_clipboard(true).await?;
             let status = qmp.query("query-status").await?;
             // Other reasons to stand still have nothing to do with the migration.
             if matches!(
@@ -588,6 +632,7 @@ async fn machine_layout(vm: &Vm) -> CoreResult<MachineLayout> {
         .ok_or_else(|| hypervisor_error("QEMU does not name its machine type"))?;
     let ports = qmp.occupied_ports().await?;
     Ok(MachineLayout {
+        has_media: qmp.clipboard().await?.is_some(),
         machine: machine.to_owned(),
         ports: ports.into_iter().map(|(port, id)| (id, port)).collect(),
         // Refused here rather than after everything has been copied.
@@ -664,6 +709,8 @@ async fn copy_memory(vm: &Vm, relay: &Relay, progress: &Progress) -> CoreResult<
     {
         let mut qmp = vm.qmp().await?;
         qmp.set_migration_options().await?;
+        // QEMU before 10.1 refuses to move while it shares one.
+        qmp.share_clipboard(false).await?;
         let uri = format!("unix:{}", path_text(relay.socket())?);
         qmp.command("migrate", object([("uri", Value::from(uri))]))
             .await?;

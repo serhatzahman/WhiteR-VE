@@ -28,6 +28,7 @@ function setting(one) {
     case 'choice': return { ...field, type: 'select', options: one.options.map((option) => [option, option]) };
     case 'port': return { ...field, type: 'number', min: 1, max: 65535 };
     case 'timezone': return { ...field, value: Intl.DateTimeFormat().resolvedOptions().timeZone };
+    case 'share': return { ...field, type: 'select', hint: t('app-share-hint'), options: [['', t('app-share-none')], ...(data.shares ?? []).map((share) => [share.name, [share.name, share.project_id, nodes().length > 1 && share.node].filter(Boolean).join(', ')])], optional: true };
     case 'address': return { ...field, value: one.default || location.hostname };
     default: return field;
   }
@@ -98,14 +99,13 @@ function build() {
       const categories = [...new Set(offers.map((app) => app.category))];
       picker.hidden = categories.length < 2;
       fill(picker, options([['', t('filter-all')], ...categories.map((id) => [id, nameOfCategory(id)])], category));
-      fill(catalog, offers.length ? offers.filter((app) => !category || app.category === category).map((app) => h('li', { class: 'card' },
+      fill(catalog, offers.length ? offers.filter((app) => !category || app.category === category).map((app) => h('li', null,
         h('div', { class: 'line-main' }, h('h3', null, app.name), h('span', { class: 'detail' }, nameOfCategory(app.category)), h('p', null, words(app.about))),
-        h('div', { class: 'catalog-foot' }, h('span', { class: 'detail' }, t('app-size', { memory: mebibytes(app.memory_mib), disk: app.disk_gib })),
-          session.canOperate && h('button', { type: 'button', class: 'btn', 'aria-label': `${t('app-install')}: ${app.name}`, onclick: () => install(app) }, t('app-install')))))
+        h('div', { class: 'catalog-foot' }, h('span', { class: 'detail' }, `${t('memory')} ${mebibytes(app.memory_mib)} · ${t('web-disk')} ${app.disk_gib} GB`), session.canOperate && h('button', { type: 'button', class: 'btn', 'aria-label': `${t('app-install')}: ${app.name}`, onclick: () => install(app) }, t('app-install')))))
         : h('li', { class: 'empty' }, data.apps === undefined ? t('loading') : t('nothing-found')));
     },
   };
   return view;
 }
 
-export default { build, topics: ['apps', 'installed', 'pools'] };
+export default { build, topics: ['apps', 'installed', 'pools', 'shares'] };

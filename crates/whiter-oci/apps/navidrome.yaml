@@ -26,6 +26,9 @@ settings:
   - name: TZ
     label: { en: Time zone, tr: Saat dilimi }
     kind: timezone
+  - name: MEDIA
+    label: { en: Shared folder with the music (optional), tr: Müziklerin olduğu paylaşılan klasör (isteğe bağlı) }
+    kind: share
 after:
   en: "Copy your files into the page for files, where the account is called admin."
   tr: "Dosyalarınızı dosya sayfasına yükleyin; oradaki hesabın adı admin."

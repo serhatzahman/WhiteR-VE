@@ -7,7 +7,7 @@ use serde_json::Value;
 use uuid::Uuid;
 use whiter_core::{
     ContainerConfig, ContainerNic, CpuModel, DiskBus, DiskSource, DiskSpec, DynamicMemory,
-    Firewall, Firmware, GuestOs, NicModel, NicNetwork, NicSpec, RegistryLogin, RootDisk,
+    Firewall, Firmware, GuestOs, NicModel, NicNetwork, NicSpec, ROOT_DISK, RegistryLogin, RootDisk,
     StackConfig, StaticNetwork, VmConfig, Workload, WorkloadKind, WorkloadStatus,
 };
 
@@ -150,6 +150,10 @@ pub enum Change {
     Stack(Box<StackSpec>),
     DetachDisk(String),
     DetachDevice(String),
+    GrowDisk {
+        disk: String,
+        size_gib: u32,
+    },
     MoveDisk {
         disk: String,
         pool: String,
@@ -186,6 +190,7 @@ impl Change {
             Self::Stack(_) => "deploy the new version of its services".to_owned(),
             Self::DetachDisk(disk) => format!("detach {disk} and destroy its content"),
             Self::DetachDevice(device) => format!("detach {device}"),
+            Self::GrowDisk { disk, size_gib } => format!("enlarge {disk} to {size_gib} GiB"),
             Self::MoveDisk { disk, pool } => format!("move {disk} to the pool {pool}"),
             Self::UpdateDevice { device, .. } => {
                 format!("change {device}, for which it has to be stopped")
@@ -381,6 +386,7 @@ impl WorkloadSpec {
         differs("its TPM", vtpm);
 
         let mut changes = Vec::new();
+        let mut larger = None;
         let current_mib = current.memory.to_mib();
         let resized = self.vcpus != current.vcpus || self.memory_mib != current_mib;
         if self.kind == WorkloadKind::KvmVm {
@@ -418,7 +424,8 @@ impl WorkloadSpec {
         }
         if let (Some(wanted), Some(now)) = (&self.container, &current.container) {
             differs("its template", wanted.template != now.template);
-            differs("its disk", wanted.disk != now.disk);
+            larger = growth(&wanted.disk, &now.disk);
+            differs("its disk", larger.is_none() && wanted.disk != now.disk);
             let nics = now.nics.iter().map(ContainerNicSpec::from);
             differs("its network cards", !nics.eq(wanted.nics.iter().cloned()));
             let nesting = wanted.nesting.is_some_and(|on| on != now.nesting);
@@ -426,13 +433,23 @@ impl WorkloadSpec {
             differs("tun", wanted.tun.is_some_and(|on| on != now.tun));
         }
         if let (Some(wanted), Some(now)) = (&self.stack, &current.stack) {
-            differs("its disk", wanted.disk != now.disk);
+            larger = growth(&wanted.disk, &now.disk);
+            differs("its disk", larger.is_none() && wanted.disk != now.disk);
             if !wanted.is_deployed_as(now) {
                 changes.push(Change::Stack(Box::new(wanted.clone())));
             }
         }
         if !reasons.is_empty() {
             return vec![Change::Replace(reasons)];
+        }
+        if let Some(growth) = larger {
+            // Nothing may use the file system meanwhile.
+            let is_running = is_running(current.status);
+            if is_running && self.running != Some(false) {
+                changes.splice(0..0, [Change::Stop, growth, Change::Start]);
+            } else {
+                changes.insert(0, growth);
+            }
         }
 
         if let Some(firewall) = &self.firewall
@@ -470,6 +487,18 @@ pub(crate) fn is_running(status: WorkloadStatus) -> bool {
             | WorkloadStatus::Paused
             | WorkloadStatus::Migrating
     )
+}
+
+/// How the disk of a container or stack becomes as wanted, if it only has to be larger.
+fn growth(wanted: &RootDisk, now: &RootDisk) -> Option<Change> {
+    let same = RootDisk {
+        size_gib: wanted.size_gib,
+        ..now.clone()
+    };
+    (*wanted == same && wanted.size_gib > now.size_gib).then(|| Change::GrowDisk {
+        disk: ROOT_DISK.to_owned(),
+        size_gib: wanted.size_gib,
+    })
 }
 
 fn unlike(wanted: &Option<String>, current: &Option<String>) -> bool {
@@ -515,8 +544,9 @@ fn device_changes(wanted: &[DeviceSpec], vm: &VmConfig) -> Vec<Change> {
     let mut changes = Vec::new();
 
     let is_same = |wanted: &DeviceSpec, disk: &DiskSpec| {
-        matches!(wanted, DeviceSpec::Disk { pool, bus, .. }
-            if has_content_of(wanted, disk) && *pool == disk.pool && *bus == disk.bus)
+        matches!(wanted, DeviceSpec::Disk { size_gib, pool, bus, .. }
+            if has_content_of(wanted, disk) && *size_gib == disk.size_gib
+                && *pool == disk.pool && *bus == disk.bus)
     };
     let disks = of(|device| matches!(device, DeviceSpec::Disk { .. }));
     let (altered, added, surplus) = pair(disks, &vm.disks, is_same);
@@ -525,7 +555,19 @@ fn device_changes(wanted: &[DeviceSpec], vm: &VmConfig) -> Vec<Change> {
     for (wanted, disk) in altered {
         if !has_content_of(&wanted, disk) {
             changes.extend([detach(disk), Change::Attach(wanted)]);
-        } else if let DeviceSpec::Disk { pool, bus, .. } = wanted {
+        } else if let DeviceSpec::Disk {
+            size_gib,
+            pool,
+            bus,
+            ..
+        } = wanted
+        {
+            if size_gib != disk.size_gib {
+                changes.push(Change::GrowDisk {
+                    disk: disk.id.clone(),
+                    size_gib,
+                });
+            }
             if bus != disk.bus {
                 changes.push(Change::UpdateDevice {
                     device: disk.id.clone(),
@@ -573,7 +615,7 @@ fn device_changes(wanted: &[DeviceSpec], vm: &VmConfig) -> Vec<Change> {
     changes
 }
 
-/// Whether the disk only has to be moved or connected in another way.
+/// Whether the disk only has to be moved, enlarged, or connected in another way.
 fn has_content_of(wanted: &DeviceSpec, disk: &DiskSpec) -> bool {
     let DeviceSpec::Disk {
         size_gib,
@@ -589,7 +631,7 @@ fn has_content_of(wanted: &DeviceSpec, disk: &DiskSpec) -> bool {
         (Some(wanted), Some(DiskSource::Image { name })) => wanted == name,
         (Some(_), _) => false,
     };
-    *size_gib == disk.size_gib && same_source
+    *size_gib >= disk.size_gib && same_source
 }
 
 fn settings<const N: usize>(entries: [(&str, serde_json::Result<Value>); N]) -> Value {

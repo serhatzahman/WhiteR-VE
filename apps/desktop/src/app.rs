@@ -12,7 +12,7 @@ use iced::{Size, Subscription, Task, Theme, clipboard, keyboard, stream, system,
 use serde_json::Value;
 use tracing::warn;
 use uuid::Uuid;
-use whiter_client::{ClientError, LiveEvent, Profiles, StoredBackups, WhiteRClient};
+use whiter_client::{ClientError, LiveEvent, Profiles, SsoAttempt, StoredBackups, WhiteRClient};
 use whiter_core::{AccentColor, ThemeMode, UserRole};
 
 use crate::consoles::{self, Console, Target};
@@ -24,7 +24,7 @@ use crate::pages::{login, network, overview, settings, topology, workload};
 use crate::palette::{self, Palette};
 use crate::past::{self, Past, Subject};
 use crate::prefs::Preferences;
-use crate::session::{self, Session};
+use crate::session::{self, Browser, Session};
 use crate::theme::Tokens;
 use crate::ui::{Ui, View};
 use crate::work::{self, Operation, Progress, Reveal};
@@ -33,6 +33,7 @@ use crate::{say, shell};
 /// How long changes are collected before something is loaded again.
 const SETTLE: Duration = Duration::from_millis(250);
 const REFRESH: Duration = Duration::from_secs(30);
+const HOST_REFRESH: Duration = Duration::from_secs(10);
 /// The history has a new point every minute.
 const PAST_REFRESH: Duration = Duration::from_secs(60);
 const TASK_REFRESH: Duration = Duration::from_secs(2);
@@ -56,10 +57,10 @@ impl Page {
     pub const ALL: [Self; 7] = [
         Self::Overview,
         Self::Topology,
+        Self::Apps,
         Self::Consoles,
         Self::Backup,
         Self::Network,
-        Self::Apps,
         Self::Settings,
     ];
 
@@ -88,6 +89,15 @@ impl Page {
                 Topic::Catalog,
                 Topic::Pools,
                 Topic::Energy,
+                Topic::Shares,
+                Topic::ShareAccounts,
+                Topic::Users,
+                Topic::SsoOffer,
+                Topic::Sso,
+                Topic::SsoLinks,
+                Topic::Mail,
+                Topic::Update,
+                Topic::Ups,
             ],
         }
     }
@@ -136,6 +146,8 @@ pub enum Overlay {
         value: String,
         next: Option<Dialog>,
     },
+    /// Another account is being connected in the browser.
+    Browser(login::Waiting),
 }
 
 /// Something that was started here.
@@ -184,6 +196,10 @@ pub enum Message {
     /// The server does not accept the login of this session any more.
     LoginLost(u32),
     ForgetCluster(String),
+    /// The user with an account of somebody else.
+    Connect,
+    Connecting(u32, Result<SsoAttempt, String>),
+    Connected(u32, Result<(), String>),
 
     Link(u32, Link),
     Loaded(u32, Box<Loaded>),
@@ -424,6 +440,11 @@ impl App {
                 client: session.client.clone(),
             };
             all.push(Subscription::run_with(link, LiveLink::run));
+            if self.page == Page::Settings && self.is_admin() {
+                // An update restarts the server, and the power may fail.
+                let ticks = iced::time::every(HOST_REFRESH);
+                all.push(ticks.map(|_| Message::Refresh(&[Topic::Update, Topic::Ups])));
+            }
             all.push(iced::time::every(REFRESH).map(|_| {
                 Message::Refresh(&[
                     Topic::Cluster,
@@ -479,6 +500,20 @@ impl App {
                 self.login.error = Some(say!(self.ui(), "login-lost"));
             }
             Message::LoginLost(_) => {}
+            Message::Connect => return self.connect(),
+            Message::Connecting(epoch, begun) if epoch == self.epoch => match begun {
+                Ok(attempt) => return self.await_connection(attempt),
+                Err(reason) => self.not_connected(reason),
+            },
+            Message::Connecting(..) => {}
+            Message::Connected(epoch, outcome) if epoch == self.epoch => {
+                self.overlay = None;
+                match outcome {
+                    Ok(()) => return self.load(&[Topic::SsoLinks]),
+                    Err(reason) => self.not_connected(reason),
+                }
+            }
+            Message::Connected(..) => {}
             Message::ForgetCluster(name) => {
                 match session::forget_cluster(&self.paths.clusters, &name) {
                     Ok(profiles) => self.profiles = profiles,
@@ -553,6 +588,8 @@ impl App {
                     Topic::Environments,
                     Topic::Library,
                     Topic::Tailnet,
+                    Topic::Update,
+                    Topic::Ups,
                 ];
                 return self.load(&of_host);
             }
@@ -624,10 +661,12 @@ impl App {
                         console.remember(&mut self.prefs, fingerprint);
                         save(&self.prefs, &self.paths);
                     }
-                    let text = &self.text;
-                    return console
-                        .update(id, event, client, text)
-                        .map(move |event| Message::Console(id, event));
+                    let task = console.update(id, event, client, &self.text);
+                    if self.prefs.media != console.media {
+                        self.prefs.media = console.media;
+                        save(&self.prefs, &self.paths);
+                    }
+                    return task.map(move |event| Message::Console(id, event));
                 }
             }
         }
@@ -693,12 +732,22 @@ impl App {
     }
 
     fn update_login(&mut self, message: login::Message) -> Task<Message> {
+        if let login::Message::Begun(browser) = message {
+            return self.await_browser(*browser);
+        }
         let Some(attempt) = self.login.update(message, &self.profiles, &self.prefs) else {
             return Task::none();
         };
-        let mut credentials = attempt.credentials;
-        credentials.remember = self.prefs.remember;
         let profile = attempt.profile;
+        let Some(mut credentials) = attempt.credentials else {
+            return Task::perform(login::begin(profile), |begun| {
+                Message::Login(match begun {
+                    Ok(browser) => login::Message::Begun(Box::new(browser)),
+                    Err(refusal) => login::Message::Refused(refusal),
+                })
+            });
+        };
+        credentials.remember = self.prefs.remember;
         Task::perform(
             login::attempt(profile, credentials),
             |outcome| match outcome {
@@ -706,6 +755,77 @@ impl App {
                 Err(refusal) => Message::Login(login::Message::Refused(refusal)),
             },
         )
+    }
+
+    /// Goes on as soon as the browser is done.
+    fn await_browser(&mut self, browser: Browser) -> Task<Message> {
+        let attempt = browser.attempt.clone();
+        let finish = session::finish(browser, self.prefs.remember);
+        let (task, handle) = Task::perform(finish, |outcome| match outcome {
+            Ok(session) => Message::Entered(Box::new(session)),
+            Err(error) => {
+                let refusal = login::Refusal::Other(error.explain());
+                Message::Login(login::Message::Refused(refusal))
+            }
+        })
+        .abortable();
+        let open = Task::done(Message::Visit(attempt.url.clone()));
+        self.login.waiting = Some(login::Waiting {
+            attempt,
+            _task: handle.abort_on_drop(),
+        });
+        Task::batch([open, task])
+    }
+
+    /// Begins to connect the user with another account.
+    fn connect(&self) -> Task<Message> {
+        let Some(session) = &self.session else {
+            return Task::none();
+        };
+        let (client, epoch) = (session.client.clone(), self.epoch);
+        let begin = async move { client.begin_sso_link().await };
+        Task::perform(begin, move |begun| {
+            Message::Connecting(epoch, begun.map_err(|err| err.explain()))
+        })
+    }
+
+    /// Shows the code for the browser until it is done, or the dialog is closed.
+    fn await_connection(&mut self, attempt: SsoAttempt) -> Task<Message> {
+        let Some(session) = &self.session else {
+            return Task::none();
+        };
+        let (client, epoch, begun) = (session.client.clone(), self.epoch, attempt.clone());
+        let finish = async move { client.finish_sso(&begun).await };
+        let (task, handle) = Task::perform(finish, move |outcome| {
+            let outcome = outcome.map(|_| ()).map_err(|err| err.explain());
+            Message::Connected(epoch, outcome)
+        })
+        .abortable();
+        let open = Task::done(Message::Visit(attempt.url.clone()));
+        self.overlay = Some(Overlay::Browser(login::Waiting {
+            attempt,
+            _task: handle.abort_on_drop(),
+        }));
+        Task::batch([open, task])
+    }
+
+    /// Nobody should miss that it did not work.
+    fn not_connected(&mut self, reason: String) {
+        self.next_job += 1;
+        let job = Job {
+            id: self.next_job,
+            title: say!(self.ui(), "sso-connect"),
+            progress: Progress::Failed(reason),
+            result: None,
+            task: None,
+            form: None,
+            outdated: Vec::new(),
+            reveal: None,
+            summary: None,
+            ask: None,
+        };
+        self.jobs.insert(0, job);
+        self.is_drawer_open = true;
     }
 
     fn enter(&mut self, session: Session) -> Task<Message> {
@@ -980,7 +1100,9 @@ impl App {
                 question = job.ask.take().and_then(|ask| ask(answer));
             }
             // Nobody should miss that something did not work, or waits for a person.
-            Progress::Failed(_) | Progress::AwaitsApproval => self.is_drawer_open = true,
+            Progress::Failed(_) | Progress::NotApproved(_) | Progress::AwaitsApproval => {
+                self.is_drawer_open = true;
+            }
             Progress::LoggedOut => return self.update(Message::LoginLost(self.epoch)),
             Progress::Working(..) => {}
         }
@@ -1019,7 +1141,7 @@ impl App {
             save(&self.prefs, &self.paths);
         }
         self.overlay = None;
-        let (mut console, settings) = Console::new(target, &self.data, self.ui());
+        let (mut console, settings) = Console::new(target, &self.data, self.prefs.media, self.ui());
         let (id, opened) = window::open(settings);
         let connect = console.connect(session.client.clone());
         self.consoles.insert(id, console);

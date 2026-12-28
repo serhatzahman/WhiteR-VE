@@ -62,6 +62,7 @@ impl StorageBackend for Ceph {
             user: self.user.clone(),
             pool: self.pool.clone(),
             image: name.to_owned(),
+            snapshot: None,
         }
     }
 
@@ -172,6 +173,29 @@ impl StorageBackend for Ceph {
         self.remove_snapshot(name, snapshot).await
     }
 
+    async fn open_snapshot(&self, name: &str, snapshot: &str, _view: &str) -> CoreResult<Volume> {
+        Ok(Volume::Rbd {
+            user: self.user.clone(),
+            pool: self.pool.clone(),
+            image: name.to_owned(),
+            snapshot: Some(snapshot.to_owned()),
+        })
+    }
+
+    async fn grow(&self, name: &str, bytes: u64) -> CoreResult<()> {
+        let image = self.image(name);
+        let info = self.rbd(&["info", "--format", "json", &image]).await?;
+        let size = image_bytes(&info)
+            .ok_or_else(|| CoreError::Hypervisor("unexpected output of rbd".to_owned()))?;
+        if size >= bytes {
+            return Ok(());
+        }
+        let size = format!("{bytes}B");
+        self.rbd(&["resize", "--no-progress", "--size", &size, &image])
+            .await
+            .map(|_| ())
+    }
+
     async fn usage(&self) -> CoreResult<(u64, u64)> {
         let args = ["--id", &self.user, "df", "--format", "json"];
         let output = run(Path::new("ceph"), &args, None).await?;
@@ -190,6 +214,11 @@ fn snapshot_names(list: &str) -> Option<Vec<String>> {
     }
     snapshots.sort_unstable();
     Some(snapshots.into_iter().map(|(_, name)| name).collect())
+}
+
+fn image_bytes(info: &str) -> Option<u64> {
+    let info: Value = serde_json::from_str(info).ok()?;
+    info.get("size")?.as_u64()
 }
 
 /// `max_avail` already accounts for replication.

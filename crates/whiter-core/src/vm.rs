@@ -117,6 +117,9 @@ pub enum DiskSource {
         pool: String,
         /// Shares unchanged blocks with the other disk, which must therefore stay as it is.
         linked: bool,
+        /// The content is that of a snapshot instead of the current one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snapshot: Option<String>,
     },
 }
 

@@ -31,6 +31,10 @@ fun subject(notice: NoticeItem): String = when (val what = notice.what) {
     is Happening.AlertOver -> "alert/${what.host}/${what.metric}"
     is Happening.HostLost -> "host/${what.host}"
     is Happening.HostBack -> "host/${what.host}"
+    is Happening.PowerLost -> "power/${what.host}"
+    is Happening.PoweringOff -> "power/${what.host}"
+    is Happening.PowerBack -> "power/${what.host}"
+    is Happening.UpdateAvailable -> "version"
     is Happening.StorageLost -> "pool/${what.host}/${what.pool}"
     is Happening.StorageBack -> "pool/${what.host}/${what.pool}"
     is Happening.WorkloadDown -> "workload/${what.vmid}"
@@ -157,6 +161,10 @@ class Messages(context: Context) {
         },
     )
 
+    private fun charge(percent: UByte?) = percent?.let {
+        context.getString(R.string.notice_charge, formatPercent(it.toFloat(), context.resources.configuration.locales[0]))
+    }
+
     /** What has happened, and more about it if there is anything. */
     private fun describe(what: Happening): Pair<String, String?> = when (what) {
         is Happening.Alert -> context.getString(R.string.notice_alert, what.host, name(what.metric), measured(what.metric, what.value)) to
@@ -173,6 +181,10 @@ class Messages(context: Context) {
         is Happening.TestFailed -> context.getString(R.string.notice_test_failed, what.name) to what.reason
         is Happening.ApprovalWaiting -> context.getString(R.string.notice_approval, what.requestedBy) to
             "${context.resources.askedAction(what.action)}: ${what.target}"
+        is Happening.PowerLost -> context.getString(R.string.notice_power_lost, what.host) to charge(what.chargePct)
+        is Happening.PowerBack -> context.getString(R.string.notice_power_back, what.host) to null
+        is Happening.PoweringOff -> context.getString(R.string.notice_powering_off, what.host) to charge(what.chargePct)
+        is Happening.UpdateAvailable -> context.getString(R.string.update_available, what.version) to null
         is Happening.Attention -> context.getString(R.string.notice_attention) to what.problem
     }
 

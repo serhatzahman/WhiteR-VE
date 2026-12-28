@@ -16,6 +16,7 @@ pub(crate) mod network;
 pub(crate) mod provisioning;
 pub(crate) mod proxy;
 pub(crate) mod resources;
+pub(crate) mod shares;
 pub(crate) mod snapshots;
 pub(crate) mod tasks;
 pub(crate) mod templates;

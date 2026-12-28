@@ -8,12 +8,15 @@ description = "Screens and terminals of workloads for native clients: RFB, RDP, 
 [dependencies]
 whiter-client = { path = "../whiter-client" }
 flate2.workspace = true
+ironrdp-cliprdr.workspace = true
 ironrdp-connector.workspace = true
+ironrdp-core.workspace = true
 ironrdp-displaycontrol.workspace = true
 ironrdp-dvc.workspace = true
 ironrdp-graphics.workspace = true
 ironrdp-input.workspace = true
 ironrdp-pdu.workspace = true
+ironrdp-rdpsnd.workspace = true
 ironrdp-session.workspace = true
 ironrdp-tokio.workspace = true
 rustls.workspace = true

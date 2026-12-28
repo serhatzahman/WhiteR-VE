@@ -37,6 +37,11 @@ pub fn measured(ui: Ui<'_>, metric: AlertMetric, value: f32) -> (String, String)
     }
 }
 
+fn charge(ui: Ui<'_>, percent: Option<u8>) -> Option<String> {
+    let value = ui.percent(f32::from(percent?));
+    Some(say!(ui, "ups-charged", value = value))
+}
+
 /// What has happened, and why if that is known.
 fn describe(ui: Ui<'_>, what: &NoticeKind) -> (String, Option<String>) {
     let title = match what {
@@ -67,6 +72,18 @@ fn describe(ui: Ui<'_>, what: &NoticeKind) -> (String, Option<String>) {
         }
         NoticeKind::HostLost { node } => say!(ui, "notice-host-lost", host = node.as_str()),
         NoticeKind::HostBack { node } => say!(ui, "notice-host-back", host = node.as_str()),
+        NoticeKind::PowerLost { node, charge_pct } => {
+            let title = say!(ui, "notice-power-lost", host = node.as_str());
+            return (title, charge(ui, *charge_pct));
+        }
+        NoticeKind::PowerBack { node } => say!(ui, "notice-power-back", host = node.as_str()),
+        NoticeKind::PoweringOff { node, charge_pct } => {
+            let title = say!(ui, "notice-powering-off", host = node.as_str());
+            return (title, charge(ui, *charge_pct));
+        }
+        NoticeKind::UpdateAvailable { version } => {
+            say!(ui, "update-available", version = version.as_str())
+        }
         NoticeKind::DiskFailing {
             node,
             device,

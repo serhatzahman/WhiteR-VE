@@ -2,6 +2,7 @@
 
 mod keys;
 mod screen;
+mod speaker;
 mod terminal;
 
 use std::sync::Arc;
@@ -14,16 +15,17 @@ use iced::{Alignment, Length, Padding, Size, Task, clipboard, stream, task, wind
 use tokio::sync::mpsc;
 use whiter_client::{ClientError, Consent, Guarded, WhiteRClient};
 use whiter_console::{
-    ConsoleError, RdpTarget, ScreenPhase, ScreenSession, Terminal, open_rdp, open_rfb,
+    ConsoleError, RdpTarget, ScreenInput, ScreenPhase, ScreenSession, Terminal, open_rdp, open_rfb,
 };
 use whiter_core::{AccentColor, ThemeMode, Workload, WorkloadKind};
 use zeroize::Zeroizing;
 
+use self::speaker::Speaker;
 use crate::app;
 use crate::data::Data;
 use crate::i18n::Translator;
 use crate::icons::Icon;
-use crate::prefs::{Preferences, RemoteDesktop};
+use crate::prefs::{Media, Preferences, RemoteDesktop};
 use crate::say;
 use crate::shell;
 use crate::theme::Tokens;
@@ -128,6 +130,16 @@ pub enum Event {
     Paste,
     Pasted(Option<String>),
     ControlAltDelete,
+    /// Hear the guest, or not any more.
+    Sound,
+    /// Share the clipboard with the guest, or not any more.
+    Clipboard,
+    /// Something may have been copied in another window.
+    Focused,
+    /// This was copied in the guest.
+    Copied(Arc<str>),
+    /// This was copied here.
+    Shared(Option<String>),
     Fullscreen,
     Reconnect,
     /// The certificate with this fingerprint is the right one.
@@ -154,6 +166,10 @@ enum Content {
     Screen {
         session: Session,
         view: Arc<screen::Shared>,
+        /// Present while the sound is on.
+        speaker: Option<Speaker>,
+        /// The last text that both sides have, which does not have to be sent back.
+        exchanged: Option<String>,
     },
 }
 
@@ -165,10 +181,11 @@ pub struct Console {
     content: Content,
     is_fullscreen: bool,
     connection: Option<task::Handle>,
+    pub media: Media,
 }
 
 impl Console {
-    pub fn new(target: Target, data: &Data, ui: Ui<'_>) -> (Self, window::Settings) {
+    pub fn new(target: Target, data: &Data, media: Media, ui: Ui<'_>) -> (Self, window::Settings) {
         let workload = match &target {
             Target::Screen(vmid) | Target::Terminal(vmid, _) => data.workload(*vmid).cloned(),
             Target::Desktop(_) => None,
@@ -201,6 +218,7 @@ impl Console {
             content: Content::None,
             is_fullscreen: false,
             connection: None,
+            media,
         };
         (console, settings)
     }
@@ -261,9 +279,44 @@ impl Console {
                 self.content = Content::Screen {
                     session,
                     view: Arc::new(screen::Shared::default()),
+                    speaker: None,
+                    exchanged: None,
                 };
+                self.play();
             }
-            Event::Live => self.phase = Phase::Live,
+            Event::Live => {
+                self.phase = Phase::Live;
+                return self.look_at_clipboard();
+            }
+            Event::Sound => {
+                self.media.sound = !self.media.sound;
+                self.play();
+            }
+            Event::Clipboard => {
+                self.media.clipboard = !self.media.clipboard;
+                return self.look_at_clipboard();
+            }
+            Event::Focused => return self.look_at_clipboard(),
+            Event::Copied(content) => {
+                if let Content::Screen { exchanged, .. } = &mut self.content
+                    && self.media.clipboard
+                    && exchanged.as_deref() != Some(&*content)
+                {
+                    *exchanged = Some(content.as_ref().to_owned());
+                    return clipboard::write(content.as_ref().to_owned());
+                }
+            }
+            Event::Shared(content) => {
+                if let Content::Screen {
+                    session, exchanged, ..
+                } = &mut self.content
+                    && let Some(content) = content.map(|content| content.replace("\r\n", "\n"))
+                    && exchanged.as_ref() != Some(&content)
+                {
+                    *exchanged = Some(content.clone());
+                    session.0.send(ScreenInput::Clipboard(content));
+                }
+            }
             Event::UnknownCertificate(seen) => self.phase = Phase::UnknownCertificate(seen),
             Event::Ended(reason) => {
                 // What was asked before is still open.
@@ -358,6 +411,27 @@ impl Console {
         Task::none()
     }
 
+    /// Turns the sound on or off, as the user wants it.
+    fn play(&mut self) {
+        if let Content::Screen {
+            session, speaker, ..
+        } = &mut self.content
+        {
+            session.0.send(ScreenInput::Sound(self.media.sound));
+            *speaker = self
+                .media
+                .sound
+                .then(|| Speaker::start(Arc::clone(&session.0.screen)));
+        }
+    }
+
+    fn look_at_clipboard(&self) -> Task<Event> {
+        match self.content {
+            Content::Screen { .. } if self.media.clipboard => clipboard::read().map(Event::Shared),
+            _ => Task::none(),
+        }
+    }
+
     fn reconnect(&mut self, client: Option<WhiteRClient>, text: &Translator) -> Task<Event> {
         match client {
             Some(client) => self.connect(client),
@@ -406,7 +480,7 @@ impl Console {
                     cells
                 }
             }
-            (Phase::Live, Content::Screen { session, view }) => {
+            (Phase::Live, Content::Screen { session, view, .. }) => {
                 let draws_pointer = matches!(self.target, Target::Desktop(_));
                 screen::View::new(session.clone(), Arc::clone(view), id, draws_pointer).into()
             }
@@ -473,6 +547,18 @@ impl Console {
             let keys = is_live.then(|| send(Event::ControlAltDelete));
             let label = "Ctrl+Alt+Del".to_owned();
             bar = bar.push(ui.button(Some(Icon::Keyboard), label, Kind::Secondary, keys));
+            let (icon, hint) = if self.media.sound {
+                (Icon::Volume2, say!(ui, "screen-sound-off"))
+            } else {
+                (Icon::VolumeX, say!(ui, "screen-sound-on"))
+            };
+            bar = bar.push(ui.icon_button(icon, hint, Some(send(Event::Sound))));
+            let (icon, hint) = if self.media.clipboard {
+                (Icon::ClipboardCheck, say!(ui, "screen-clipboard-off"))
+            } else {
+                (Icon::ClipboardX, say!(ui, "screen-clipboard-on"))
+            };
+            bar = bar.push(ui.icon_button(icon, hint, Some(send(Event::Clipboard))));
         }
         bar = bar.push(ui.icon_button(
             Icon::Maximize,
@@ -594,9 +680,16 @@ async fn follow(session: ScreenSession, output: &mut Sender<Event>) -> Option<St
     let session = Session(Arc::new(session));
     let _ = output.send(Event::ScreenReady(session)).await;
     let mut is_live = false;
+    let mut copied = None;
     loop {
-        let phase = state.borrow_and_update().phase.clone();
-        match phase {
+        let now = state.borrow_and_update().clone();
+        if now.clipboard != copied {
+            copied.clone_from(&now.clipboard);
+            if let Some(content) = now.clipboard {
+                let _ = output.send(Event::Copied(content)).await;
+            }
+        }
+        match now.phase {
             ScreenPhase::Ended(reason) => return reason,
             ScreenPhase::Live if !is_live => {
                 is_live = true;

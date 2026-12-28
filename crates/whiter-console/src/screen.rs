@@ -6,6 +6,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::ConsoleError;
+use crate::sound::Sound;
 
 /// More would not fit on any monitor, but in the memory of nobody.
 const MAX_PIXELS: usize = 64 * 1024 * 1024;
@@ -162,12 +163,15 @@ pub struct ScreenState {
     /// Changes whenever something was drawn.
     pub revision: u64,
     pub phase: ScreenPhase,
+    /// What was copied in the guest last, if it shares its clipboard.
+    pub clipboard: Option<Arc<str>>,
 }
 
 /// Shared between the connection and whoever shows it.
 #[derive(Debug, Default)]
 pub struct Screen {
     picture: Mutex<Picture>,
+    pub sound: Sound,
     state: watch::Sender<ScreenState>,
 }
 
@@ -191,6 +195,11 @@ impl Screen {
             state.revision += 1;
             state.phase = ScreenPhase::Live;
         });
+    }
+
+    pub(crate) fn copy_text(&self, text: &str) {
+        self.state
+            .send_modify(|state| state.clipboard = Some(text.into()));
     }
 
     fn end(&self, reason: Option<String>) {
@@ -232,7 +241,7 @@ impl Scancode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScreenInput {
     Pointer {
         x: u16,
@@ -253,6 +262,26 @@ pub enum ScreenInput {
         width: u16,
         height: u16,
     },
+    /// This was copied here. Only guests with an agent for it can paste it.
+    Clipboard(String),
+    /// Whether [`Screen::sound`] is played, which is not so in the beginning.
+    Sound(bool),
+}
+
+impl ScreenInput {
+    fn is_outdated_by(&self, next: &Self) -> bool {
+        match (self, next) {
+            (
+                Self::Pointer {
+                    buttons: before, ..
+                },
+                Self::Pointer { buttons, .. },
+            ) => before == buttons,
+            (Self::Resize { .. }, Self::Resize { .. })
+            | (Self::Clipboard(_), Self::Clipboard(_)) => true,
+            _ => false,
+        }
+    }
 }
 
 /// Ends the connection when it is dropped.
@@ -314,21 +343,8 @@ impl Inputs {
     pub(crate) async fn next(&mut self) -> Option<Vec<ScreenInput>> {
         let mut all = vec![self.0.recv().await?];
         while let Ok(input) = self.0.try_recv() {
-            match (all.last_mut(), input) {
-                (
-                    Some(ScreenInput::Pointer {
-                        x: last_x,
-                        y: last_y,
-                        buttons: before,
-                    }),
-                    ScreenInput::Pointer { x, y, buttons },
-                ) if *before == buttons => {
-                    *last_x = x;
-                    *last_y = y;
-                }
-                (Some(last @ ScreenInput::Resize { .. }), ScreenInput::Resize { .. }) => {
-                    *last = input;
-                }
+            match all.last_mut() {
+                Some(last) if last.is_outdated_by(&input) => *last = input,
                 _ => all.push(input),
             }
         }

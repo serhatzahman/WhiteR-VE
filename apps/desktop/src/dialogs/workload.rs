@@ -9,7 +9,7 @@ use super::{Built, Maker, network, run};
 use crate::app::Message;
 use crate::consoles::{Desktop, Target};
 use crate::data::Topic;
-use crate::form::{Field, Form, Input, choice, object, optional};
+use crate::form::{Field, Form, Input, Mistake, choice, object, optional};
 use crate::icons::Icon;
 use crate::say;
 use crate::ui::Tone;
@@ -96,39 +96,118 @@ impl Maker<'_> {
         Some(form.note(Tone::Accent, say!(ui, "rescue-note")))
     }
 
-    pub(super) fn clone_template(&self, vmid: u32) -> Option<Form> {
+    /// Begins with its present content, or with that of a snapshot.
+    pub(super) fn clone_workload(&self, vmid: u32, snapshot: Option<&str>) -> Option<Form> {
         let ui = self.ui;
         let workload = self.workload(vmid)?;
         let title = say!(ui, "job-clone", name = workload.name);
-        let ways = vec![
-            choice("true", say!(ui, "clone-linked")),
-            choice("false", say!(ui, "clone-full")),
-        ];
-        let fields = vec![
-            Field::text("name", say!(ui, "name"), format!("{}-01", workload.name)),
+        let is_template = workload.vm.as_ref().is_some_and(|vm| vm.template);
+        let mut installed = self.app.data.installed.all().iter();
+        let is_app = installed.any(|app| app.vmid == vmid);
+        let stack = workload.stack.as_ref();
+        let suffix = if is_template { "01" } else { "copy" };
+        let vmid_free = self.app.data.free_vmid().to_string();
+        let mut fields = vec![
             Field::text(
-                "vmid",
-                say!(ui, "vmid"),
-                self.app.data.free_vmid().to_string(),
+                "name",
+                say!(ui, "name"),
+                format!("{}-{suffix}", workload.name),
             ),
+            Field::text("vmid", say!(ui, "vmid"), vmid_free),
             Field::choice("project", say!(ui, "project"), self.projects()),
-            Field::pills("linked", say!(ui, "clone-way"), ways).hint(say!(ui, "clone-hint")),
-            Field::toggle("start", say!(ui, "start-now"), true),
         ];
+        if is_template {
+            let ways = vec![
+                choice("true", say!(ui, "clone-linked")),
+                choice("false", say!(ui, "clone-full")),
+            ];
+            let way = Field::pills("linked", say!(ui, "clone-way"), ways);
+            fields.push(way.hint(say!(ui, "clone-hint")));
+        }
+        // Two stacks cannot answer at the same ports. Applications get other ones by themselves.
+        if let Some(stack) = stack.filter(|_| !is_app) {
+            let compose = iced::widget::text_editor::Content::with_text(&stack.compose);
+            fields.push(Field::new(
+                "compose",
+                "Compose".to_owned(),
+                Input::Area(compose),
+            ));
+        }
+        fields.push(Field::toggle("start", say!(ui, "start-now"), is_template));
+        let note = match (snapshot, stack) {
+            (Some(name), _) => Some(say!(ui, "clone-snapshot", snapshot = name)),
+            (None, Some(_)) if is_app => Some(say!(ui, "clone-app")),
+            (None, Some(_)) => Some(say!(ui, "clone-stack")),
+            (None, None) => None,
+        };
         let (texts, job) = (self.texts.clone(), title.clone());
+        let (has_compose, snapshot) = (stack.is_some() && !is_app, snapshot.map(str::to_owned));
         let build = move |form: &Form| -> Built {
+            let linked = is_template.then(|| form.is_on("linked"));
+            let compose = if has_compose {
+                Some(form.required("compose", &texts)?)
+            } else {
+                None
+            };
             let body = object([
                 ("vmid", form.number::<u32>("vmid", &texts)?.into()),
                 ("name", form.required("name", &texts)?.into()),
                 ("project_id", form.required("project", &texts)?.into()),
-                ("linked", form.is_on("linked").into()),
+                ("snapshot", snapshot.clone().into()),
+                ("linked", linked.into()),
+                ("compose", compose.into()),
                 ("auto_start", form.is_on("start").into()),
             ]);
             let request = about(vmid, Method::POST, &["clone"]).body(body);
-            run(Operation::new(job.clone(), Call::Plain(request)).outdates(&[Topic::Quotas]))
+            let operation = Operation::new(job.clone(), Call::Plain(request));
+            run(operation.outdates(&[Topic::Quotas, Topic::Pools, Topic::Installed]))
         };
         let form = Form::new(Icon::Copy, title, say!(ui, "clone"), fields, build);
-        Some(form.preset("project", &workload.project_id))
+        let form = form.preset("project", &workload.project_id);
+        Some(match note {
+            Some(note) => form.note(Tone::Accent, note),
+            None => form,
+        })
+    }
+
+    /// Disks only ever get larger.
+    pub(super) fn grow_disk(&self, vmid: u32, disk: &str) -> Option<Form> {
+        let ui = self.ui;
+        let workload = self.workload(vmid)?;
+        let size = match &workload.vm {
+            Some(vm) => vm.disks.iter().find(|known| known.id == disk)?.size_gib,
+            None => {
+                let container = workload.container.as_ref().map(|known| &known.disk);
+                let stack = workload.stack.as_ref().map(|known| &known.disk);
+                container.or(stack)?.size_gib
+            }
+        };
+        let title = say!(ui, "job-grow", name = workload.name);
+        let next = size.saturating_add(10).to_string();
+        let field = Field::text("size", say!(ui, "grow-size"), next);
+        let note = if workload.vm.is_some() {
+            say!(ui, "grow-note-vm")
+        } else {
+            say!(ui, "grow-note")
+        };
+        let too_small = say!(ui, "grow-larger", size = size);
+        let (texts, job, disk) = (self.texts.clone(), title.clone(), disk.to_owned());
+        let build = move |form: &Form| -> Built {
+            let wanted = form.number::<u32>("size", &texts)?;
+            if wanted <= size {
+                return Err(Mistake {
+                    field: "size",
+                    message: too_small.clone(),
+                });
+            }
+            let body = object([("size_gib", wanted.into())]);
+            let request = about(vmid, Method::PUT, &["disks", &disk, "size"]).body(body);
+            let operation = Operation::new(job.clone(), Call::Plain(request));
+            run(operation.outdates(&[Topic::Pools, Topic::Quotas]))
+        };
+        let submit = say!(ui, "grow");
+        let form = Form::new(Icon::HardDrive, title, submit, vec![field], build);
+        Some(form.note(Tone::Accent, note))
     }
 
     pub(super) fn migrate(&self, vmid: u32, to: Option<&str>) -> Option<Form> {
@@ -259,7 +338,7 @@ impl Maker<'_> {
                     let number = |text: &str| u16::from_str_radix(text.trim(), 16).ok();
                     let parts = id.split_once(':');
                     let ids = parts.and_then(|(left, right)| Some((number(left)?, number(right)?)));
-                    let (vendor, product) = ids.ok_or_else(|| crate::form::Mistake {
+                    let (vendor, product) = ids.ok_or_else(|| Mistake {
                         field: "usb",
                         message: mistaken.clone(),
                     })?;

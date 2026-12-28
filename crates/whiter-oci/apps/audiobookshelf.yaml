@@ -18,6 +18,12 @@ settings:
   - name: TZ
     label: { en: Time zone, tr: Saat dilimi }
     kind: timezone
+  - name: AUDIOBOOKS
+    label: { en: Shared folder with the audiobooks (optional), tr: Sesli kitapların olduğu paylaşılan klasör (isteğe bağlı) }
+    kind: share
+  - name: PODCASTS
+    label: { en: Shared folder for the podcasts (optional), tr: Podcastler için paylaşılan klasör (isteğe bağlı) }
+    kind: share
 after:
   en: "Create a library for the folder /audiobooks, then upload your books in the browser."
   tr: "/audiobooks klasörü için bir kitaplık oluşturun, sonra kitaplarınızı tarayıcıdan yükleyin."

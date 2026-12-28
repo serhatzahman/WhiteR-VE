@@ -1,0 +1,44 @@
+id: adguard-home
+name: AdGuard Home
+category: security
+about:
+  en: "Blocks advertising and trackers for every device at home, and can protect children."
+  tr: "Evdeki tüm cihazlarda reklamları ve izleyicileri engeller, çocukları da koruyabilir."
+website: https://adguard.com/adguard-home/overview.html
+vcpus: 1
+memory_mib: 512
+disk_gib: 5
+links:
+  - { port: PORT }
+settings:
+  - name: ADDRESS
+    label: { en: Address of this server in your network, tr: Bu sunucunun ağınızdaki adresi }
+    kind: host_address
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "3080"
+after:
+  en: "Its website asks for a name and a password first; leave the ports there as they are. Then enter the address of this server as the DNS server in your router."
+  tr: "Web sayfası önce bir ad ve parola sorar; oradaki portları değiştirmeyin. Ardından modeminizde DNS sunucusu olarak bu sunucunun adresini yazın."
+compose: |
+  services:
+    adguard-home:
+      image: docker.io/adguard/adguardhome:latest
+      restart: unless-stopped
+      command:
+        - --no-check-update
+        - --config
+        - /opt/adguardhome/conf/AdGuardHome.yaml
+        - --work-dir
+        - /opt/adguardhome/work
+        - --web-addr
+        - "0.0.0.0:3000"
+      ports:
+        - "${ADDRESS}:53:53/udp"
+        - "${ADDRESS}:53:53/tcp"
+        - "${PORT}:3000"
+      volumes:
+        - conf:/opt/adguardhome/conf
+        - work:/opt/adguardhome/work
+  volumes: { conf: {}, work: {} }

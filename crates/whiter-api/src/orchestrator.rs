@@ -1007,6 +1007,9 @@ impl AppState {
 
     /// Restarts important workloads that have ended by themselves. Call this regularly.
     pub async fn keep_running(&self) -> CoreResult<()> {
+        if self.runtime.ups.is_closing() {
+            return Ok(());
+        }
         let policies: Vec<WorkloadPolicy> = self.store.records()?;
         let mut waiting = Vec::new();
         for policy in policies.iter().filter(|p| p.high_availability && p.wanted) {
@@ -1193,6 +1196,12 @@ impl AppState {
 
     /// Workloads must not start here if the others could consider this host as failed.
     pub(crate) fn ensure_in_contact(&self) -> Result<(), ApiError> {
+        if self.runtime.ups.is_closing() {
+            return Err(ApiError::Unavailable(
+                "this host is about to switch itself off, because its battery is almost empty"
+                    .to_owned(),
+            ));
+        }
         match &self.cluster {
             Some(cluster) if cluster.lease_until() <= Instant::now() => Err(ApiError::Unavailable(
                 "this host has no contact to the cluster at the moment".to_owned(),

@@ -109,17 +109,17 @@ private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
         fun line(name: Int?, color: Color, read: (PastPoint) -> Float?) = Series(name, color, spread(past, read))
         when (metric) {
             PastMetric.CPU -> listOf(
-                line(R.string.past_average, colors.accent) { it.cpuPct },
-                line(R.string.past_peak, colors.second) { it.cpuMaxPct },
+                line(R.string.past_average, colors.cpu) { it.cpuPct },
+                line(R.string.past_peak, colors.muted) { it.cpuMaxPct },
             )
-            PastMetric.MEMORY -> listOf(line(null, colors.accent) { it.memory })
+            PastMetric.MEMORY -> listOf(line(null, colors.memory) { it.memory })
             PastMetric.DISK -> listOf(
-                line(R.string.past_read, colors.accent) { it.diskRead },
-                line(R.string.past_written, colors.second) { it.diskWritten },
+                line(R.string.past_read, colors.disk) { it.diskRead },
+                line(R.string.past_written, colors.muted) { it.diskWritten },
             )
             PastMetric.NETWORK -> listOf(
-                line(R.string.past_received, colors.accent) { it.netReceived },
-                line(R.string.past_sent, colors.second) { it.netSent },
+                line(R.string.past_received, colors.networks[2]) { it.netReceived },
+                line(R.string.past_sent, colors.muted) { it.netSent },
             )
             PastMetric.POWER -> listOf(line(null, colors.accent) { it.watts })
         }
@@ -180,7 +180,8 @@ private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
             val y = size.height * share
             drawLine(colors.border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
-        lines.forEach { draw(it, top) }
+        // The first one lies above the second one, and its area is filled.
+        lines.asReversed().forEach { draw(it, top, isFilled = it === lines.first()) }
         if (touched >= 0) {
             val x = size.width * (touched + 0.5f) / count
             drawLine(colors.muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
@@ -195,7 +196,7 @@ private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
     }
 }
 
-private fun DrawScope.draw(line: Series, top: Float) {
+private fun DrawScope.draw(line: Series, top: Float, isFilled: Boolean) {
     val count = line.values.size
     for (part in partsOf(line.values)) {
         val points = part.map { (index, value) ->
@@ -207,6 +208,15 @@ private fun DrawScope.draw(line: Series, top: Float) {
         }
         val path = Path()
         points.forEachIndexed { index, at -> if (index == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y) }
+        if (isFilled) {
+            val area = Path().apply {
+                addPath(path)
+                lineTo(points.last().x, size.height)
+                lineTo(points.first().x, size.height)
+                close()
+            }
+            drawPath(area, line.color.copy(alpha = 0.12f))
+        }
         drawPath(path, line.color, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

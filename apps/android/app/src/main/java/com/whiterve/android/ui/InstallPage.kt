@@ -32,6 +32,7 @@ import com.whiterve.android.bridge.QuestionKind
 import com.whiterve.android.bridge.StoreApp
 import com.whiterve.android.bridge.StoreQuestion
 import com.whiterve.android.data.Session
+import com.whiterve.android.data.Topic
 import java.time.ZoneId
 
 /** What someone has answered so far. */
@@ -56,6 +57,8 @@ class Answers(val app: StoreApp, options: CreateOptions, zone: String = ZoneId.s
         return when (question.kind) {
             QuestionKind.AGREEMENT -> value != "true"
             QuestionKind.PORT -> (value.toUShortOrNull() ?: 0u) == 0u.toUShort()
+            // Without one, the application keeps the files itself.
+            QuestionKind.FOLDER -> false
             else -> value.isBlank()
         }
     }
@@ -72,7 +75,7 @@ class Answers(val app: StoreApp, options: CreateOptions, zone: String = ZoneId.s
             host = host.ifEmpty { null },
             pool = pool ?: return null,
             diskGib = diskGib ?: return null,
-            values = values.toMap(),
+            values = values.filter { (name, value) -> value.isNotEmpty() || app.questions.none { it.name == name && it.kind == QuestionKind.FOLDER } },
         )
     }
 }
@@ -102,6 +105,7 @@ private fun Form(model: AppModel, session: Session, app: StoreApp, options: Crea
         answers
     }
     var isChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(session) { if (app.questions.any { it.kind == QuestionKind.FOLDER }) session.refresh(setOf(Topic.FOLDERS)) }
     val missing = stringResource(R.string.field_required)
     val noNumber = stringResource(R.string.field_number)
     val resources = LocalResources.current
@@ -148,7 +152,7 @@ private fun Form(model: AppModel, session: Session, app: StoreApp, options: Crea
         if (app.questions.isNotEmpty()) {
             Card(title = app.name) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    app.questions.forEach { QuestionField(answers, it, isChecked) }
+                    app.questions.forEach { QuestionField(session, answers, it, isChecked) }
                 }
             }
         }
@@ -166,7 +170,7 @@ private fun Form(model: AppModel, session: Session, app: StoreApp, options: Crea
 }
 
 @Composable
-private fun QuestionField(answers: Answers, question: StoreQuestion, isChecked: Boolean) {
+private fun QuestionField(session: Session, answers: Answers, question: StoreQuestion, isChecked: Boolean) {
     val label = words(question.label)
     val value = answers.values[question.name].orEmpty()
     val isMissing = isChecked && answers.isMissing(question)
@@ -178,6 +182,10 @@ private fun QuestionField(answers: Answers, question: StoreQuestion, isChecked: 
             if (isMissing) Trouble(stringResource(R.string.apps_must_accept))
         }
         QuestionKind.CHOICE -> Chooser(label, question.options.map { it to it }, value, problem = problem, onChoose = change)
+        QuestionKind.FOLDER -> {
+            val folders = session.folders.value.orEmpty().map { it.name to "${it.name} (${it.project}, ${it.host})" }
+            Chooser(label, listOf("" to stringResource(R.string.app_share_none)) + folders, value, hint = stringResource(R.string.app_share_hint), onChoose = change)
+        }
         QuestionKind.PASSWORD -> Field(
             label,
             value,

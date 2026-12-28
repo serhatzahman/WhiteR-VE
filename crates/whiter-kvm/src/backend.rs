@@ -7,6 +7,7 @@
 //! As the trait implies, callers must not run two mutating operations on one `vmid` at a time.
 
 mod export;
+mod growth;
 mod migration;
 mod recovery;
 mod snapshot;
@@ -43,7 +44,7 @@ use whiter_storage::process::{
     create_private_dir, find_process, io_error, remove_file, run, tail, terminate, wait_for_exit,
     write_private,
 };
-use whiter_storage::{Exporter, Pool, PoolSpec, VolumeState, image, path_text};
+use whiter_storage::{CopySource, Exporter, Pool, PoolSpec, VolumeState, image, path_text};
 use zeroize::Zeroizing;
 
 use crate::command::{self, LaunchPlan, NicBackend, VIRTIO_MEM_ID, VmPaths, node_name, pci_port};
@@ -505,6 +506,17 @@ pub struct KvmBackend {
     pci: PciBus,
     vms: Mutex<HashMap<u32, Arc<Vm>>>,
     supports_vtpm: bool,
+    supports_media: bool,
+}
+
+/// Distributions can leave both out of QEMU.
+async fn supports_media(qemu: &Path) -> bool {
+    let knows = async |list: &str, names: &[&str]| {
+        let known = run(qemu, &[list, "help"], None).await.unwrap_or_default();
+        names.iter().all(|name| known.contains(name))
+    };
+    knows("-chardev", &["qemu-vdagent"]).await
+        && knows("-device", &["\"ich9-intel-hda\"", "\"hda-output\""]).await
 }
 
 impl KvmBackend {
@@ -520,6 +532,10 @@ impl KvmBackend {
         let supports_vtpm = run(&config.swtpm, &["--version"], None).await.is_ok();
         if !supports_vtpm {
             warn!("swtpm is not available, shielded workloads cannot be used");
+        }
+        let supports_media = supports_media(&config.qemu).await;
+        if !supports_media {
+            warn!("this QEMU has no sound or no clipboard for screens, VMs start without them");
         }
         if config.pools.is_empty() {
             return Err(CoreError::Validation(
@@ -565,6 +581,7 @@ impl KvmBackend {
             pci: PciBus::default(),
             vms: Mutex::new(HashMap::new()),
             supports_vtpm,
+            supports_media,
         })
     }
 
@@ -675,9 +692,10 @@ impl KvmBackend {
                 workload_id,
                 disk_id,
                 linked,
+                snapshot,
                 ..
             }) => {
-                let base = self.clone_source(*vmid, *workload_id)?;
+                let base = self.clone_source(*vmid, *workload_id, snapshot.is_none())?;
                 let base_disk = find_disk(&base, disk_id).ok_or_else(|| {
                     CoreError::NotFound(format!("workload {vmid} has no disk {disk_id}"))
                 })?;
@@ -696,17 +714,24 @@ impl KvmBackend {
                     let base = volume_name(&base, disk_id);
                     return pool.create_linked(&base, &name).await;
                 }
-                Some(self.disk_node(&base, &base_disk, &base_disk.pool)?)
+                let source = CopySource {
+                    pool: self.pool(&base_disk.pool)?,
+                    name: &volume_name(&base, disk_id),
+                    snapshot: snapshot.as_deref(),
+                };
+                return pool.create_copy(&name, disk.size_gib, source, key).await;
             }
         };
         pool.create(&name, disk.size_gib, source.as_ref(), key)
             .await
     }
 
-    /// A workload whose disks can be copied.
-    fn clone_source(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Workload> {
+    /// A workload whose disks can be copied. Their snapshots also can while it runs.
+    fn clone_source(&self, vmid: u32, workload_id: Uuid, is_stopped: bool) -> CoreResult<Workload> {
         let vm = self.vm(vmid, workload_id)?;
-        vm.ensure_stopped()?;
+        if is_stopped {
+            vm.ensure_stopped()?;
+        }
         let spec = vm.spec();
         if spec.encrypts_disks() {
             return Err(CoreError::Conflict(
@@ -827,6 +852,7 @@ impl KvmBackend {
         let mut plan = LaunchPlan {
             rescue_iso,
             key_on_stdin: spec.encrypts_disks(),
+            has_media: incoming.map_or(self.supports_media, |layout| layout.has_media),
             incoming: incoming.cloned(),
             ..LaunchPlan::default()
         };
@@ -1612,6 +1638,16 @@ impl HypervisorBackend for KvmBackend {
         validate_workload(&changed)?;
         vm.update(|hardware| hardware.replace_device(device));
         Ok(())
+    }
+
+    async fn grow_disk(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        disk_id: &str,
+        size_gib: u32,
+    ) -> CoreResult<()> {
+        self.enlarge(vmid, workload_id, disk_id, size_gib).await
     }
 
     /// Repeating an interrupted conversion completes it.

@@ -54,7 +54,7 @@ export class Form {
         return { group, input: group, read, problem };
       }
       case 'many': {
-        const boxes = field.options.map(([value, text]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value }), h('span', null, text)));
+        const boxes = field.options.map(([value, text]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value, checked: field.value?.includes(value) }), h('span', null, text)));
         const group = h('fieldset', { class: 'form-group' }, h('legend', null, field.label), h('div', { class: 'checks' }, boxes.length ? boxes : h('span', { class: 'hint' }, t('nothing-to-choose'))), hint, problem);
         const read = () => [...group.querySelectorAll('input:checked')].map((box) => box.value);
         return { group, input: group, read, problem };

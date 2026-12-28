@@ -16,10 +16,16 @@ whiterctl approvals list            # what others want to do
 whiterctl approvals approve 3f2a    # the beginning of the id is enough
 whiterctl apps install jellyfin --project web --pool tank   # from the app store
 whiterctl notices --follow          # what goes wrong, as it happens
+whiterctl workloads grow 120 --disk disk0 --size 80         # a larger disk
+whiterctl workloads clone 120 125 test --snapshot clean     # a copy of an earlier state
+whiterctl shares list               # and save, set-account: network drives
+whiterctl users list                # and add, set, reset
+whiterctl ups show                  # battery of the host
+whiterctl update --install          # a new version
 whiterctl api GET storage/pools     # everything that has no command of its own
 ```
 
-The first address that answers is used. If a certificate is not signed by a known authority, its fingerprint is shown once and only this certificate is accepted from then on. `-o json` is for programs. Scripts use `WHITER_ENDPOINT` and `WHITER_TOKEN` with a token of `whiterctl tokens create`.
+The first address that answers is used. If a certificate is not signed by a known authority, its fingerprint is shown once and only this certificate is accepted from then on. `whiterctl login home --browser` signs in with [another account](Users.md). `-o json` is for programs. Scripts use `WHITER_ENDPOINT` and `WHITER_TOKEN` with a token of `whiterctl tokens create`.
 
 ## Descriptions: `whiterctl apply`
 

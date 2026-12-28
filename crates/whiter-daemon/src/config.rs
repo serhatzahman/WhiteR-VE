@@ -13,6 +13,7 @@ use rand::RngCore;
 use rand::rngs::OsRng;
 use whiter_api::AppCatalog;
 use whiter_api::auth::MIN_JWT_SECRET_BYTES;
+use whiter_api::update::{RELEASE_KEY, RELEASES, Updates};
 use whiter_api::webhook::WebhookTarget;
 use whiter_core::{CoreError, validate_pool_name};
 use whiter_migrate::{Catalog, Library, LibraryDirs, Mirror};
@@ -225,6 +226,13 @@ pub struct DaemonArgs {
     /// have to come from --archive-dir.
     #[arg(long, env = "WHITER_AIR_GAPPED")]
     pub air_gapped: bool,
+    /// Address with the releases of WhiteR VE in the format of GitHub. This host asks there once a
+    /// day whether there is a new version. Installs only what the project has signed.
+    #[arg(long, env = "WHITER_UPDATE_SOURCE", default_value = RELEASES)]
+    pub update_source: String,
+    /// Never look for new versions. --air-gapped includes that.
+    #[arg(long, env = "WHITER_NO_UPDATE_CHECK")]
+    pub no_update_check: bool,
     /// Place for disks as NAME=LOCATION, where the location is a directory, zfs:<dataset>,
     /// lvmthin:<volume group>/<thin pool>, rbd:[<user>@]<pool>, or shared:<directory> for a file
     /// system that all hosts of a cluster have mounted. Can be repeated or comma-separated.
@@ -275,6 +283,29 @@ pub struct DaemonArgs {
         default_value = "22"
     )]
     pub reserved_ports: Vec<u16>,
+    /// Port below 1024 that stacks can publish on an address of this host. Can be repeated or
+    /// comma-separated. By default only DNS, for example for Pi-hole.
+    #[arg(
+        long = "stack-service-port",
+        env = "WHITER_STACK_SERVICE_PORTS",
+        value_delimiter = ',',
+        default_value = "53,853"
+    )]
+    pub stack_service_ports: Vec<u16>,
+
+    /// Where the folders of new shares are created. Everybody must be able to pass through its
+    /// parents.
+    #[arg(long, env = "WHITER_SHARE_DIR", default_value = "/srv/whiter")]
+    pub share_dir: PathBuf,
+    /// Folder below which administrators can choose existing folders for shares. Can be repeated
+    /// or comma-separated.
+    #[arg(
+        long = "share-root",
+        env = "WHITER_SHARE_ROOTS",
+        value_delimiter = ',',
+        default_value = "/srv,/mnt,/media"
+    )]
+    pub share_roots: Vec<PathBuf>,
 
     /// Address where the reverse proxy accepts HTTP, such as 0.0.0.0:80. Off by default.
     #[arg(long, env = "WHITER_PROXY_HTTP")]
@@ -363,6 +394,15 @@ impl DaemonArgs {
             .context("failed to open the catalog")
     }
 
+    /// `None` if this host does not look for new versions.
+    pub fn updates(&self) -> anyhow::Result<Option<Updates>> {
+        if self.air_gapped || self.no_update_check {
+            return Ok(None);
+        }
+        let dir = self.data_dir.join("updates");
+        Ok(Some(Updates::new(&self.update_source, &RELEASE_KEY, dir)?))
+    }
+
     pub fn read_webhooks(&self) -> anyhow::Result<Vec<WebhookTarget>> {
         let Some(path) = &self.webhooks else {
             return Ok(Vec::new());
@@ -447,6 +487,16 @@ impl DaemonArgs {
     }
 
     #[cfg(target_os = "linux")]
+    pub fn share_config(&self) -> whiter_host::ShareConfig {
+        whiter_host::ShareConfig {
+            dir: self.share_dir.clone(),
+            roots: self.share_roots.clone(),
+            state_dir: self.data_dir.join("shares"),
+            runtime_dir: self.runtime_dir.join("smb"),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub fn oci_config(&self) -> anyhow::Result<whiter_oci::OciConfig> {
         let mut reserved_ports = self.reserved_ports.clone();
         let listeners = [
@@ -464,6 +514,7 @@ impl DaemonArgs {
             air_gapped: self.air_gapped,
             network_range: self.stack_network,
             reserved_ports,
+            service_ports: self.stack_service_ports.clone(),
         })
     }
 

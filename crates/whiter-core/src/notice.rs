@@ -58,6 +58,23 @@ pub enum NoticeKind {
         node: String,
         pool: String,
     },
+    /// A host lives on its battery.
+    PowerLost {
+        node: String,
+        charge_pct: Option<u8>,
+    },
+    PowerBack {
+        node: String,
+    },
+    /// Its battery is almost empty, so it has stopped its workloads and switches itself off.
+    PoweringOff {
+        node: String,
+        charge_pct: Option<u8>,
+    },
+    /// There is a new version of the server.
+    UpdateAvailable {
+        version: String,
+    },
     /// It should run, but it does not.
     WorkloadDown {
         vmid: u32,
@@ -102,12 +119,15 @@ pub enum NoticeKind {
 impl NoticeKind {
     pub fn severity(&self) -> Severity {
         match self {
-            Self::AlertOver { .. } | Self::HostBack { .. } | Self::StorageBack { .. } => {
-                Severity::Good
-            }
-            Self::HostLost { .. } | Self::DiskFailing { .. } | Self::StorageLost { .. } => {
-                Severity::Critical
-            }
+            Self::AlertOver { .. }
+            | Self::HostBack { .. }
+            | Self::StorageBack { .. }
+            | Self::PowerBack { .. }
+            | Self::UpdateAvailable { .. } => Severity::Good,
+            Self::HostLost { .. }
+            | Self::DiskFailing { .. }
+            | Self::StorageLost { .. }
+            | Self::PoweringOff { .. } => Severity::Critical,
             _ => Severity::Warning,
         }
     }
@@ -165,6 +185,18 @@ impl fmt::Display for NoticeKind {
             Self::StorageBack { node, pool } => {
                 write!(f, "{node}: storage pool {pool} is available again")
             }
+            Self::PowerLost { node, charge_pct } => {
+                write!(f, "host {node} runs on its battery")?;
+                charge_pct.map_or(Ok(()), |charge| write!(f, ", {charge}% left"))
+            }
+            Self::PowerBack { node } => write!(f, "host {node} has power again"),
+            Self::PoweringOff { node, charge_pct } => {
+                write!(f, "host {node} switches itself off")?;
+                charge_pct.map_or(Ok(()), |charge| {
+                    write!(f, ", its battery has {charge}% left")
+                })
+            }
+            Self::UpdateAvailable { version } => write!(f, "version {version} is available"),
             Self::WorkloadDown { vmid, name } => {
                 write!(f, "{name} ({vmid}) should run, but has stopped")
             }

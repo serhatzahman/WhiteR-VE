@@ -11,6 +11,7 @@ mod copies;
 mod duties;
 pub mod error;
 mod handlers;
+mod mail;
 mod metrics;
 mod migration;
 mod network;
@@ -19,10 +20,13 @@ mod orchestrator;
 mod replication;
 pub mod request;
 mod runtime;
+mod sso;
 mod tasks;
 pub mod telemetry;
 mod terminal;
 mod tokens;
+pub mod update;
+mod ups;
 pub mod webhook;
 
 use std::path::PathBuf;
@@ -57,7 +61,7 @@ pub use crate::duties::Pace;
 use crate::error::ApiError;
 use crate::handlers::{
     accounts, apps, automation, cluster as cluster_handlers, containers, guest, hardware, history,
-    host, imports, jit, library, network as network_handlers, proxy, resources, snapshots,
+    host, imports, jit, library, network as network_handlers, proxy, resources, shares, snapshots,
     tasks as task_handlers, templates, workloads,
 };
 use crate::metrics::prometheus_metrics;
@@ -66,6 +70,7 @@ pub use crate::request::RequestMeta;
 use crate::runtime::RuntimeState;
 use crate::telemetry::{TelemetryEvent, create_ws_ticket, ws_telemetry};
 use crate::terminal::{create_display_ticket, create_terminal_ticket, ws_display, ws_terminal};
+use crate::update::Updates;
 use crate::webhook::{WebhookDispatcher, WebhookTarget};
 
 pub(crate) const ACTION_LOGIN: &str = "auth.login";
@@ -126,6 +131,8 @@ pub struct AppState {
     pub config_source: Option<Arc<ConfigSource>>,
     /// Set after [`AppState::new`], like `library`.
     pub history: Option<Arc<History>>,
+    /// Set after [`AppState::new`] on hosts that look for new versions.
+    pub updates: Option<Arc<Updates>>,
     /// Name of this host in the shared state.
     pub node: String,
     /// Set after [`AppState::new`] on members of a cluster, together with `node`.
@@ -186,6 +193,7 @@ impl AppState {
             recovery_dir: None,
             config_source: None,
             history: None,
+            updates: None,
             node,
             cluster: None,
             metrics_bearer_token: config.metrics_bearer_token.clone(),
@@ -399,12 +407,38 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/password", post(accounts::change_password))
         .route("/api/v1/auth/totp/enroll", post(accounts::enroll_totp))
         .route("/api/v1/auth/totp/confirm", post(accounts::confirm_totp))
-        .route("/api/v1/auth/users", post(accounts::create_user))
+        .route(
+            "/api/v1/auth/users",
+            get(accounts::list_users).post(accounts::create_user),
+        )
+        .route("/api/v1/auth/users/{username}", put(accounts::put_user))
+        .route(
+            "/api/v1/auth/users/{username}/reset",
+            post(accounts::reset_user),
+        )
         .route(
             "/api/v1/auth/tokens",
             get(tokens::list).post(tokens::create),
         )
         .route("/api/v1/auth/tokens/{id}", delete(tokens::delete))
+        .route("/api/v1/auth/sso", get(sso::offer))
+        .route("/api/v1/auth/sso/start", post(sso::start))
+        .route(
+            "/api/v1/auth/sso/callback",
+            get(sso::callback).post(sso::confirm),
+        )
+        .route("/api/v1/auth/sso/finish", post(sso::finish))
+        .route(
+            "/api/v1/auth/sso/settings",
+            get(sso::get_settings)
+                .put(sso::put_settings)
+                .delete(sso::delete_settings),
+        )
+        .route(
+            "/api/v1/auth/sso/links",
+            get(sso::list_links).post(sso::start_link),
+        )
+        .route("/api/v1/auth/sso/links/{id}", delete(sso::delete_link))
         .route(
             "/api/v1/auth/users/{username}/disable",
             post(accounts::disable_user),
@@ -435,6 +469,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/workloads/{vmid}/memory",
             put(hardware::resize_memory),
+        )
+        .route(
+            "/api/v1/workloads/{vmid}/disks/{disk_id}/size",
+            put(hardware::grow_disk),
         )
         .route(
             "/api/v1/workloads/{vmid}/disks/{disk_id}/move",
@@ -571,6 +609,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/alerts/evaluate", post(resources::evaluate_alerts))
         .route("/api/v1/alerts/{id}", delete(resources::delete_alert_rule))
         .route("/api/v1/notices", get(notices::list))
+        .route(
+            "/api/v1/notices/mail",
+            get(mail::get).put(mail::put).delete(mail::delete),
+        )
+        .route("/api/v1/notices/mail/test", post(mail::test))
         .route("/api/v1/jit/requests", get(jit::list).post(jit::create))
         .route("/api/v1/jit/requests/{id}/approve", post(jit::approve))
         .route("/api/v1/jit/requests/{id}/deny", post(jit::deny))
@@ -772,6 +815,25 @@ fn host_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/host/health", get(host::health))
         .route("/api/v1/host/history", get(history::of_host))
+        .route("/api/v1/host/folders", get(shares::folders))
+        .route(
+            "/api/v1/host/update",
+            get(update::get).post(update::install),
+        )
+        .route(
+            "/api/v1/host/ups",
+            get(ups::get).put(ups::put).delete(ups::delete),
+        )
+        .route("/api/v1/shares", get(shares::list))
+        .route(
+            "/api/v1/shares/{name}",
+            put(shares::put).delete(shares::delete),
+        )
+        .route("/api/v1/share-accounts", get(shares::list_accounts))
+        .route(
+            "/api/v1/share-accounts/{name}",
+            put(shares::put_account).delete(shares::delete_account),
+        )
         .route("/api/v1/host/power", post(host::power))
         .route("/api/v1/host/pci-devices", get(host::list_pci_devices))
         .route("/api/v1/host/benchmarks/disk", post(host::measure_disk))

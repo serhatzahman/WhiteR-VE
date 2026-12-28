@@ -8,12 +8,17 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use crate::ConsoleError;
+use crate::clipboard::{self, Message};
 use crate::screen::{
     Area, Buttons, Inputs, PIXEL, Picture, Screen, ScreenInput, ScreenPhase, ScreenSession,
 };
+use crate::sound::stereo;
 
 const TILE: usize = 64;
 const MAX_TEXT: usize = 1024 * 1024;
+const MAX_SOUND: usize = 1024 * 1024;
+/// Samples per second. QEMU does not offer more.
+const SOUND_RATE: u32 = 48_000;
 
 mod encoding {
     pub const RAW: i32 = 0;
@@ -23,6 +28,9 @@ mod encoding {
     pub const LAYOUT: i32 = -308;
     /// Extension of QEMU for keys without a layout.
     pub const SCANCODES: i32 = -258;
+    /// Extension of QEMU for what the guest plays.
+    pub const SOUND: i32 = -259;
+    pub const CLIPBOARD: i32 = 0xc0a1_e5ce_u32.cast_signed();
 }
 
 /// Shows the screen at the other end of `stream`.
@@ -40,6 +48,9 @@ enum Notice {
     Size(u16, u16),
     /// The server understands scancodes.
     Scancodes,
+    /// The server can send sound.
+    Sound,
+    Clipboard(Message),
     /// The server can change the size, and calls its only monitor so.
     Resizable(u32),
 }
@@ -120,8 +131,10 @@ where
         encoding::SIZE,
         encoding::LAYOUT,
         encoding::SCANCODES,
+        encoding::SOUND,
+        encoding::CLIPBOARD,
     ];
-    setup.extend([2, 0, 0, 6]);
+    setup.extend([2, 0, 0, 8]);
     setup.extend(encodings.iter().flat_map(|encoding| encoding.to_be_bytes()));
     writer.write_all(&setup).await?;
     writer.flush().await?;
@@ -174,6 +187,8 @@ async fn send_all<W: AsyncWrite + Unpin>(
     let mut monitor = None;
     let mut wanted = None;
     let mut knows_scancodes = false;
+    let mut sound = Listening::default();
+    let mut shared = Clipboard::default();
     loop {
         let mut message = Vec::new();
         tokio::select! {
@@ -184,6 +199,11 @@ async fn send_all<W: AsyncWrite + Unpin>(
                     message.extend(request_picture(false, size));
                 }
                 Some(Notice::Scancodes) => knows_scancodes = true,
+                Some(Notice::Sound) => {
+                    sound.is_possible = true;
+                    message.extend(sound.change());
+                }
+                Some(Notice::Clipboard(notice)) => message.extend(shared.answer(&notice)?),
                 Some(Notice::Resizable(id)) => {
                     // It is not known before the first picture, but windows are.
                     let is_first = monitor.replace(id).is_none();
@@ -209,6 +229,11 @@ async fn send_all<W: AsyncWrite + Unpin>(
                                 message.extend(set_size(id, (width, height)));
                             }
                         }
+                        ScreenInput::Clipboard(text) => message.extend(shared.offer(text)),
+                        ScreenInput::Sound(wanted) => {
+                            sound.is_wanted = wanted;
+                            message.extend(sound.change());
+                        }
                         ScreenInput::Pointer { x, y, buttons } => {
                             pointer = Pointer { x, y, buttons };
                             message.extend(pointer.message(0));
@@ -223,6 +248,69 @@ async fn send_all<W: AsyncWrite + Unpin>(
         }
         writer.write_all(&message).await?;
         writer.flush().await?;
+    }
+}
+
+/// Whether the server sends what the guest plays.
+#[derive(Default)]
+struct Listening {
+    is_possible: bool,
+    is_wanted: bool,
+    is_on: bool,
+}
+
+impl Listening {
+    fn change(&mut self) -> Vec<u8> {
+        let is_on = self.is_possible && self.is_wanted;
+        if std::mem::replace(&mut self.is_on, is_on) == is_on {
+            return Vec::new();
+        }
+        if !is_on {
+            return vec![255, 1, 0, 1];
+        }
+        // 16 bits with a sign for two loudspeakers.
+        let mut message = vec![255, 1, 0, 2, 3, 2];
+        message.extend(SOUND_RATE.to_be_bytes());
+        message.extend([255, 1, 0, 0]);
+        message
+    }
+}
+
+/// What was copied here, until the guest wants it.
+#[derive(Default)]
+struct Clipboard {
+    text: Option<String>,
+    is_extended: bool,
+}
+
+impl Clipboard {
+    fn offer(&mut self, text: String) -> Vec<u8> {
+        if text.is_empty() || text.len() > clipboard::MOST_BYTES {
+            return Vec::new();
+        }
+        let message = if self.is_extended {
+            clipboard::notify(true)
+        } else {
+            clipboard::plain(&text)
+        };
+        self.text = Some(text);
+        message
+    }
+
+    fn answer(&mut self, message: &Message) -> Result<Vec<u8>, ConsoleError> {
+        Ok(match message {
+            Message::Capabilities => {
+                self.is_extended = true;
+                clipboard::capabilities()
+            }
+            Message::Available => clipboard::request(),
+            Message::Peek => clipboard::notify(self.text.is_some()),
+            Message::Wanted => match &self.text {
+                Some(text) => clipboard::provide(text)?,
+                None => Vec::new(),
+            },
+            Message::Text(_) | Message::Other => Vec::new(),
+        })
     }
 }
 
@@ -292,7 +380,39 @@ async fn read_message(
         // Clipboard.
         3 => {
             let _head: [u8; 3] = read_array(reader).await?;
-            read_text(reader).await?;
+            let length = reader.read_i32().await?;
+            let size = usize::try_from(length.unsigned_abs()).unwrap_or(usize::MAX);
+            if size > MAX_TEXT {
+                // Nobody wants to paste that, but the screen can go on.
+                let mut rest = reader.take(u64::try_from(size).unwrap_or(u64::MAX));
+                tokio::io::copy(&mut rest, &mut tokio::io::sink()).await?;
+                return Ok(());
+            }
+            let content = read_block(reader, size, MAX_TEXT).await?;
+            if length >= 0 {
+                let letters: String = content.iter().copied().map(char::from).collect();
+                screen.copy_text(&clipboard::readable(letters.as_bytes()));
+            } else {
+                match Message::read(&content)? {
+                    Message::Text(text) => screen.copy_text(&text),
+                    message => {
+                        let _ = notices.send(Notice::Clipboard(message));
+                    }
+                }
+            }
+        }
+        255 => {
+            let kind = reader.read_u8().await?;
+            match (kind, reader.read_u16().await?) {
+                (1, 0) => screen.sound.flush(),
+                (1, 1) => {}
+                (1, 2) => {
+                    let length = usize::try_from(reader.read_u32().await?).unwrap_or(usize::MAX);
+                    let content = read_block(reader, length, MAX_SOUND).await?;
+                    screen.sound.add(SOUND_RATE, stereo(&content));
+                }
+                _ => return Err(ConsoleError::Protocol("unknown extension".to_owned())),
+            }
         }
         other => {
             return Err(ConsoleError::Protocol(format!("unknown message {other}")));
@@ -361,6 +481,9 @@ async fn read_part(
         }
         encoding::SCANCODES => {
             let _ = notices.send(Notice::Scancodes);
+        }
+        encoding::SOUND => {
+            let _ = notices.send(Notice::Sound);
         }
         other => {
             return Err(ConsoleError::Protocol(format!("unknown encoding {other}")));

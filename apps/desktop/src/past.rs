@@ -134,7 +134,7 @@ pub fn view_workload<'a>(app: &'a App, workload: &Workload) -> View<'a> {
         Some((_, _, Ok(view))) => {
             // The server counts every processor on its own.
             let whole = f32::from(workload.vcpus.max(1));
-            let graph = |metric| container(graph(ui, view, metric, whole, None)).height(150);
+            let graph = |metric| container(graph(ui, view, metric, whole, None)).height(172);
             column![
                 row![graph(Metric::Cpu), graph(Metric::Memory)].spacing(2.0 * INSET),
                 row![graph(Metric::Disk), graph(Metric::Network)].spacing(2.0 * INSET),
@@ -147,7 +147,7 @@ pub fn view_workload<'a>(app: &'a App, workload: &Workload) -> View<'a> {
         .into()
 }
 
-const HEIGHT: f32 = 190.0;
+const HEIGHT: f32 = 196.0;
 
 /// The hosts right now or, for administrators, in the past.
 pub fn view_hosts(app: &App) -> View<'_> {
@@ -214,10 +214,10 @@ fn view_live(app: &App) -> View<'_> {
     let iops = history.iter().map(|sample| sample.iops).collect();
     let places = crate::data::HISTORY;
     let name = say!(ui, "chart-cpu");
-    let (accent, second) = (ui.tokens.accent, ui.tokens.second);
-    let cpu = chart::line(ui, (name, accent), cpu, places, Some(100.0), percent);
+    let tokens = ui.tokens;
+    let cpu = chart::line(ui, (name, tokens.cpu), cpu, places, Some(100.0), percent);
     let name = say!(ui, "chart-iops");
-    let iops = chart::line(ui, (name, second), iops, places, None, whole_number);
+    let iops = chart::line(ui, (name, tokens.disk), iops, places, None, whole_number);
     row![cpu, iops].spacing(2.0 * INSET).height(HEIGHT).into()
 }
 
@@ -285,26 +285,35 @@ fn graph<'a>(
 ) -> View<'a> {
     type Read = fn(&HistoryPoint) -> Option<f32>;
     let tokens = ui.tokens;
-    let (accent, second) = (tokens.accent, tokens.second);
+    let [_, _, network, power, _] = tokens.networks;
+    // The second line of a graph steps back behind the first one.
+    let (own, second) = (
+        match metric {
+            Metric::Cpu => tokens.cpu,
+            Metric::Memory => tokens.memory,
+            Metric::Disk => tokens.disk,
+            Metric::Network => network,
+            Metric::Power => power,
+        },
+        tokens.muted,
+    );
     let lines: Vec<(String, Color, Read)> = match metric {
         Metric::Cpu => vec![
-            (say!(ui, "chart-average"), accent, |point| point.cpu_pct),
+            (say!(ui, "chart-average"), own, |point| point.cpu_pct),
             (say!(ui, "chart-peak"), second, |point| point.cpu_max_pct),
         ],
-        Metric::Memory => vec![(String::new(), accent, |point| point.memory_mib)],
+        Metric::Memory => vec![(String::new(), own, |point| point.memory_mib)],
         Metric::Disk => vec![
-            (say!(ui, "chart-read"), accent, |point| point.disk_read),
+            (say!(ui, "chart-read"), own, |point| point.disk_read),
             (say!(ui, "chart-written"), second, |point| {
                 point.disk_written
             }),
         ],
         Metric::Network => vec![
-            (say!(ui, "chart-received"), accent, |point| {
-                point.net_received
-            }),
+            (say!(ui, "chart-received"), own, |point| point.net_received),
             (say!(ui, "chart-sent"), second, |point| point.net_sent),
         ],
-        Metric::Power => vec![(String::new(), accent, |point| point.watts)],
+        Metric::Power => vec![(String::new(), own, |point| point.watts)],
     };
     let scale = if metric == Metric::Cpu { whole } else { 1.0 };
     let language = ui.text.language();
@@ -338,10 +347,7 @@ fn graph<'a>(
     }
     let highest = all().copied().fold(0.0, f32::max);
 
-    let mut head = row![ui.small(metric_name(ui, metric))]
-        .spacing(10)
-        .align_y(Alignment::Center);
-    head = head.push(space::horizontal());
+    let mut values = Vec::new();
     for line in &lines {
         // Not every host has a fresh value at every moment.
         let latest = line.values.iter().rev().take(3).flatten().next();
@@ -349,10 +355,11 @@ fn graph<'a>(
             latest.map_or_else(|| "–".to_owned(), |value| amount(language, metric, *value));
         if !line.name.is_empty() {
             let name = row![ui.dot(line.color), ui.small(line.name.clone())];
-            head = head.push(name.spacing(5).align_y(Alignment::Center));
+            values.push(name.spacing(6).align_y(Alignment::Center).into());
         }
-        head = head.push(ui.number(latest, 13.0));
+        values.push(ui.number(latest, 16.0).into());
     }
+    let head = chart::head(ui, metric_name(ui, metric), values);
     let graph = Graph {
         metric,
         range: view.range,
@@ -365,8 +372,8 @@ fn graph<'a>(
             grid: tokens.border,
             text: tokens.muted,
             strong: tokens.text,
-            surface: tokens.elevated,
-            frame: tokens.platinum,
+            surface: tokens.float,
+            frame: tokens.float_line,
         },
     };
     column![
@@ -407,11 +414,11 @@ impl Graph {
     fn draw_all(&self, frame: &mut Frame, pointer: Option<Point>) {
         use iced::advanced::text::Alignment as Side;
 
-        const HEAD: f32 = 5.0;
+        const HEAD: f32 = chart::TOP;
         let size = frame.size();
         let count = self.lines.first().map_or(0, |line| line.values.len());
-        let left = 70.0;
-        let (width, height) = (size.width - left - 4.0, size.height - HEAD - 18.0);
+        let left = 0.0;
+        let (width, height) = (size.width, size.height - HEAD - 20.0);
         if width < 40.0 || height < 20.0 || count == 0 {
             return;
         }
@@ -419,7 +426,7 @@ impl Graph {
             content,
             position: Point::new(x, y),
             color,
-            size: 11.0.into(),
+            size: 12.0.into(),
             font: theme::TEXT,
             align_x: side,
             align_y: iced::alignment::Vertical::Center,
@@ -430,9 +437,15 @@ impl Graph {
             let grid = Path::line(Point::new(left, y), Point::new(size.width, y));
             let stroke = Stroke::default().with_color(self.ui.grid).with_width(1.0);
             frame.stroke(&grid, stroke);
-            let name = amount(self.language, self.metric, self.top * share);
-            frame.fill_text(text(name, left - 8.0, y, self.ui.text, Side::Right));
         }
+        let name = amount(self.language, self.metric, self.top);
+        frame.fill_text(text(
+            name,
+            size.width,
+            HEAD - 9.0,
+            self.ui.text,
+            Side::Right,
+        ));
         let place = |index: usize| left + width * (index as f32 + 0.5) / count as f32;
         let time = |index: usize| self.since + index as u64 * self.step;
         let marks: u64 = 4;
@@ -444,7 +457,7 @@ impl Graph {
                 mark if mark == marks => Side::Right,
                 _ => Side::Center,
             };
-            let y = HEAD + height + 11.0;
+            let y = HEAD + height + 12.0;
             let name = self.mark(at);
             frame.fill_text(text(name, left + width * share, y, self.ui.text, side));
         }
@@ -470,14 +483,15 @@ impl Graph {
                         path.line_to(Point::new(last.x, HEAD + height));
                         path.close();
                     });
-                    frame.fill(&area, faded(line.color, 0.10));
+                    frame.fill(&area, faded(line.color, 0.12));
                 }
                 let curve = Path::new(|path| {
                     path.move_to(*first);
                     points.iter().skip(1).for_each(|point| path.line_to(*point));
                 });
-                let stroke = Stroke::default().with_color(line.color).with_width(1.5);
-                frame.stroke(&curve, stroke);
+                let stroke = chart::stroke(line.color);
+                let width = if order == 0 { 2.0 } else { 1.5 };
+                frame.stroke(&curve, stroke.with_width(width));
             }
         }
 
@@ -507,8 +521,8 @@ impl Graph {
         }
         let longest = lines.iter().map(|(line, _)| line.chars().count()).max();
         let panel = Size::new(
-            longest.unwrap_or(0) as f32 * 6.1 + 16.0,
-            lines.len() as f32 * 15.0 + 8.0,
+            longest.unwrap_or(0) as f32 * 6.6 + 18.0,
+            lines.len() as f32 * 17.0 + 10.0,
         );
         let start = if x > size.width / 2.0 {
             x - panel.width - 9.0
@@ -516,12 +530,12 @@ impl Graph {
             x + 9.0
         };
         let start = Point::new(start, HEAD);
-        let shape = Path::rounded_rectangle(start, panel, 5.0.into());
+        let shape = Path::rounded_rectangle(start, panel, 8.0.into());
         frame.fill(&shape, self.ui.surface);
         frame.stroke(&shape, Stroke::default().with_color(self.ui.frame));
         for (index, (line, color)) in lines.into_iter().enumerate() {
-            let y = start.y + 11.5 + index as f32 * 15.0;
-            frame.fill_text(text(line, start.x + 8.0, y, color, Side::Left));
+            let y = start.y + 13.5 + index as f32 * 17.0;
+            frame.fill_text(text(line, start.x + 9.0, y, color, Side::Left));
         }
     }
 }

@@ -66,12 +66,14 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 ## What it can do
 
 - **Overview**: load, workloads, starting and stopping, snapshots, backups, cloning, isolating, audit log, and creating machines, containers, and stacks.
-- **Console**: shell of containers and stacks, serial console and screen of virtual machines.
+- **Console**: shell of containers and stacks, serial console and screen of virtual machines, [with sound and a shared clipboard](Desktop-App.md#sound-and-clipboard).
 - **Topology**: hosts, workloads, and bridges, and moving a workload to another host.
 - **Applications**: installing and updating from the [app store](Apps.md).
+- **Storage**: pools, uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
 - **Backup**: repositories, plans, checking, testing, and restoring.
 - **Network**: bridges, WireGuard, Tailscale, published services, and access tokens.
-- **Settings**: look, language, password, second factor, and projects.
+- **Firewall** of a workload, in its own tab.
+- **Settings**: look, language, password, second factor, projects, [users and sign-in](Users.md), notices, [e-mail](Notifications.md#by-e-mail), alert rules, the vault, the [UPS](Power-Failures.md), and [updates](Installation.md#updates).
 
 ![Topology in the browser](images/en/web-topology.webp)
 
@@ -92,7 +94,8 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 
 ## Limits to know
 
-- Users, the vault, the firewall, alerts, uploads, PCI devices, changes to the hardware, and the remote desktop of Windows (RDP) are in the desktop app only.
+- PCI devices, most changes to the hardware, and the remote desktop of Windows (RDP) are in the desktop app only.
+- Browsers ask before a page may read the clipboard. Firefox and Safari do not allow it all the time, so a small window for the text opens there.
 - Security keys (FIDO2) cannot be used in the browser yet. Password and second factor work.
 - Tailscale and WireGuard are set up for the host that you are connected to.
 - Removing the tunnel that you are using ends your connection.

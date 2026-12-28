@@ -159,6 +159,24 @@ impl StorageBackend for Zfs {
         remove_with_retries("zfs", &["destroy", &snapshot], Some(NO_SNAPSHOT)).await
     }
 
+    async fn open_snapshot(&self, name: &str, snapshot: &str, view: &str) -> CoreResult<Volume> {
+        let snapshot = format!("{}@{snapshot}", self.zvol(name));
+        zfs(&["clone", "-o", INCOMPLETE, &snapshot, &self.zvol(view)]).await?;
+        wait_for_device(&self.device(view)).await?;
+        Ok(self.volume(view))
+    }
+
+    async fn grow(&self, name: &str, bytes: u64) -> CoreResult<()> {
+        let zvol = self.zvol(name);
+        let args = ["get", "-H", "-p", "-o", "value", "volsize", &zvol];
+        if parse_number(zfs(&args).await?.lines().next())? >= bytes {
+            return Ok(());
+        }
+        zfs(&["set", &format!("volsize={bytes}"), &zvol])
+            .await
+            .map(|_| ())
+    }
+
     async fn usage(&self) -> CoreResult<(u64, u64)> {
         let args = ["get", "-H", "-p", "-o", "value", "used,available"];
         let output = zfs(&[&args[..], &[&self.dataset]].concat()).await?;

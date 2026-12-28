@@ -30,7 +30,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["WhiteR VE Team"]
@@ -45,6 +45,7 @@ base64 = "0.22"
 boringtun = { version = "0.7.1", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
+cpal = "0.18"
 clap = { version = "4.5", features = ["derive", "env"] }
 ed25519-dalek = "2.1"
 ext4-view = { version = "1.0", features = ["std"] }
@@ -65,16 +66,20 @@ iced_test = "0.14"
 iced_wgpu = { version = "0.14", default-features = false }
 image = { version = "0.25", default-features = false, features = ["webp"] }
 instant-acme = { version = "0.8", default-features = false, features = ["hyper-rustls", "rcgen", "ring"] }
+ironrdp-cliprdr = "0.10"
 ironrdp-connector = "0.14"
+ironrdp-core = "0.3"
 ironrdp-displaycontrol = "0.12"
 ironrdp-dvc = "0.11"
 ironrdp-graphics = "0.12"
 ironrdp-input = "0.10"
 ironrdp-pdu = "0.12"
+ironrdp-rdpsnd = "0.12"
 ironrdp-session = "0.15"
 ironrdp-tokio = "0.14"
 jsonwebtoken = "9.3"
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "tokio", "windows-native"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "ring", "smtp-transport", "tokio1-rustls", "webpki-roots"] }
 md-5 = "0.10"
 openraft = { version = "0.9.26", features = ["serde", "storage-v2"] }
 ntfs = "0.4"
@@ -82,6 +87,7 @@ nix = { version = "0.30", default-features = false }
 p521 = "0.14"
 pty-process = { version = "0.5", features = ["async"] }
 prost = "0.14"
+pulseaudio = "0.3"
 rand = "0.8"
 rcgen = { version = "0.13", features = ["x509-parser"] }
 redb = "2.4"

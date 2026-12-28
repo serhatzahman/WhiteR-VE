@@ -10,6 +10,7 @@ use crate::consoles::Target;
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
 use crate::say;
+use crate::shell::page_head;
 use crate::ui::{GAP, Kind, Tone, View};
 
 pub fn view(app: &App) -> View<'_> {
@@ -45,10 +46,10 @@ pub fn view(app: &App) -> View<'_> {
     ];
     let (_, name) = crate::shell::page_name(ui, crate::app::Page::Consoles);
     column![
-        ui.page_head(name, None, vec![direct]),
+        page_head(app, name, None, vec![direct]),
         ui.page(content.spacing(GAP))
     ]
-    .spacing(20)
+    .spacing(16)
     .into()
 }
 
@@ -133,7 +134,7 @@ fn view_keys(app: &App) -> View<'_> {
     let lines = keys.map(|(key, meaning)| {
         row![
             ui.mono(key).width(150),
-            ui.body(meaning).size(13).width(Length::Fill),
+            ui.body(meaning).width(Length::Fill),
         ]
         .spacing(10)
         .align_y(Alignment::Center)

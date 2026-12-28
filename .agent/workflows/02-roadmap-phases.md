@@ -47,3 +47,8 @@
 ## Phase 13: Embedded Web Interface (`crates/whiter-web`)
 - Hand-written HTML, CSS, and JavaScript modules inside `whiterd` without a build step, with xterm.js and noVNC for consoles. Same themes, accent colors, and languages as the native clients.
 - Pages are only served through Tailscale, WireGuard, or the host itself (`WHITER_WEB_ACCESS=vpn|lan|off`), with a strict Content Security Policy, sessions per tab, an idle limit, and JIT approvals.
+
+## Phase 14: Everyday Comforts — Updates, Shared Folders, UPS, Sign-In & Ready Packages
+- One-click updates of hosts from signed releases (Ed25519), disk growth of VMs, containers, and stacks, clones of containers, stacks, and snapshots, Pi-hole and AdGuard Home on port 53.
+- Shared folders as SMB network drives and as volumes of stacks, UPS support through Network UPS Tools with a clean shutdown, notices as e-mails, user management in all clients, and OpenID Connect sign-in (browser and native clients with a compared code).
+- Storage, firewall, alerts, users, and vault in the web interface. Sound and shared clipboard for VM screens (RFB audio, `qemu-vdagent`) and RDP. Ready packages of the desktop app (`.msi`, `.deb`, `.AppImage`) and the Android app (`.apk`).

@@ -7,6 +7,7 @@ mod backup;
 mod connect;
 mod describe;
 mod history;
+mod manage;
 mod output;
 mod snapshots;
 mod status;
@@ -131,6 +132,20 @@ enum Commands {
         #[arg(long)]
         passphrase_file: Option<PathBuf>,
     },
+    /// People who can log in.
+    #[command(subcommand)]
+    Users(manage::UsersCommand),
+    /// Folders of hosts for applications and network drives.
+    #[command(subcommand)]
+    Shares(manage::SharesCommand),
+    /// The battery that a host relies on when the power fails.
+    #[command(subcommand)]
+    Ups(manage::UpsCommand),
+    /// Notices as e-mails.
+    #[command(subcommand)]
+    Mail(manage::MailCommand),
+    /// Show whether there is a new version for a host, and install it.
+    Update(manage::UpdateArgs),
     /// Show what people should hear about, such as lost hosts and failed backups.
     Notices {
         /// Only those after this number.
@@ -406,6 +421,11 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
             format.list(&columns, &client.call(&request).await?)
         }
         Commands::Approvals(command) => approvals(session, command).await,
+        Commands::Users(command) => manage::users(session, command).await,
+        Commands::Shares(command) => manage::shares(session, command).await,
+        Commands::Ups(command) => manage::ups(session, command).await,
+        Commands::Mail(command) => manage::mail(session, command).await,
+        Commands::Update(args) => manage::update(session, args).await,
         Commands::Tokens(command) => tokens(session, command).await,
         Commands::Benchmark(command) => {
             let (kind, name, value, node) = match &command {
@@ -676,6 +696,10 @@ mod tests {
             ],
             &["whiterctl", "api", "FETCH", "x"],
             &["whiterctl", "tokens", "create", "x"],
+            &["whiterctl", "users", "add", "x", "--role", "admin"],
+            &["whiterctl", "ups", "set", "--ups-name", "x"],
+            &["whiterctl", "update", "--yes"],
+            &["whiterctl", "login", "x"],
         ] {
             assert!(Cli::try_parse_from(wrong).is_err(), "{wrong:?}");
         }

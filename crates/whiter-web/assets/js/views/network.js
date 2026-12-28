@@ -1,28 +1,15 @@
 // Networks, the ways into them, published services, and tokens for programs.
 
 import { call, session } from '../api.js';
-import { address as pageAddress } from '../app.js';
-import { button, fill, h, heading, list, menu, pageHead, row, showTabs, state } from '../dom.js';
+import { button, h, heading, list, menu, row } from '../dom.js';
 import { optional, parts } from '../form.js';
 import { bytes, time } from '../format.js';
 import { t } from '../i18n.js';
-import { data, errors, need, nodes, scope, workload } from '../store.js';
+import { data, nodes, scope, workload } from '../store.js';
 import { ask, operate, reveal } from '../work.js';
+import { networkTone } from '../workload.js';
 import { projectOptions } from './create.js';
-
-let part = 'networks';
-let view = null;
-
-/** Asks once more, and then deletes something that can be made again. */
-function drop(name, path, topics, note = t('remove-note')) {
-  const label = t('remove-title', { name });
-  ask({ title: label, note, submit: t('remove'), danger: true, run: (_, dialog) => operate(label, () => call('DELETE', path), { dialog, topics }) });
-}
-
-const removal = (...about) => button(t('remove'), () => drop(...about), { kind: 'btn btn-ghost' });
-const line = (tone, name, text) => [h('span', null, name), text && state([tone, text])];
-const nothing = (topic, key) => (errors[topic] ? t(errors[topic].status === 403 ? 'web-not-allowed' : 'web-unavailable') : data[topic] === undefined ? t('loading') : t(key));
-const problem = (text) => text && h('div', { class: 'err-text' }, text);
+import { drop, nothing, problem, removal, tabbed, titled as line } from './tabbed.js';
 
 function addNetwork() {
   const is = (...types) => (values) => types.includes(values.type);
@@ -75,7 +62,7 @@ function networkRow(network) {
   const { segment } = network;
   const kinds = { internal: t('segment-internal'), uplink: `${t('segment-uplink')} ${segment.interface}`, vlan: `VLAN ${segment.vlan}, ${segment.interface}`, vxlan: `VXLAN ${segment.vni}` };
   const about = [network.address ?? t('web-no-address'), network.nat && 'NAT', network.dhcp && t('dhcp-leases', { count: network.leases?.length ?? 0 }), network.vlan_aware && t('vlan-aware'), network.project_id ?? t('all-projects')].filter(Boolean).join(' · ');
-  return row(line(network.active ? 'ok' : 'err', network.name, t(network.active ? 'web-active' : 'web-inactive')), [`${kinds[segment.type]} · ${about}`, network.description && h('div', { class: 'detail' }, network.description), problem(network.error)],
+  return row(line(network.active ? 'ok' : 'err', h('span', { class: `plate ${networkTone(network.name)}` }, network.name), t(network.active ? 'web-active' : 'web-inactive')), [`${kinds[segment.type]} · ${about}`, network.description && h('div', { class: 'detail' }, network.description), problem(network.error)],
     session.isAdmin && removal(network.name, ['networks', network.name], ['networks']));
 }
 
@@ -185,7 +172,7 @@ function joinTailnet() {
 function tailnetRow(status) {
   const isRunning = status.state === 'Running';
   const about = [status.dns_name, ...(status.addresses ?? []), status.tailnet].filter(Boolean).join(' · ');
-  return row(line(isRunning ? 'ok' : 'warn', data.health?.node ?? nodes()[0]?.name ?? location.hostname, isRunning ? t('connected') : status.state === 'NeedsLogin' ? t('web-tailnet-login') : status.state),
+  return row(line(isRunning ? 'ok' : 'warn', nodes().length === 1 ? nodes()[0].name : location.hostname, isRunning ? t('connected') : status.state === 'NeedsLogin' ? t('web-tailnet-login') : status.state),
     [about, isRunning && `${t('peers-online')}: ${status.peers_online} / ${status.peers_total}`, ...(status.warnings ?? []).map(problem)],
     session.isAdmin && button(t('tailnet-join'), joinTailnet, { symbol: 'settings' }),
     session.isAdmin && isRunning && button(t('tailnet-leave'), () => drop('Tailscale', ['tailscale'], ['tailnet'], t('web-tailnet-leave-note')), { kind: 'btn btn-ghost' }));
@@ -276,6 +263,7 @@ const PARTS = {
   routes: {
     label: 'routes',
     topics: ['routes'],
+    extra: () => data.workloads?.length,
     show: () => [heading(t('routes'), session.canOperate && button(t('add'), addRoute, { symbol: 'plus' })), list((data.routes ?? []).filter((route) => !scope.project || workload(route.vmid)?.project_id === scope.project).map(routeRow), nothing('routes', 'routes-empty'))],
   },
   tokens: {
@@ -285,26 +273,4 @@ const PARTS = {
   },
 };
 
-function build() {
-  const tabs = h('nav', { class: 'tabs', 'aria-label': t('web-tab-network') });
-  const body = h('div', { class: 'tab-body' });
-  let seen = '';
-  view = {
-    element: h('div', { class: 'view' }, pageHead(t('web-tab-network')), tabs, body),
-    shown([id]) {
-      part = Object.hasOwn(PARTS, id) ? id : 'networks';
-    },
-    update() {
-      const { topics, show } = PARTS[part];
-      need(...topics);
-      showTabs(tabs, Object.entries(PARTS).map(([id, { label }]) => [id, pageAddress('network', ...(id === 'networks' ? [] : [id])), t(label)]), part);
-      const now = JSON.stringify([part, scope.project, topics.map((topic) => [data[topic] ?? null, data[topic] === undefined, errors[topic]?.status]), part === 'routes' && data.workloads?.length]);
-      if (now === seen) return;
-      seen = now;
-      fill(body, show());
-    },
-  };
-  return view;
-}
-
-export default { build, topics: ['networks', 'tunnels', 'tailnet', 'routes', 'tokens'] };
+export default { ...tabbed('network', 'web-tab-network', PARTS), topics: ['networks', 'tunnels', 'tailnet', 'routes', 'tokens'] };

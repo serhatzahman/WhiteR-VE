@@ -17,7 +17,7 @@ The app in `apps/android` manages a cluster from a phone or tablet with Android 
 - **Backup**: repositories, restore points, and instant recovery.
 - **Network**: networks with the addresses they have given out, WireGuard, Tailscale and Headscale, and published services.
 - **Menu > Topology**: a map of what is connected to what. Tap a workload, a network, or a host to see its path.
-- **Menu > Hosts**: maintenance, disks, and energy. **Menu > MCP and tokens**: access and approvals of AI assistants.
+- **Menu > Hosts**: maintenance, disks, energy, the [UPS](Power-Failures.md), and [updates](Installation.md#updates). **Menu > Shared folders**: [network drives](Shared-Folders.md). **Menu > Users**: [who can log in](Users.md). **Menu > MCP and tokens**: access and approvals of AI assistants.
 - **Menu > Settings**: account, clusters, [notifications](Notifications.md#on-the-phone), alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
 - A widget for the home screen shows the workloads, the load, and the open approvals.
 - Logins and tunnels are encrypted with a key of the Android Keystore. With **Lock with fingerprint or face** nobody can read the login before that check. Whatever could do harm asks for the fingerprint, face, or screen lock again.
@@ -29,11 +29,15 @@ The app in `apps/android` manages a cluster from a phone or tablet with Android 
 <td width="25%" align="center"><img src="images/en/phone-apps.webp" alt="App store"><br><sub>App store</sub></td>
 </tr></table>
 
+## Installing it
+
+Download the `.apk` from the [releases](https://github.com/serhatzahman/WhiteR-VE/releases) on the phone and open it. Android asks once whether the browser may install apps. Later versions are installed over it in the same way, and everything stays.
+
 ## Consoles
 
 <img src="images/phone-console.webp" alt="Shell of a container" width="270">
 
-Screen, shell, serial console, and remote desktop work like those of the desktop client. A row of keys has what the keyboard of a phone lacks, such as `Ctrl`, `Alt`, `Esc`, `Tab`, and the arrows. The keyboard layout of the guests is chosen in the settings (US or Turkish Q).
+Screen, shell, serial console, and remote desktop work like those of the desktop client. A row of keys has what the keyboard of a phone lacks, such as `Ctrl`, `Alt`, `Esc`, `Tab`, and the arrows. The keyboard layout of the guests is chosen in the settings (US or Turkish Q). The sound of a screen is off until you tap the loudspeaker. When something was copied in the guest, a button puts it on the clipboard of the phone ([what the guest needs](Desktop-App.md#sound-and-clipboard)).
 
 ## WireGuard without another app
 
@@ -59,7 +63,7 @@ scripts/package-android.sh                                       # target/packag
 ## Limits to know
 
 - Stacks from a Compose file of your own are created on the desktop or with `whiterctl`. The app operates the ones that exist.
-- Backup repositories and backup plans are set up on the desktop.
+- Backup repositories and backup plans are set up on the desktop. So are the vault, the firewall of a workload, changes to the hardware, and the provider for the sign-in with another account.
 - Air-gapped mode is an option of `whiterd` (`--air-gapped`) and cannot be switched from a client.
 - Remote desktop connects from the phone itself, so the phone has to reach the guest, directly or through the tunnel.
 - The widget is refreshed by Android about every quarter of an hour, or later if the phone saves energy.

@@ -14,6 +14,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
+#[cfg(target_os = "linux")]
+pub(crate) use values::FIRST_FREE_PORT;
 use whiter_core::{CoreError, CoreResult};
 
 use crate::image::ImageRef;
@@ -36,6 +38,8 @@ pub struct Stack {
     pub volumes: BTreeSet<String>,
     /// Names of all external secrets that services use.
     pub secrets: BTreeSet<String>,
+    /// Names of all shared folders of the host that services use.
+    pub folders: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,6 +184,8 @@ pub struct Mount {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MountSource {
     Volume(String),
+    /// Shared folder of the host.
+    Folder(String),
     /// Volume without a name, which belongs to this service and path.
     Unnamed,
     Memory {
@@ -288,11 +294,19 @@ impl Stack {
             .flat_map(|service| &service.secrets)
             .map(|file| file.secret.clone())
             .collect();
+        let mounts = services.iter().flat_map(|service| &service.mounts);
+        let folders = mounts
+            .filter_map(|mount| match &mount.source {
+                MountSource::Folder(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
         Ok(Self {
             services: sort(services)?,
             networks,
             volumes: volumes.clone(),
             secrets,
+            folders,
         })
     }
 }

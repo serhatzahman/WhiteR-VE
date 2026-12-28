@@ -14,10 +14,12 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use uuid::Uuid;
 use whiter_api::{AppCatalog, AppState};
 use whiter_core::{
-    ContainerUsage, CoreError, CoreResult, GuestProvisioning, HypervisorBackend,
+    CloneSource, ContainerUsage, CoreError, CoreResult, GuestProvisioning, HypervisorBackend,
     HypervisorCapabilities, ServiceStatus, StackConfig, StackSecrets, StopMode,
-    StubHypervisorBackend, TerminalRequest, TerminalSession, Workload, WorkloadStatus,
+    StubHypervisorBackend, TakenSnapshot, TerminalRequest, TerminalSession, Workload,
+    WorkloadStatus,
 };
+use whiter_host::SimulatedHost;
 
 use crate::support::{
     ADMIN, TestApp, TestError, TestResult, has_event, run_async, test_config, text, vm_spec,
@@ -26,7 +28,7 @@ use crate::telemetry::serve;
 
 /// Records deployments, and can let one hang until it is interrupted.
 #[derive(Default)]
-struct Containers {
+pub struct Containers {
     inner: StubHypervisorBackend,
     hangs: AtomicBool,
     refuses_limits: AtomicBool,
@@ -40,7 +42,7 @@ impl Containers {
         seen.push(entry);
     }
 
-    fn seen(&self) -> Vec<String> {
+    pub fn seen(&self) -> Vec<String> {
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *seen)
     }
@@ -107,6 +109,31 @@ impl HypervisorBackend for Containers {
         Ok(())
     }
 
+    async fn clone_workload(
+        &self,
+        vmid: u32,
+        _id: Uuid,
+        source: &CloneSource,
+        provisioning: Option<&GuestProvisioning>,
+    ) -> CoreResult<()> {
+        let (from, snapshot) = (source.vmid, &source.snapshot);
+        self.record(format!("clone {from} {snapshot:?} to {vmid}"));
+        self.provision_workload(vmid, source.workload_id, provisioning)
+            .await
+    }
+
+    async fn take_snapshot(&self, vmid: u32, id: Uuid, name: &str) -> CoreResult<TakenSnapshot> {
+        self.inner.take_snapshot(vmid, id, name).await
+    }
+
+    async fn grow_disk(&self, vmid: u32, _id: Uuid, disk: &str, size: u32) -> CoreResult<()> {
+        if self.refuses_limits.load(Ordering::SeqCst) {
+            return Err(CoreError::Hypervisor("no space".to_owned()));
+        }
+        self.record(format!("grow {vmid} {disk} {size}"));
+        Ok(())
+    }
+
     async fn deploy_stack(
         &self,
         _vmid: u32,
@@ -128,6 +155,9 @@ impl HypervisorBackend for Containers {
         }
         if secrets.refresh_images {
             entry += " with new images";
+        }
+        for (name, path) in &secrets.folders {
+            entry += &format!(" {name} at {}", path.display());
         }
         self.record(entry);
         Ok(())
@@ -199,23 +229,30 @@ impl HypervisorBackend for Containers {
     }
 }
 
-struct Lab {
-    app: TestApp,
-    backend: Arc<Containers>,
+pub struct Lab {
+    pub app: TestApp,
+    pub backend: Arc<Containers>,
+    pub machine: Arc<SimulatedHost>,
 }
 
 impl Lab {
-    async fn new(require_jit: bool) -> Result<Self, TestError> {
+    pub async fn new(require_jit: bool) -> Result<Self, TestError> {
         let backend = Arc::new(Containers::default());
         let mut state = AppState::bootstrap_in_memory(&test_config(require_jit), &ADMIN)?;
         state.hypervisor = backend.clone();
+        let machine = Arc::new(SimulatedHost::default());
+        state.host = Some(machine.clone());
         state.apps = Some(Arc::new(AppCatalog::open(None)?));
         let app = TestApp::with_state(state).await?;
-        Ok(Self { app, backend })
+        Ok(Self {
+            app,
+            backend,
+            machine,
+        })
     }
 
     /// Sends JSON text as the administrator.
-    async fn call(
+    pub async fn call(
         &self,
         method: Method,
         path: &str,
@@ -225,7 +262,7 @@ impl Lab {
         self.call_as(&admin, method, path, body).await
     }
 
-    async fn call_as(
+    pub async fn call_as(
         &self,
         token: &str,
         method: Method,
@@ -241,7 +278,7 @@ impl Lab {
     }
 
     /// Waits for a task and returns its state together with its error or result.
-    async fn finish(&self, task: &Value) -> Result<(String, Value), TestError> {
+    pub async fn finish(&self, task: &Value) -> Result<(String, Value), TestError> {
         let path = format!("/tasks/{}", text(task, "id"));
         for _ in 0..200 {
             let (_, task) = self.call(Method::GET, &path, "").await?;
@@ -341,6 +378,112 @@ fn containers_are_created_with_safe_settings() -> TestResult {
             )
             .await?;
         assert_eq!(status, StatusCode::CONFLICT);
+        Ok(())
+    })
+}
+
+#[test]
+fn disks_only_grow() -> TestResult {
+    run_async(async {
+        let lab = Lab::new(false).await?;
+        let (status, _) = lab.call(Method::POST, "/workloads", CONTAINER).await?;
+        assert_eq!(status, StatusCode::CREATED);
+        let grow = async |disk: &str, size: u32| {
+            let path = format!("/workloads/200/disks/{disk}/size");
+            let body = format!(r#"{{"size_gib": {size}}}"#);
+            lab.call(Method::PUT, &path, &body).await
+        };
+        let (status, body) = grow("rootfs", 12).await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(lab.backend.seen(), ["grow 200 rootfs 12"]);
+        for (disk, size, expected) in [
+            ("rootfs", 11, StatusCode::BAD_REQUEST),
+            ("rootfs", 9_999_999, StatusCode::BAD_REQUEST),
+            ("disk0", 20, StatusCode::NOT_FOUND),
+        ] {
+            let (status, body) = grow(disk, size).await?;
+            assert_eq!(status, expected, "{body}");
+        }
+        lab.backend.refuses_limits.store(true, Ordering::SeqCst);
+        assert!(grow("rootfs", 20).await?.0.is_server_error());
+        let stored = lab.app.workload(200)?;
+        assert_eq!(stored.root_disk().map(|disk| disk.size_gib), Some(12));
+        assert!(lab.backend.seen().is_empty());
+
+        let viewer = lab.app.user("viewer", "read_only", "prod-core").await?;
+        let path = "/workloads/200/disks/rootfs/size";
+        let (status, _) = lab
+            .call_as(&viewer, Method::PUT, path, r#"{"size_gib": 20}"#)
+            .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        Ok(())
+    })
+}
+
+#[test]
+fn containers_and_stacks_are_cloned() -> TestResult {
+    run_async(async {
+        let lab = Lab::new(false).await?;
+        let (_, original) = lab.call(Method::POST, "/workloads", CONTAINER).await?;
+        assert_eq!(text(&original, "status"), "running");
+        let clone = async |vmid: u32, body: &str| -> Result<(String, Value), TestError> {
+            let path = format!("/workloads/{vmid}/clone");
+            let (status, task) = lab.call(Method::POST, &path, body).await?;
+            if status != StatusCode::ACCEPTED {
+                return Ok((status.as_u16().to_string(), task));
+            }
+            lab.finish(&task).await
+        };
+        // A copy of the present needs a stop, one of a snapshot does not.
+        let (state, _) = clone(200, r#"{"vmid": 201, "name": "b"}"#).await?;
+        assert_eq!(state, "409");
+        let path = "/workloads/200/snapshots";
+        let (status, taken) = lab.call(Method::POST, path, r#"{"name": "one"}"#).await?;
+        assert!(status.is_success(), "{taken}");
+        let body = r#"{"vmid": 201, "name": "b", "snapshot": "one", "encrypt_disks": true}"#;
+        let (state, copy) = clone(200, body).await?;
+        assert_eq!(state, "completed", "{copy}");
+        assert_eq!(lab.backend.seen(), ["clone 200 Some(\"one\") to 201"]);
+        let stored = lab.app.workload(201)?.container.ok_or("no settings")?;
+        assert!(stored.disk.encrypted && stored.disk.size_gib == 8);
+        let source = lab.app.workload(200)?.container.ok_or("no settings")?;
+        let pairs = stored.nics.iter().zip(&source.nics);
+        assert!(pairs.clone().all(|(new, old)| new.bridge == old.bridge));
+        assert!(pairs.clone().all(|(new, old)| new.mac != old.mac));
+
+        for (body, expected) in [
+            (r#"{"vmid": 202, "name": "c", "snapshot": "two"}"#, "404"),
+            (
+                r#"{"vmid": 202, "name": "c", "snapshot": "one", "linked": true}"#,
+                "400",
+            ),
+            (
+                r#"{"vmid": 202, "name": "c", "snapshot": "one", "compose": "x"}"#,
+                "400",
+            ),
+            (r#"{"vmid": 200, "name": "c", "snapshot": "one"}"#, "409"),
+        ] {
+            assert_eq!(clone(200, body).await?.0, expected, "{body}");
+        }
+        // Encrypted disks have a key of their own.
+        lab.call(Method::POST, "/workloads/201/stop", "").await?;
+        assert_eq!(clone(201, r#"{"vmid": 202, "name": "c"}"#).await?.0, "409");
+
+        lab.app.add_project("team-a").await?;
+        let key = lab.secret("prod-core", "stack_secret", "k1").await?;
+        let extra = format!(r#", "secrets": {{"key": "{key}"}}"#);
+        assert_eq!(lab.create_stack(300, &extra).await?.0, "completed");
+        lab.call(Method::POST, "/workloads/300/stop", "").await?;
+        lab.backend.seen();
+        let body = r#"{"vmid": 301, "name": "d", "compose": "two", "auto_start": true}"#;
+        let (state, copy) = clone(300, body).await?;
+        assert_eq!(state, "completed", "{copy}");
+        assert_eq!(text(&copy, "status"), "running");
+        assert_eq!(lab.backend.seen(), ["clone 300 None to 301", "two key=k1"]);
+        // Secrets stay in their project.
+        let body = r#"{"vmid": 302, "name": "e", "project_id": "team-a"}"#;
+        assert_eq!(clone(300, body).await?.0, "400");
+        assert!(lab.app.state.store.get_workload(302)?.is_none());
         Ok(())
     })
 }

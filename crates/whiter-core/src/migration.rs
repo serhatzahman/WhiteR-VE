@@ -109,6 +109,9 @@ pub struct MachineLayout {
     /// was removed.
     #[serde(default)]
     pub nats: Vec<String>,
+    /// Whether it has a sound card, and shares its clipboard with those who look at its screen.
+    #[serde(default)]
+    pub has_media: bool,
 }
 
 /// Everything the other host has to know to take over a workload, except for the content of its

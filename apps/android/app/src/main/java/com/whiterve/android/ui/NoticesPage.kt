@@ -26,7 +26,7 @@ fun NoticesPage(model: AppModel, session: Session) = Column {
         items(approvals.size, key = { approvals[it].id }) { ApprovalCard(model, session, approvals[it]) }
         if (problems.isNotEmpty()) item(key = "problems") { ProblemsCard(problems) }
         if (approvals.isEmpty() && problems.isEmpty()) {
-            item(key = "nothing") { Card { Condition(stringResource(R.string.notices_empty), WhiteR.colors.ok) } }
+            item(key = "nothing") { Card { Remark(stringResource(R.string.notices_empty), WhiteR.colors.ok) } }
         }
         if (tasks.isNotEmpty()) {
             item(key = "tasks") {

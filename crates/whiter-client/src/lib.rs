@@ -10,6 +10,7 @@ mod live;
 mod models;
 mod pinning;
 mod profiles;
+mod sso;
 mod tunnel;
 
 use std::time::Duration;
@@ -23,17 +24,19 @@ use uuid::Uuid;
 use whiter_core::Workload;
 use zeroize::Zeroizing;
 
-pub use crate::approval::{Consent, Guarded, OpenRequests};
+pub use crate::approval::{Consent, Guarded, NoApproval, OpenRequests};
 pub use crate::backups::{BackupPoint, BackupRef, StoredBackups};
 pub use crate::live::{Console, ConsoleInput, ConsoleOutput, LiveEvent, LiveEvents, ObservedFlow};
 pub use crate::models::{
     AppOffer, AppSetting, AppSettingKind, AuditPage, AuditRecord, BootEnvironment, CatalogItem,
-    Certificate, Details, DiskHealth, Energy, EnergyPrice, HostHealth, InstalledApp, InstalledLink,
-    Lease, LibraryItem, NetworkState, Notices, Plan, Policy, Recovery, RemotePlace, Repository,
-    RouteState, Schedule, ServerTask, TokenState, TunnelState, Words,
+    Certificate, Details, DiskHealth, Energy, EnergyPrice, HostHealth, HostUpdate, Installation,
+    InstalledApp, InstalledLink, Lease, LibraryItem, MailSettings, MailState, NetworkState,
+    Notices, Plan, Policy, Recovery, RemotePlace, Repository, RouteState, Schedule, ServerTask,
+    ShareState, TokenState, TunnelState, UpsState, Words,
 };
 pub use crate::pinning::{SeenCertificate, fingerprint, is_pin_mismatch, pinned_tls_config};
 pub use crate::profiles::{ConnectionOptions, Profiles, SavedCluster, parse_addresses};
+pub use crate::sso::{NewUsers, SsoAttempt, SsoLink, SsoOffer, SsoSettings, SsoState};
 pub use crate::tunnel::{Tunnel, TunnelAccess, TunnelConfig, connect as connect_tcp};
 pub use reqwest::Method;
 pub use whiter_core::{ClusterNode, JitApproval, JitApprovalStatus, UserPublicView, UserRole};
@@ -64,11 +67,11 @@ pub enum ClientError {
     Rejected { status: u16, message: String },
     #[error("the operation has failed: {0}")]
     TaskFailed(String),
-    #[error("nobody has approved {what} (request {ticket}): {reason}")]
+    #[error("{what} was not carried out (request {ticket}): {reason}")]
     NotApproved {
         what: String,
         ticket: Uuid,
-        reason: String,
+        reason: NoApproval,
     },
     #[error("unexpected answer of the server: {0}")]
     UnexpectedAnswer(String),

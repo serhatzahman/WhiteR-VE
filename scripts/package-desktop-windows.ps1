@@ -55,7 +55,7 @@ New-Item -ItemType Directory $work | Out-Null
 try {
     $assets = "apps\desktop\assets"
     $notices = @("WhiteR VE is licensed under the Apache License 2.0.")
-    foreach ($file in "fonts\PublicSans-OFL.txt", "fonts\JetBrainsMono-OFL.txt", "icons\LICENSE") {
+    foreach ($file in "fonts\Geist-OFL.txt", "fonts\JetBrainsMono-OFL.txt", "icons\LICENSE") {
         $notices += "", "---- $file ----", "", [IO.File]::ReadAllText("$PWD\$assets\$file")
     }
     $libraries = cargo tree --locked -p whiter-desktop -e normal --target $triple --prefix none -f "{p}: {l}"

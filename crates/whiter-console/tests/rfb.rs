@@ -4,6 +4,7 @@ use std::io::Write;
 use std::time::Duration;
 
 use flate2::Compression;
+use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use whiter_console::{
@@ -35,7 +36,7 @@ impl Server {
         stream.write_all(&[0, 70, 0, 2]).await?;
         stream.write_all(&[0; 16]).await?;
         stream.write_all(b"\0\0\0\x02vm").await?;
-        let mut setup = [0; 20 + 4 + 6 * 4];
+        let mut setup = [0; 20 + 4 + 8 * 4];
         stream.read_exact(&mut setup).await?;
         let mut server = Self(stream);
         server.expect(&[3, 0, 0, 0, 0, 0, 0, 70, 0, 2]).await?;
@@ -232,6 +233,105 @@ fn a_server_cannot_draw_outside_or_use_up_the_memory() -> TestResult {
                 "{attack:?}"
             );
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn sound_is_only_sent_while_someone_listens() -> TestResult {
+    run(async {
+        let (near, far) = tokio::io::duplex(65536);
+        let session = open_rfb(near);
+        let mut server = Server::accept(far).await?;
+        let update = [3, 1, 0, 0, 0, 0, 0, 70, 0, 2];
+        server.send(&[&[0, 0, 0, 1], &part([0; 4], -259)]).await?;
+        // Nobody has asked for sound yet.
+        server.expect(&update).await?;
+        session.send(ScreenInput::Sound(true));
+        let format = [255, 1, 0, 2, 3, 2, 0, 0, 0xbb, 0x80];
+        server
+            .expect(&[&format[..], &[255, 1, 0, 0]].concat())
+            .await?;
+
+        // A tenth of a second, and then the end.
+        let samples = [1, 0, 0xff, 0xff].repeat(4800);
+        let length = u32::try_from(samples.len())?.to_be_bytes();
+        server
+            .send(&[&[255, 1, 0, 1], &[255, 1, 0, 2], &length, &samples])
+            .await?;
+        server
+            .send(&[
+                &[255, 1, 0, 0],
+                &[0, 0, 0, 1],
+                &part([0, 0, 1, 1], 0),
+                &[0; 4],
+            ])
+            .await?;
+        // The picture after it shows that everything has been read.
+        server.expect(&update).await?;
+        let mut played = [[0; 2]; 4801];
+        assert!(session.screen.sound.play(48_000, &mut played));
+        assert_eq!(played.first(), Some(&[1, -1]));
+        assert_eq!(played.get(4799..), Some([[1, -1], [0, 0]].as_slice()));
+
+        session.send(ScreenInput::Sound(false));
+        server.expect(&[255, 1, 0, 1]).await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn both_sides_share_what_was_copied() -> TestResult {
+    run(async {
+        let (near, far) = tokio::io::duplex(65536);
+        let session = open_rfb(near);
+        let mut server = Server::accept(far).await?;
+        let head = |length: i32| [&[3, 0, 0, 0][..], &length.to_be_bytes()].concat();
+        let own_head = |length: i32| [&[6, 0, 0, 0][..], &length.to_be_bytes()].concat();
+
+        // The server can do everything with texts, and the client answers with the same.
+        server.send(&[&head(-8), &[0x1f, 0, 0, 1], &[0; 4]]).await?;
+        let mut answer = [0; 8];
+        server.0.read_exact(&mut answer).await?;
+        assert_eq!(answer.get(..4), Some([6, 0, 0, 0].as_slice()));
+        let length = i32::from_be_bytes([answer[4], answer[5], answer[6], answer[7]]);
+        let mut capabilities = vec![0; usize::try_from(length.unsigned_abs())?];
+        server.0.read_exact(&mut capabilities).await?;
+        assert_eq!(capabilities.get(..4), Some([0x1f, 0, 0, 1].as_slice()));
+
+        // The guest has copied something.
+        server.send(&[&head(-4), &[0x08, 0, 0, 1]]).await?;
+        server
+            .expect(&[&own_head(-4)[..], &[0x02, 0, 0, 1]].concat())
+            .await?;
+        let text = "Çay\nikinci";
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::fast());
+        zlib.write_all(&u32::try_from(text.len())?.to_be_bytes())?;
+        zlib.write_all(text.as_bytes())?;
+        let packed = zlib.finish()?;
+        let size = -i32::try_from(packed.len() + 4)?;
+        server
+            .send(&[&head(size), &[0x10, 0, 0, 1], &packed])
+            .await?;
+        let state = wait(&session, |state| state.clipboard.is_some()).await?;
+        assert_eq!(state.clipboard.as_deref(), Some(text));
+
+        // Something is copied here, and the guest wants it.
+        session.send(ScreenInput::Clipboard("şeker".to_owned()));
+        server
+            .expect(&[&own_head(-4)[..], &[0x08, 0, 0, 1]].concat())
+            .await?;
+        server.send(&[&head(-4), &[0x02, 0, 0, 1]]).await?;
+        server.0.read_exact(&mut answer).await?;
+        let length = i32::from_be_bytes([answer[4], answer[5], answer[6], answer[7]]);
+        let mut provided = vec![0; usize::try_from(length.unsigned_abs())?];
+        server.0.read_exact(&mut provided).await?;
+        assert_eq!(provided.get(..4), Some([0x10, 0, 0, 1].as_slice()));
+        let mut content = Vec::new();
+        let packed = provided.get(4..).unwrap_or_default();
+        std::io::Read::read_to_end(&mut ZlibDecoder::new(packed), &mut content)?;
+        assert_eq!(content.get(..4), Some([0, 0, 0, 6].as_slice()));
+        assert_eq!(content.get(4..), Some("şeker".as_bytes()));
         Ok(())
     })
 }

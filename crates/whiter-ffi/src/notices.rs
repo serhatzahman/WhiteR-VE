@@ -78,6 +78,23 @@ pub enum Happening {
         target: String,
         expires_utc: String,
     },
+    /// The host lives on its battery.
+    PowerLost {
+        host: String,
+        charge_pct: Option<u8>,
+    },
+    PowerBack {
+        host: String,
+    },
+    /// The battery is almost empty.
+    PoweringOff {
+        host: String,
+        charge_pct: Option<u8>,
+    },
+    /// There is a new version of the server.
+    UpdateAvailable {
+        version: String,
+    },
     /// In the words of the server, also if only a newer app understands it.
     Attention {
         problem: String,
@@ -137,6 +154,16 @@ impl From<NoticeKind> for Happening {
                 target,
                 expires_utc,
             },
+            NoticeKind::PowerLost { node, charge_pct } => Self::PowerLost {
+                host: node,
+                charge_pct,
+            },
+            NoticeKind::PowerBack { node } => Self::PowerBack { host: node },
+            NoticeKind::PoweringOff { node, charge_pct } => Self::PoweringOff {
+                host: node,
+                charge_pct,
+            },
+            NoticeKind::UpdateAvailable { version } => Self::UpdateAvailable { version },
             NoticeKind::Attention { problem } => Self::Attention { problem },
             NoticeKind::Unknown => Self::Attention {
                 problem: what.to_string(),

@@ -9,6 +9,7 @@ use crate::app::{App, Message};
 use crate::data::{AuditRecord, Certificate, NetworkState, RouteState, TunnelState};
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
+use crate::shell::page_head;
 use crate::ui::{GAP, Kind, Tone, Ui, View, local_time};
 use crate::{say, shell};
 
@@ -41,11 +42,11 @@ pub fn view(app: &App) -> View<'_> {
         Section::Assistants => view_assistants(app),
     };
     column![
-        ui.page_head(say!(ui, "tab-network"), None, Vec::new()),
+        page_head(app, say!(ui, "tab-network"), None, Vec::new()),
         ui.tabs(sections.into()),
         ui.page(content),
     ]
-    .spacing(20)
+    .spacing(16)
     .into()
 }
 
@@ -141,8 +142,8 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
         let line = row![
             space::horizontal().width(22),
             ui.body(name).width(Length::Fill),
-            ui.mono(lease.mac.as_str()).size(12).width(150),
-            ui.mono(lease.address.to_string()).size(12).width(110),
+            ui.small(lease.mac.as_str()).width(150),
+            ui.small(lease.address.to_string()).width(110),
         ]
         .spacing(9)
         .align_y(Alignment::Center);
@@ -261,8 +262,8 @@ fn view_tunnel<'a>(app: &'a App, state: &'a TunnelState) -> View<'a> {
             space::horizontal().width(22),
             ui.dot(color),
             ui.body(peer.name.as_str()).width(150),
-            ui.mono(endpoint).size(12).width(Length::Fill),
-            ui.mono(traffic).size(12),
+            ui.small(endpoint).width(Length::Fill),
+            ui.small(traffic),
         ]
         .spacing(9)
         .align_y(Alignment::Center);
@@ -365,13 +366,11 @@ fn view_traffic(app: &App) -> View<'_> {
                 .workload(event.vmid)
                 .map(|known| known.name.as_str());
             row![
-                ui.mono(local_time(&event.timestamp_utc))
-                    .size(12)
-                    .width(130),
+                ui.small(local_time(&event.timestamp_utc)).width(130),
                 ui.name(name.unwrap_or("?")).width(140),
                 ui.small(direction).width(60),
-                ui.mono(event.protocol.as_str()).width(50),
-                ui.mono(format!("{source} → {destination}"))
+                ui.small(event.protocol.as_str()).width(50),
+                ui.small(format!("{source} → {destination}"))
                     .width(Length::Fill),
                 ui.badge(verdict, tone),
             ]

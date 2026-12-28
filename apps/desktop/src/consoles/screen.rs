@@ -207,6 +207,9 @@ impl Widget<app::Message, Theme, Renderer> for View {
                     _ => state.wanted = Some((size, *now)),
                 }
             }
+            Event::Window(window::Event::Focused) => {
+                shell.publish(app::Message::Console(self.id, super::Event::Focused));
+            }
             Event::Window(window::Event::Unfocused) => self.release_all(state),
             Event::Mouse(event) => {
                 let picture = self.picture_size();

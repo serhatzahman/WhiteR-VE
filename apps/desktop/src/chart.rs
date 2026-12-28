@@ -15,12 +15,16 @@ struct Chart {
     places: usize,
     /// Value at the top.
     top: f32,
+    highest: f32,
     color: Color,
     grid: Color,
     text: Color,
     language: Language,
     write: Write,
 }
+
+/// Room for the value at the top.
+pub const TOP: f32 = 18.0;
 
 /// How a value is shown to people.
 type Write = fn(Language, f32) -> String;
@@ -51,6 +55,7 @@ pub fn line<'a>(
     let chart = Chart {
         places,
         top: top.unwrap_or_else(|| round_top(highest, 10.0)),
+        highest,
         color,
         grid: ui.tokens.border,
         text: ui.tokens.muted,
@@ -58,50 +63,141 @@ pub fn line<'a>(
         write,
         values,
     };
-    let head = row![ui.small(name), space::horizontal(), ui.number(latest, 13.0)]
-        .align_y(Alignment::Center);
+    let peak = format!(
+        "{} {}",
+        crate::say!(ui, "chart-peak"),
+        write(language, chart.highest)
+    );
+    let head = head(
+        ui,
+        name,
+        vec![ui.number(latest, 18.0).into(), ui.small(peak).into()],
+    );
     column![
         head,
         Canvas::new(chart).width(Length::Fill).height(Length::Fill)
     ]
-    .spacing(6)
+    .spacing(4)
     .width(Length::Fill)
     .into()
+}
+
+/// What a graph shows, and the latest values.
+pub fn head<'a>(ui: Ui<'a>, name: String, values: Vec<View<'a>>) -> View<'a> {
+    let name = ui.body(name).color(ui.tokens.muted);
+    row![name, space::horizontal()]
+        .extend(values)
+        .spacing(10)
+        .height(26)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+struct Spark {
+    color: Color,
+    values: Vec<f32>,
+}
+
+/// A small line without a scale at the bottom of a card, which only shows the direction.
+pub fn spark<'a>(color: Color, values: Vec<f32>) -> View<'a> {
+    let spark = Canvas::new(Spark { color, values });
+    spark.width(Length::Fill).height(44).into()
+}
+
+impl canvas::Program<Message> for Spark {
+    type State = ();
+
+    fn draw(
+        &self,
+        (): &Self::State,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        const CORNER: f32 = crate::ui::RADIUS - 1.0;
+        let mut frame = Frame::new(renderer, bounds.size());
+        let (width, height) = (bounds.width, bounds.height);
+        let lowest = self.values.iter().copied().fold(f32::INFINITY, f32::min);
+        let highest = self.values.iter().copied().fold(0.0, f32::max);
+        if self.values.len() < 2 || width < 3.0 * CORNER {
+            return Vec::new();
+        }
+        // Small changes stay small, because the line covers at least a tenth of the values.
+        let span = (highest - lowest).max(highest * 0.1).max(1.0);
+        let middle = f32::midpoint(lowest, highest);
+        let step = width / (self.values.len() - 1) as f32;
+        let place = |(index, value): (usize, &f32)| {
+            let y = 20.0 - (value - middle) / span * 28.0;
+            Point::new(step * index as f32, y)
+        };
+        let points = || self.values.iter().enumerate().map(place);
+        let area = Path::new(|path| {
+            path.move_to(Point::new(0.0, height - CORNER));
+            points().for_each(|point| path.line_to(point));
+            // Its corners are those of the card.
+            path.line_to(Point::new(width, height - CORNER));
+            let corner = Point::new(width, height);
+            path.quadratic_curve_to(corner, Point::new(width - CORNER, height));
+            path.line_to(Point::new(CORNER, height));
+            path.quadratic_curve_to(Point::new(0.0, height), Point::new(0.0, height - CORNER));
+            path.close();
+        });
+        let line = Path::new(|path| {
+            points().enumerate().for_each(|(index, point)| {
+                if index == 0 {
+                    path.move_to(point);
+                } else {
+                    path.line_to(point);
+                }
+            });
+        });
+        frame.fill(&area, faded(self.color, 0.14));
+        frame.stroke(&line, stroke(self.color));
+        vec![frame.into_geometry()]
+    }
+}
+
+pub fn stroke<'a>(color: Color) -> Stroke<'a> {
+    Stroke::default()
+        .with_color(color)
+        .with_width(2.0)
+        .with_line_join(canvas::LineJoin::Round)
 }
 
 impl Chart {
     fn draw_all(&self, frame: &mut Frame, pointer: Option<Point>) {
         let size = frame.size();
-        let left = 46.0;
+        let left = 0.0;
         // The last point is a whole circle.
         let right = size.width - 4.0;
-        let (width, height) = (right - left, size.height - 10.0);
+        let (width, height) = (right - left, size.height - TOP - 1.0);
         if width < 20.0 || height < 20.0 {
             return;
         }
+        frame.fill_text(canvas::Text {
+            content: (self.write)(self.language, self.top),
+            position: Point::new(size.width, TOP - 9.0),
+            color: self.text,
+            size: 12.0.into(),
+            font: theme::TEXT,
+            align_x: iced::advanced::text::Alignment::Right,
+            align_y: iced::alignment::Vertical::Center,
+            ..canvas::Text::default()
+        });
         for share in [0.0, 0.5, 1.0] {
-            let y = 5.0 + height * (1.0 - share);
+            let y = TOP + height * (1.0 - share);
             let grid = Path::line(Point::new(left, y), Point::new(size.width, y));
             frame.stroke(
                 &grid,
                 Stroke::default().with_color(self.grid).with_width(1.0),
             );
-            frame.fill_text(canvas::Text {
-                content: (self.write)(self.language, self.top * share),
-                position: Point::new(left - 8.0, y),
-                color: self.text,
-                size: 11.0.into(),
-                font: theme::TEXT,
-                align_x: iced::advanced::text::Alignment::Right,
-                align_y: iced::alignment::Vertical::Center,
-                ..canvas::Text::default()
-            });
         }
         let step = width / (self.places.max(2) - 1) as f32;
         let start = right - step * self.values.len().saturating_sub(1) as f32;
         let place = |index: usize, value: f32| {
             let share = (value / self.top).clamp(0.0, 1.0);
-            Point::new(start + step * index as f32, 5.0 + height * (1.0 - share))
+            Point::new(start + step * index as f32, TOP + height * (1.0 - share))
         };
         let points = || {
             self.values
@@ -117,17 +213,14 @@ impl Chart {
             points().skip(1).for_each(|point| path.line_to(point));
         });
         let area = Path::new(|path| {
-            path.move_to(Point::new(first.x, 5.0 + height));
+            path.move_to(Point::new(first.x, TOP + height));
             points().for_each(|point| path.line_to(point));
-            path.line_to(Point::new(last.x, 5.0 + height));
+            path.line_to(Point::new(last.x, TOP + height));
             path.close();
         });
-        frame.fill(&area, faded(self.color, 0.10));
-        frame.stroke(
-            &curve,
-            Stroke::default().with_color(self.color).with_width(1.6),
-        );
-        frame.fill(&Path::circle(last, 2.6), self.color);
+        frame.fill(&area, faded(self.color, 0.12));
+        frame.stroke(&curve, stroke(self.color));
+        frame.fill(&Path::circle(last, 3.0), self.color);
 
         let Some(pointer) = pointer.filter(|pointer| pointer.x >= start - step) else {
             return;
@@ -135,13 +228,13 @@ impl Chart {
         let index = ((pointer.x - start) / step).round().max(0.0) as usize;
         if let Some(value) = self.values.get(index) {
             let point = place(index, *value);
-            let mark = Path::line(Point::new(point.x, 5.0), Point::new(point.x, 5.0 + height));
+            let mark = Path::line(Point::new(point.x, TOP), Point::new(point.x, TOP + height));
             frame.stroke(&mark, Stroke::default().with_color(faded(self.text, 0.6)));
-            frame.fill(&Path::circle(point, 3.2), self.color);
+            frame.fill(&Path::circle(point, 3.5), self.color);
             let is_right = point.x > size.width / 2.0;
             frame.fill_text(canvas::Text {
                 content: (self.write)(self.language, *value),
-                position: Point::new(point.x + if is_right { -8.0 } else { 8.0 }, 14.0),
+                position: Point::new(point.x + if is_right { -8.0 } else { 8.0 }, TOP + 9.0),
                 color: self.color,
                 size: 12.0.into(),
                 font: theme::STRONG,

@@ -21,8 +21,11 @@ pub struct LoginArgs {
     /// are used if this is left out.
     #[arg(long = "endpoint")]
     endpoints: Vec<String>,
-    #[arg(long, short)]
-    username: String,
+    #[arg(long, short, required_unless_present = "browser")]
+    username: Option<String>,
+    /// Sign in with the account of a provider such as Google, in the browser.
+    #[arg(long, conflicts_with_all = ["username", "password_stdin", "totp"])]
+    browser: bool,
     /// Reads the password from the first line of the standard input.
     #[arg(long)]
     password_stdin: bool,
@@ -98,11 +101,23 @@ pub async fn login(args: LoginArgs, pin: Option<String>, format: Format) -> Resu
         tls_sha256_pin: pin.clone(),
     };
     let client = WhiteRClient::connect(&profile).await?;
-    let prompt = format!("Password of {}: ", args.username);
-    let password = read_password(&prompt, args.password_stdin)?;
-    let login = client
-        .login(&args.username, &password, args.totp.as_deref())
-        .await?;
+    let login = match args.username {
+        Some(username) => {
+            let prompt = format!("Password of {username}: ");
+            let password = read_password(&prompt, args.password_stdin)?;
+            client
+                .login(&username, &password, args.totp.as_deref())
+                .await?
+        }
+        None => {
+            let attempt = client.begin_sso().await?;
+            note("Open this address in a browser and sign in there:");
+            note(&attempt.url);
+            note(&format!("It asks for this code: {}", attempt.code));
+            let login = client.finish_sso(&attempt).await?;
+            login.context("the browser has not signed anybody in")?
+        }
+    };
     let saved = SavedCluster {
         endpoints,
         tls_sha256_pin: pin,

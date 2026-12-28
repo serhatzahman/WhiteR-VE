@@ -1,15 +1,18 @@
 // The shell or the screen of a workload that runs. A session goes on while other pages are shown.
 
 import { get, guardOf, guarded, session, socket } from '../api.js';
-import { button, fill, h, options, segments, state, sync } from '../dom.js';
+import { button, fill, h, icon, iconButton, options, segments, state, sync } from '../dom.js';
 import { t } from '../i18n.js';
-import { announce, explain } from '../work.js';
+import { remember, remembered } from '../prefs.js';
+import { announce, explain, open } from '../work.js';
 import { isRunning } from '../workload.js';
 
 /** The server closes connections that send more at once. */
 const MOST_BYTES = 60 * 1024;
 
 const choice = { mode: 'terminal', service: '' };
+/** The guest only gets and sets the clipboard if someone has allowed it here. */
+const media = { sound: remembered('sound', 'on', ['on', 'off']), clipboard: remembered('clipboard', 'off', ['on', 'off']) };
 let services = { vmid: null, names: [] };
 /** What is connected or was the last. */
 let current = null;
@@ -73,21 +76,97 @@ async function openTerminal(own, one, service) {
 }
 
 async function openScreen(own, one) {
-  const { default: RFB } = await import('../../vendor/novnc/core/rfb.js');
+  const { Screen } = await import('../screen.js');
   const url = await reserve(one, 'display');
   if (own.isOver) return;
-  const screen = new RFB(own.screen, url, { shared: true });
+  const screen = new Screen(own.screen, url, { shared: true });
   screen.scaleViewport = true;
   screen.background = '#050505';
+  screen.sound = media.sound === 'on';
+  /** What both sides have, so that nothing is sent back and forth. */
+  let common = null;
+  own.guestText = '';
+  own.copy = (text) => {
+    if (!text || text === common) return;
+    common = text;
+    screen.copy(text);
+  };
+  own.setSound = (isOn) => { screen.sound = isOn; };
   screen.addEventListener('connect', () => {
     own.report('connected');
     screen.focus();
+  });
+  screen.addEventListener('clipboard', ({ detail: { text } }) => {
+    if (!text) return;
+    common = text;
+    own.guestText = text;
+    // Without permission it can still be copied in the dialog.
+    if (media.clipboard === 'on') navigator.clipboard?.writeText(text).catch(() => {});
+  });
+  own.screen.addEventListener('focusin', async () => {
+    if (media.clipboard === 'on' && await mayRead()) own.copy(await readText());
   });
   screen.addEventListener('disconnect', () => own.report('ended'));
   screen.addEventListener('credentialsrequired', () => screen.disconnect());
   own.focus = () => screen.focus();
   own.controlAltDelete = () => screen.sendCtrlAltDel();
   own.stop = () => screen.disconnect();
+}
+
+/** Whether the clipboard can be read without a question. Not every browser has such a permission. */
+async function mayRead() {
+  try {
+    return (await navigator.permissions.query({ name: 'clipboard-read' })).state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+async function readText() {
+  try {
+    return await navigator.clipboard.readText();
+  } catch {
+    return null;
+  }
+}
+
+function setMedia(name, isOn) {
+  media[name] = isOn ? 'on' : 'off';
+  remember(name, media[name]);
+  view?.update();
+}
+
+/** For browsers that do not let a page read the clipboard. */
+function exchangeText(own) {
+  const field = h('textarea', { class: 'field', rows: 6, value: own.guestText, 'aria-label': t('web-clipboard') });
+  open(t('web-clipboard'), (close) => h('div', { class: 'form-stack' }, h('p', { class: 'note' }, t('web-clipboard-note')), field,
+    h('div', { class: 'sheet-actions' },
+      button(t('web-clipboard-send'), () => {
+        own.copy(field.value);
+        close();
+      }, { kind: 'btn btn-main' }),
+      button(t('screen-clipboard-off'), () => {
+        setMedia('clipboard', false);
+        close();
+      }))), { onclose: () => own.focus() });
+  field.select();
+}
+
+async function shareClipboard(own) {
+  if (media.clipboard === 'on' && await mayRead()) {
+    setMedia('clipboard', false);
+    own.focus();
+    return;
+  }
+  // Has to come first, because the browser wants a click for its question.
+  const text = await readText();
+  setMedia('clipboard', true);
+  if (text === null) {
+    exchangeText(own);
+    return;
+  }
+  own.copy(text);
+  own.focus();
 }
 
 function connect(one) {
@@ -154,6 +233,19 @@ export function buildConsole(find) {
     current?.controlAltDelete?.();
     current?.focus();
   }, { symbol: 'keyboard' });
+  const sound = iconButton('volume-2', '', () => {
+    setMedia('sound', media.sound !== 'on');
+    current?.setSound?.(media.sound === 'on');
+    current?.focus();
+  });
+  const clipboard = iconButton('clipboard-check', '', () => current?.copy && shareClipboard(current));
+  const showMedia = (toggle, name, [on, off]) => {
+    const isOn = media[name] === 'on';
+    const label = t(`screen-${name}-${isOn ? 'off' : 'on'}`);
+    toggle.replaceChildren(icon(isOn ? on : off));
+    toggle.title = label;
+    toggle.setAttribute('aria-label', label);
+  };
   const wide = button(t('fullscreen-hint'), () => {
     frame.requestFullscreen?.().then(() => current?.focus());
   }, { symbol: 'maximize' });
@@ -164,7 +256,7 @@ export function buildConsole(find) {
   const about = h('span', { class: 'console-state' });
   const note = h('p', { class: 'console-note' });
   const body = h('div', { class: 'console-area' });
-  const frame = h('div', { class: 'console' }, h('div', { class: 'console-head' }, about, h('div', { class: 'actions' }, modes, service, keys, wide, leave, begin)), body);
+  const frame = h('div', { class: 'console' }, h('div', { class: 'console-head' }, about, h('div', { class: 'actions' }, modes, service, sound, clipboard, keys, wide, leave, begin)), body);
 
   view = {
     element: h('div', null, frame, h('p', { class: 'hint' }, t('web-console-note'))),
@@ -180,6 +272,10 @@ export function buildConsole(find) {
       if (!service.hidden && document.activeElement !== service) fill(service, options(services.names.map((name) => [name, name]), choice.service));
       begin.hidden = isLive || !canConnect;
       keys.hidden = !isLive || !own.isScreen;
+      sound.hidden = keys.hidden;
+      clipboard.hidden = keys.hidden;
+      showMedia(sound, 'sound', ['volume-2', 'volume-x']);
+      showMedia(clipboard, 'clipboard', ['clipboard-check', 'clipboard-x']);
       wide.hidden = !isLive;
       leave.hidden = !isLive;
       sync(about, own ? state([TONES[own.state], [t(TEXTS[own.state]), own.detail].filter(Boolean).join(': ')]) : state(['muted', t('web-console-closed')]));

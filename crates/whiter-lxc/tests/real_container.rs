@@ -24,10 +24,10 @@ use uuid::Uuid;
 use whiter_container::disk::Disks;
 use whiter_container::user_ids::UserIds;
 use whiter_core::{
-    ContainerConfig, ContainerNic, CoreError, CoreResult, GuestProvisioning, HypervisorBackend,
-    MemorySpec, MemoryUnit, RootDisk, SnapshotContent, StaticNetwork, StopMode, TailscaleJoin,
-    TerminalInput, TerminalRequest, WindowsSetup, Workload, WorkloadKind, WorkloadStatus,
-    generate_mac,
+    CloneSource, ContainerConfig, ContainerNic, CoreError, CoreResult, GuestProvisioning,
+    HypervisorBackend, MemorySpec, MemoryUnit, RootDisk, SnapshotContent, StaticNetwork, StopMode,
+    TailscaleJoin, TerminalInput, TerminalRequest, WindowsSetup, Workload, WorkloadKind,
+    WorkloadStatus, generate_mac,
 };
 use whiter_lxc::{LxcBackend, LxcConfig};
 use whiter_net::AllowedBridges;
@@ -646,5 +646,80 @@ fn containers_go_back_to_a_snapshot() -> TestResult {
         lxc.take_snapshot(230, ct.id, "last").await?;
         lxc.delete_workload(230, ct.id).await?;
         assert_no_traces(&host, 230)
+    })
+}
+
+#[test]
+#[ignore = "needs root and LXC"]
+fn containers_grow_and_multiply() -> TestResult {
+    run(async {
+        let host = Host::new()?;
+        let lxc = host.daemon().await?;
+        let ct = host.container(240, "alpine.tar.xz");
+        create(&lxc, &ct, &provisioning()).await?;
+        lxc.start_workload(240, ct.id).await?;
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        let prepare = "echo one > /root/data; adduser -D ann; echo hi > /home/ann/note; \
+                       chown ann /home/ann/note; sync";
+        shell.run(prepare).await?;
+        let identity = "cat /etc/machine-id /etc/ssh/ssh_host_*_key.pub 2>/dev/null | sort";
+        let original = shell.run(identity).await?;
+        let refused = lxc.grow_disk(240, ct.id, "rootfs", 6).await;
+        assert!(
+            matches!(refused, Err(CoreError::Conflict(_))),
+            "{refused:?}"
+        );
+        lxc.stop_workload(240, ct.id, StopMode::Force, 5).await?;
+        lxc.take_snapshot(240, ct.id, "one").await?;
+        assert!(lxc.grow_disk(240, ct.id, "disk0", 6).await.is_err());
+        lxc.grow_disk(240, ct.id, "rootfs", 6).await?;
+        lxc.grow_disk(240, ct.id, "rootfs", 6).await?;
+        lxc.start_workload(240, ct.id).await?;
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        let size = "df -m / | awk 'END {print ($2 > 5000)}'";
+        assert_eq!(shell.run(size).await?, "1");
+        shell.run("echo two > /root/data; sync").await?;
+
+        // From the snapshot while the original runs, and from the container itself.
+        let clone = async |vmid: u32, snapshot: Option<&str>| -> CoreResult<Workload> {
+            let mut copy = host.container(vmid, "alpine.tar.xz");
+            if let Some(config) = &mut copy.container {
+                config.disk.size_gib = 6;
+                config.disk.encrypted = true;
+            }
+            let source = CloneSource {
+                vmid: 240,
+                workload_id: ct.id,
+                snapshot: snapshot.map(str::to_owned),
+            };
+            lxc.define_workload(&copy).await?;
+            lxc.clone_workload(vmid, copy.id, &source, None).await?;
+            Ok(copy)
+        };
+        let old = clone(241, Some("one")).await?;
+        lxc.stop_workload(240, ct.id, StopMode::Force, 5).await?;
+        let new = clone(242, None).await?;
+        lxc.start_workload(240, ct.id).await?;
+        for (copy, content) in [(&old, "one"), (&new, "two")] {
+            lxc.start_workload(copy.vmid, copy.id).await?;
+            let mut shell = Shell::open(&lxc, copy, None).await?;
+            assert_eq!(shell.run("cat /root/data").await?, content);
+            assert_eq!(shell.run("hostname").await?, format!("ct-{}", copy.vmid));
+            assert_eq!(
+                shell.run("stat -c %U /home/ann/note /root").await?,
+                "ann\nroot"
+            );
+            assert_eq!(shell.run(size).await?, "1");
+            let copied = shell.run(identity).await?;
+            let shared = copied.lines().find(|line| original.contains(*line));
+            assert_eq!(shared, None, "{original}\n{copied}");
+        }
+        for workload in [&ct, &old, &new] {
+            lxc.stop_workload(workload.vmid, workload.id, StopMode::Force, 5)
+                .await?;
+            lxc.delete_workload(workload.vmid, workload.id).await?;
+            assert_no_traces(&host, workload.vmid)?;
+        }
+        Ok(())
     })
 }

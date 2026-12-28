@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_yaml_ng::Value;
-use whiter_core::{CoreError, CoreResult, validate_secret_name, validate_variable_name};
+use whiter_core::{
+    CoreError, CoreResult, validate_secret_name, validate_share_name, validate_variable_name,
+};
 
 use super::values::{bytes, duration, new_port, port, words};
 use super::{
@@ -98,8 +100,8 @@ struct RawVolume {
     external: bool,
     #[serde(rename = "labels")]
     _labels: Option<Value>,
-    #[serde(rename = "name")]
-    _name: Option<Value>,
+    /// Name of the shared folder of the host behind an external one.
+    name: Option<Scalar>,
 }
 
 #[derive(Deserialize)]
@@ -383,12 +385,24 @@ struct RawService {
 impl File {
     pub(super) fn check(self, variables: &BTreeMap<String, String>) -> CoreResult<Stack> {
         let mut volumes = BTreeSet::new();
+        let mut folders = BTreeMap::new();
         for (name, volume) in self.volumes.unwrap_or_default() {
             check_name("volume", &name)?;
-            if let Some(volume) = volume {
-                check_driver("volume", &name, volume.driver, volume.external, "local")?;
+            match volume {
+                Some(volume) if volume.external => {
+                    let folder = volume.name.map(Scalar::into_text);
+                    let folder = folder.unwrap_or_else(|| name.clone());
+                    validate_share_name(&folder)?;
+                    folders.insert(name, folder);
+                }
+                Some(volume) => {
+                    check_driver("volume", &name, volume.driver, false, "local")?;
+                    volumes.insert(name);
+                }
+                None => {
+                    volumes.insert(name);
+                }
             }
-            volumes.insert(name);
         }
         let mut networks = BTreeMap::new();
         for (name, network) in self.networks.unwrap_or_default() {
@@ -410,7 +424,7 @@ impl File {
             }
             secrets.insert(name);
         }
-        let services = self
+        let mut services = self
             .services
             .into_iter()
             .map(|(name, service)| {
@@ -423,6 +437,13 @@ impl File {
                 })
             })
             .collect::<CoreResult<Vec<_>>>()?;
+        for mount in services.iter_mut().flat_map(|service| &mut service.mounts) {
+            if let MountSource::Volume(name) = &mount.source
+                && let Some(folder) = folders.get(name)
+            {
+                mount.source = MountSource::Folder(folder.clone());
+            }
+        }
         Stack::new(services, &networks, &volumes, &secrets)
     }
 }

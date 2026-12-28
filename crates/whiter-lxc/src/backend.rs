@@ -23,11 +23,11 @@ use whiter_container::disk::{Disks, RuntimeDir, create_passage, remove_dir, unpa
 use whiter_container::user_ids::{self, RANGE, Slot, UserIds};
 use whiter_container::{log_tail, terminal};
 use whiter_core::{
-    BoxedDisk, BoxedStream, ContainerConfig, ContainerUsage, CoreError, CoreResult, GuestInterface,
-    GuestProvisioning, HostFile, HypervisorBackend, HypervisorCapabilities, MemorySpec, MemoryUnit,
-    MigrationOffer, PoolBenchmark, Progress, SharedLink, StackConfig, StopMode, StoragePoolStatus,
-    TakenSnapshot, TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus,
-    validate_tailscale_dns, validate_workload,
+    BoxedDisk, BoxedStream, CloneSource, ContainerConfig, ContainerUsage, CoreError, CoreResult,
+    GuestInterface, GuestProvisioning, HostFile, HypervisorBackend, HypervisorCapabilities,
+    MemorySpec, MemoryUnit, MigrationOffer, PoolBenchmark, Progress, SharedLink, StackConfig,
+    StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, Workload,
+    WorkloadKind, WorkloadStatus, validate_tailscale_dns, validate_workload,
 };
 use whiter_net::{AllowedBridges, bridge};
 use whiter_storage::arrival::{adopt_state, begin_arrival, read_host_files, state_traces};
@@ -446,18 +446,90 @@ impl LxcBackend {
             files.push(GuestFile::new("etc/cloud/cloud-init.disabled", 0o644, ""));
         }
         if root_fs.join("etc/ssh").is_dir() {
-            files.extend(new_ssh_host_key(&container.state).await?);
+            files.extend(new_ssh_host_key(&container.state, "ed25519").await?);
         }
-        if let Some(provisioning) = provisioning {
-            let keys = &provisioning.ssh_authorized_keys;
-            if !keys.is_empty() {
-                let keys = keys.join("\n") + "\n";
-                files.push(GuestFile::new("root/.ssh/authorized_keys", 0o600, keys));
-            }
-        }
+        files.extend(authorized_keys(provisioning));
         write_private(&container.network_style_file(), style.as_str().as_bytes())?;
         self.add_files(container, &files, slot).await?;
         self.disks.unmount(&container.runtime).await
+    }
+
+    /// Creates the root file system as a copy, without what only the original may have.
+    async fn build_copy(
+        &self,
+        container: &Container,
+        source: &CloneSource,
+        provisioning: Option<&GuestProvisioning>,
+    ) -> CoreResult<()> {
+        let original = self.container(source.vmid, source.workload_id)?;
+        if source.snapshot.is_none() {
+            if original.is_running().await? {
+                return Err(CoreError::Conflict(format!(
+                    "workload {} has to be stopped, or cloned from a snapshot",
+                    source.vmid
+                )));
+            }
+            self.release_disk(&original).await?;
+        }
+        let spec = container.spec();
+        let slot = self.user_ids.assign(&container.state, spec.vmid)?;
+        let (runtime, snapshot) = (&container.runtime, source.snapshot.as_deref());
+        self.disks
+            .create_copy(&spec, runtime, Some(slot), &original.spec(), snapshot)
+            .await?;
+        let root_fs = runtime.mount_point();
+        let style = NetworkStyle::detect(&root_fs);
+        let mut files = guest::identity_files(&spec.name);
+        files.extend(guest::network_files(style, &settings(&spec)?));
+        for (file, mode) in [("etc/machine-id", 0o444), (guest::TAILSCALE_STATE, 0o600)] {
+            if std::fs::symlink_metadata(root_fs.join(file)).is_ok() {
+                // Both are made anew if the file is empty.
+                files.push(GuestFile::new(file, mode, ""));
+            }
+        }
+        for kind in guest::SSH_KEY_KINDS {
+            if std::fs::symlink_metadata(root_fs.join(guest::ssh_host_key(kind))).is_ok() {
+                files.extend(new_ssh_host_key(&container.state, kind).await?);
+            }
+        }
+        files.extend(authorized_keys(provisioning));
+        write_private(&container.network_style_file(), style.as_str().as_bytes())?;
+        self.add_files(container, &files, slot).await?;
+        self.disks.unmount(runtime).await
+    }
+
+    /// Checks a new container, has `build` create its root file system, and finishes it.
+    async fn set_up(
+        &self,
+        container: &Container,
+        provisioning: Option<&GuestProvisioning>,
+        build: impl Future<Output = CoreResult<()>>,
+    ) -> CoreResult<()> {
+        let config = container.config()?;
+        self.check_host_support(&config)?;
+        for nic in &config.nics {
+            bridge::ensure_bridge(&nic.bridge, nic.vlan)?;
+        }
+        if let Some(provisioning) = provisioning {
+            check_provisioning(provisioning, &config)?;
+        }
+        if container.ready_marker().exists() {
+            return Err(CoreError::Conflict(format!(
+                "workload {} already has a root file system",
+                container.spec().vmid
+            )));
+        }
+        build.await?;
+        if let Some(provisioning) = provisioning {
+            container.store_first_boot(&FirstBoot {
+                password: provisioning.admin_password.clone(),
+                tailscale: provisioning.tailscale.as_ref().map(|join| tailscale::Join {
+                    auth_key: join.auth_key.clone(),
+                    login_server: join.login_server.clone(),
+                }),
+            })?;
+        }
+        write_private(&container.ready_marker(), b"")
     }
 
     async fn add_files(
@@ -569,15 +641,15 @@ fn limits(workload: &Workload) -> Limits {
 }
 
 /// Every container needs its own key. Those in templates are known to everybody.
-async fn new_ssh_host_key(state: &Path) -> CoreResult<Vec<GuestFile>> {
-    const NAME: &str = "etc/ssh/ssh_host_ed25519_key";
+async fn new_ssh_host_key(state: &Path, kind: &str) -> CoreResult<Vec<GuestFile>> {
+    let name = guest::ssh_host_key(kind);
     let path = state.join("ssh-host-key");
     let public = state.join("ssh-host-key.pub");
     remove_file(&path)?;
     let args = [
         "-q",
         "-t",
-        "ed25519",
+        kind,
         "-N",
         "",
         "-C",
@@ -591,9 +663,15 @@ async fn new_ssh_host_key(state: &Path) -> CoreResult<Vec<GuestFile>> {
     remove_file(&path)?;
     remove_file(&public)?;
     Ok(vec![
-        GuestFile::new(NAME, 0o600, private_key),
-        GuestFile::new(format!("{NAME}.pub"), 0o644, public_key),
+        GuestFile::new(name.clone(), 0o600, private_key),
+        GuestFile::new(format!("{name}.pub"), 0o644, public_key),
     ])
+}
+
+fn authorized_keys(provisioning: Option<&GuestProvisioning>) -> Option<GuestFile> {
+    let keys = &provisioning?.ssh_authorized_keys;
+    let text = keys.join("\n") + "\n";
+    (!keys.is_empty()).then(|| GuestFile::new("root/.ssh/authorized_keys", 0o600, text))
 }
 
 /// Checks provisioning settings before anything is created.
@@ -695,30 +773,45 @@ impl HypervisorBackend for LxcBackend {
         provisioning: Option<&GuestProvisioning>,
     ) -> CoreResult<()> {
         let container = self.container(vmid, workload_id)?;
-        let config = container.config()?;
-        self.check_host_support(&config)?;
-        for nic in &config.nics {
-            bridge::ensure_bridge(&nic.bridge, nic.vlan)?;
+        let build = self.build(&container, provisioning);
+        self.set_up(&container, provisioning, build).await
+    }
+
+    async fn clone_workload(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        source: &CloneSource,
+        provisioning: Option<&GuestProvisioning>,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        let build = self.build_copy(&container, source, provisioning);
+        self.set_up(&container, provisioning, build).await
+    }
+
+    async fn grow_disk(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        disk_id: &str,
+        size_gib: u32,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        container.ensure_not_isolated()?;
+        if container.is_running().await? {
+            return Err(CoreError::Conflict(
+                "the workload has to be stopped".to_owned(),
+            ));
         }
-        if let Some(provisioning) = provisioning {
-            check_provisioning(provisioning, &config)?;
-        }
-        if container.ready_marker().exists() {
-            return Err(CoreError::Conflict(format!(
-                "workload {vmid} already has a root file system"
-            )));
-        }
-        self.build(&container, provisioning).await?;
-        if let Some(provisioning) = provisioning {
-            container.store_first_boot(&FirstBoot {
-                password: provisioning.admin_password.clone(),
-                tailscale: provisioning.tailscale.as_ref().map(|join| tailscale::Join {
-                    auth_key: join.auth_key.clone(),
-                    login_server: join.login_server.clone(),
-                }),
-            })?;
-        }
-        write_private(&container.ready_marker(), b"")
+        self.release_disk(&container).await?;
+        let mut spec = container.spec();
+        let size = spec
+            .disk_size_mut(disk_id)
+            .ok_or_else(|| CoreError::NotFound(format!("workload {vmid} has no disk {disk_id}")))?;
+        *size = size_gib.max(*size);
+        self.disks.grow(&spec, &container.runtime).await?;
+        *lock(&container.spec) = spec;
+        Ok(())
     }
 
     async fn discard_provisioning(&self, vmid: u32, workload_id: Uuid) -> CoreResult<()> {

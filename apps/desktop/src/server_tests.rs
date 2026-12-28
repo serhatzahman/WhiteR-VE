@@ -12,7 +12,7 @@ use whiter_client::{ClientError, WhiteRClient};
 
 use crate::app::{App, COMMON, Message};
 use crate::data::{LibraryItem, Topic};
-use crate::dialogs::{self, Dialog, New};
+use crate::dialogs::{self, Dialog, New, people};
 use crate::form::Edit;
 use crate::session::{self, Credentials};
 use crate::{sample, work};
@@ -87,6 +87,15 @@ impl Desk {
         let Some(Message::Run(operation)) = form.edit(Edit::Submit) else {
             return Err(format!("{name}: incomplete").into());
         };
+        self.run_as(&name, operation).await
+    }
+
+    async fn run(&mut self, operation: work::Operation) -> Result<Value, TestError> {
+        let name = operation.title.clone();
+        self.run_as(&name, operation).await
+    }
+
+    async fn run_as(&mut self, name: &str, operation: work::Operation) -> Result<Value, TestError> {
         let is_guarded = operation
             .calls
             .iter()
@@ -164,7 +173,58 @@ fn projects_accounts_and_rules_are_accepted() -> TestResult {
             ("projects", "lab"),
         ];
         desk.send(Dialog::User, &user).await?;
-        desk.send(Dialog::DisableUser, &[("name", "ayse")]).await?;
+        let ayse = || "ayse".to_owned();
+        let rights = [("role", "read_only"), ("every", "true")];
+        desk.send(Dialog::EditUser(ayse()), &rights).await?;
+        let reset = [("password", "another-long-password")];
+        desk.send(Dialog::ResetUser(ayse()), &reset).await?;
+        desk.send(Dialog::DisableUser(ayse()), &[]).await?;
+        let mut users = desk.app.data.users.all().iter();
+        let user = users.find(|user| user.username == "ayse");
+        let user = user.ok_or("the user is missing")?;
+        assert_eq!(user.allowed_projects, ["*"]);
+        assert!(user.disabled && user.must_change_password);
+        let enable = people::put_user(user, false, String::new());
+        desk.run(enable).await?;
+
+        let sso = [
+            ("client", "whiter"),
+            ("secret", "a-secret-of-the-provider"),
+            ("address", "https://pve.example.com"),
+            ("domains", "example.com"),
+            ("create", "true"),
+            ("role", "operator"),
+            ("projects", "lab"),
+        ];
+        desk.send(Dialog::Sso, &sso).await?;
+        // The secret stays without being entered again.
+        desk.send(Dialog::Sso, &[("name", "Company")]).await?;
+        let known = desk.app.data.sso.value.as_ref();
+        let known = known.and_then(|known| known.settings.as_ref());
+        let known = known.ok_or("nothing is set up")?;
+        assert_eq!((known.name.as_str(), known.domains.len()), ("Company", 1));
+        let created = known.new_users.as_ref().ok_or("nobody is created")?;
+        assert_eq!(created.allowed_projects, ["lab"]);
+        let offer = desk.app.data.sso_offer.value.as_ref();
+        assert!(offer.is_some_and(|offer| offer.name.is_some()));
+        desk.send(Dialog::RemoveSso(String::new()), &[]).await?;
+
+        let mail = [
+            ("server", "smtp.example.com"),
+            ("security", "start_tls"),
+            ("username", "whiter"),
+            ("password", "secret"),
+            ("from", "whiter@example.com"),
+            ("to", "a@example.com, b@example.com"),
+        ];
+        desk.send(Dialog::Mail, &mail).await?;
+        desk.send(Dialog::Mail, &[("critical", "true")]).await?;
+        let known = desk.app.data.mail.value.as_ref();
+        let known = known.and_then(|known| known.settings.as_ref());
+        let known = known.ok_or("no mail is sent")?;
+        assert_eq!((known.port, known.to.len()), (587, 2));
+        assert!(known.critical_only && known.username.is_some());
+        desk.send(Dialog::RemoveMail, &[]).await?;
 
         let token = [("name", "assistant"), ("projects", "lab")];
         let made = desk.send(Dialog::Token, &token).await?;
@@ -475,13 +535,113 @@ fn workloads_are_created_and_changed() -> TestResult {
         desk.send(Dialog::Rescue(vmid), &[]).await?;
         desk.send(Dialog::Stop(vmid), &[("way", "force")]).await?;
         desk.send(Dialog::Template(vmid), &[]).await?;
-        desk.send(Dialog::Clone(vmid), &[("linked", "false")])
-            .await?;
+        let linked = [("linked", "false")];
+        desk.send(Dialog::Clone(vmid, None), &linked).await?;
         desk.send(Dialog::Delete(vmid), &[]).await?;
         let mut unavailable = desk.unavailable.iter();
         let is_expected =
             |what: &String| what.starts_with("Route") || what.starts_with("BootEnvironment");
         assert!(unavailable.all(is_expected), "{:#?}", desk.unavailable);
+        Ok(())
+    })
+}
+
+#[test]
+fn disks_grow_and_workloads_are_copied() -> TestResult {
+    run(async {
+        let mut desk = Desk::new().await?;
+        let compose = "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n";
+        let stack = [
+            ("name", "shop"),
+            ("project", "web"),
+            ("compose", compose),
+            ("start", "false"),
+        ];
+        desk.send(Dialog::Create(New::Stack), &stack).await?;
+        let vmid = desk.vmid("shop")?;
+        let disk = |app: &App| {
+            let workload = app.data.workload(vmid)?;
+            workload.stack.as_ref().map(|stack| stack.disk.size_gib)
+        };
+        let size = disk(&desk.app).ok_or("no disk")?;
+        let root = whiter_core::ROOT_DISK.to_owned();
+        let same = [("size", &*size.to_string())];
+        let refused = desk.send(Dialog::GrowDisk(vmid, root.clone()), &same);
+        assert!(refused.await.is_err());
+        desk.send(Dialog::GrowDisk(vmid, root), &[]).await?;
+        assert_eq!(disk(&desk.app), Some(size + 10));
+
+        desk.send(Dialog::Snapshot(vmid), &[("name", "before")])
+            .await?;
+        let before = Dialog::Clone(vmid, Some("before".to_owned()));
+        desk.send(before, &[("name", "shop-old")]).await?;
+        desk.send(Dialog::Clone(vmid, None), &[]).await?;
+        assert!(desk.vmid("shop-old")? != desk.vmid("shop-copy")?);
+        assert!(desk.unavailable.is_empty(), "{:#?}", desk.unavailable);
+        Ok(())
+    })
+}
+
+/// What needs programs of a Linux host is only understood here.
+#[test]
+fn folders_and_the_battery_are_accepted() -> TestResult {
+    run(async {
+        let mut desk = Desk::new().await?;
+        let node = desk.app.data.nodes().first().ok_or("no host")?.name.clone();
+        let account = [("name", "ayse"), ("password", "a-long-password")];
+        desk.send(Dialog::ShareAccount(None), &account).await?;
+        let share = [("name", "films"), ("project", "web")];
+        let made = desk.send(Dialog::Share(None), &share).await;
+        // Folders of a host have other names there.
+        if let Err(err) = &made {
+            let reason = err.to_string();
+            assert!(cfg!(windows) && reason.contains("absolute"), "{reason}");
+        }
+        let films = || (node.clone(), "films".to_owned());
+        if !desk.app.data.shares.all().is_empty() {
+            let readers = [("accounts", "ayse"), ("read_only", "true")];
+            desk.send(Dialog::Share(Some(films())), &readers).await?;
+            let known = &desk.app.data.shares.all().first().ok_or("no share")?.share;
+            assert_eq!(known.accounts, ["ayse"]);
+            assert!(known.read_only);
+            let (node, name) = films();
+            desk.send(Dialog::RemoveShare(node, name), &[]).await?;
+        }
+        if !desk.app.data.share_accounts.all().is_empty() {
+            let ayse = || (node.clone(), "ayse".to_owned());
+            let password = [("password", "another-long-password")];
+            desk.send(Dialog::ShareAccount(Some(ayse())), &password)
+                .await?;
+            let (node, name) = ayse();
+            desk.send(Dialog::RemoveShareAccount(node, name), &[])
+                .await?;
+        }
+
+        desk.send(Dialog::Ups, &[("minutes", "5")]).await?;
+        let remote = [("way", "server"), ("address", "192.168.1.5")];
+        desk.send(Dialog::Ups, &remote).await?;
+        if desk
+            .app
+            .data
+            .ups
+            .value
+            .as_ref()
+            .is_some_and(|ups| ups.settings.is_some())
+        {
+            desk.send(Dialog::RemoveUps, &[]).await?;
+        }
+        let update = Dialog::InstallUpdate("99.0.0".to_owned());
+        desk.send(update, &[]).await?;
+        // The server of the tests manages no host and never asks for updates.
+        let is_expected = |one: &String| {
+            one.ends_with("the physical host is not managed by this daemon")
+                || one.ends_with("this server does not look for updates")
+        };
+        assert!(
+            desk.unavailable.iter().all(is_expected),
+            "{:#?}",
+            desk.unavailable
+        );
         Ok(())
     })
 }

@@ -13,31 +13,43 @@ use super::survey::{Key, Link, Survey, links};
 use crate::app::{self, App};
 use crate::icons::Icon;
 use crate::pages::overview::condition;
-use crate::pages::workload::{cpu_share, is_template, is_up, kind_icon, status};
+use crate::pages::workload::{cpu_share, is_template, kind_icon, status};
 use crate::say;
 use crate::theme::{self, Tokens, faded};
-use crate::ui::{CONTROL_RADIUS, Tone, Ui, share};
+use crate::ui::{CONTROL_RADIUS, RADIUS, Tone, Ui, share};
 
-/// Between the edge and what is on the map.
-const EDGE: f32 = 20.0;
+/// Room for the frame of what is chosen.
+const EDGE: f32 = 1.0;
 /// Where the columns begin, below their names.
-const TOP: f32 = 48.0;
+const TOP: f32 = 34.0;
 /// Between two things in one column.
 const GAP: f32 = 14.0;
+/// Between two hosts.
+const HOST_GAP: f32 = 16.0;
 /// The things at the side stay above this line if there is room, so that a long list of
 /// workloads does not hide them.
 const LOW: f32 = TOP + 460.0;
-const HEAD: f32 = 62.0;
-const LANE: f32 = 34.0;
+const HEAD: f32 = 52.0;
+/// The bar below the name of a host.
+const METER: f32 = 5.0;
+/// Between two parts of a host.
+const LANE_GAP: f32 = 16.0;
+const PLATE: f32 = 22.0;
 const CHIP: f32 = 36.0;
 const CHIP_GAP: f32 = 7.0;
 /// Between the frame of a host and its workloads.
-const INSET: f32 = 14.0;
+const INSET: f32 = 16.0;
+/// Something with two lines of words. A third one makes it higher.
+const BOX: f32 = 60.0;
+const WORDS: f32 = 18.0;
+/// Radius of the corners of a line, and the distance of lines side by side.
+const CORNER: f32 = 12.0;
+const BESIDE: f32 = 10.0;
 /// More than these in one place are only shown when asked for.
 const MANY: usize = 18;
 const FEW_MORE: usize = 4;
 /// What does not belong to the choice.
-const FAINT: f32 = 0.28;
+const FAINT: f32 = 0.32;
 
 pub struct Chip {
     pub vmid: u32,
@@ -49,7 +61,6 @@ pub struct Chip {
     /// Its other networks.
     ports: Vec<Color>,
     is_published: bool,
-    is_up: bool,
     is_isolated: bool,
     can_move: bool,
 }
@@ -57,8 +68,6 @@ pub struct Chip {
 /// How something on the map looks.
 enum Look {
     Outside {
-        icon: Icon,
-        color: Color,
         name: String,
         about: String,
     },
@@ -79,7 +88,7 @@ enum Look {
     Lane {
         name: String,
         count: usize,
-        port: Option<Color>,
+        color: Color,
     },
     Chip(Chip),
     /// Shows the rest of a lane.
@@ -102,17 +111,35 @@ struct Line {
     from: Key,
     to: Key,
     points: [Point; 2],
-    /// Where it goes on horizontally.
-    until: Option<f32>,
+    /// Where it goes up or down.
+    turn: f32,
     color: Color,
     is_dashed: bool,
+}
+
+impl Line {
+    /// To the right, up or down, and to the right again, with round corners.
+    fn path(&self) -> Path {
+        let [from, to] = self.points;
+        let round = CORNER.min((to.y - from.y).abs() / 2.0);
+        Path::new(|path| {
+            path.move_to(from);
+            if round >= 1.0 {
+                let down = round * (to.y - from.y).signum();
+                let (above, below) = (Point::new(self.turn, from.y), Point::new(self.turn, to.y));
+                path.line_to(above - Vector::new(round, 0.0));
+                path.quadratic_curve_to(above, above + Vector::new(0.0, down));
+                path.line_to(below - Vector::new(0.0, down));
+                path.quadratic_curve_to(below, below + Vector::new(round, 0.0));
+            }
+            path.line_to(to);
+        })
+    }
 }
 
 struct Frames {
     name: String,
     area: Rectangle,
-    /// Heights of the lines between its parts.
-    lines: Vec<f32>,
     /// Instead of workloads.
     note: Option<String>,
 }
@@ -142,9 +169,9 @@ impl Columns {
         let inner = width - 2.0 * EDGE;
         let is_narrow = inner < 900.0;
         let (first, second, gap) = if is_narrow {
-            (140.0, 172.0, 38.0)
+            (136.0, 168.0, 48.0)
         } else {
-            (164.0, 208.0, 58.0)
+            (176.0, 192.0, (inner * 0.075).clamp(56.0, 120.0))
         };
         let column = |x: f32, width: f32| {
             let place = Point::new(x.round(), TOP);
@@ -340,26 +367,25 @@ impl<'a> Scene<'a> {
                     load,
                 },
             });
-            top += HEAD;
-            let mut lines = Vec::new();
+            top += HEAD + METER;
             for (link, here) in &host.lanes {
-                lines.push(top);
+                top += LANE_GAP;
                 let key = Key::Lane(name.clone(), link.clone());
-                let port = match link {
-                    Link::Network(network) => Some(self.color_of(map, network)),
-                    _ => None,
+                let color = match link {
+                    Link::Network(network) => self.color_of(map, network),
+                    _ => self.tokens.muted,
                 };
-                let area = Size::new(column.width, LANE);
+                let area = Size::new(column.width, PLATE);
                 self.items.push(Item {
                     key: key.clone(),
                     area: Rectangle::new(Point::new(column.x, top), area),
                     look: Look::Lane {
                         name: link_name(ui, link),
                         count: here.len(),
-                        port,
+                        color,
                     },
                 });
-                top += LANE;
+                top += PLATE + 8.0;
                 let is_short = here.len() > MANY + FEW_MORE
                     && !expanded.contains(&(name.clone(), link.clone()))
                     && app.topology.search.trim().is_empty();
@@ -386,23 +412,22 @@ impl<'a> Scene<'a> {
                     let area = Rectangle::new(place, Size::new(width, CHIP));
                     self.items.push(Item { key, area, look });
                 }
-                top += rows as f32 * (CHIP + CHIP_GAP) - CHIP_GAP + INSET;
+                top += rows as f32 * (CHIP + CHIP_GAP) - CHIP_GAP;
             }
             let note = host.lanes.is_empty().then(|| say!(ui, "workloads-empty"));
             if note.is_some() {
-                lines.push(top);
-                top += 48.0;
+                top += LANE_GAP + WORDS;
             }
+            top += INSET;
             let size = Size::new(column.width, top - start);
             self.hosts.push(Frames {
                 name,
                 area: Rectangle::new(Point::new(column.x, start), size),
-                lines,
                 note,
             });
-            top += EDGE;
+            top += HOST_GAP;
         }
-        top - EDGE
+        top - HOST_GAP
     }
 
     fn chip(&self, app: &App, map: &Survey<'_>, one: &Workload) -> Chip {
@@ -424,7 +449,6 @@ impl<'a> Scene<'a> {
             tone: ui.tone(tone),
             ports: ports.collect(),
             is_published: routes.any(|known| known.route.vmid == one.vmid),
-            is_up: is_up(one),
             is_isolated: one.status == WorkloadStatus::Isolated,
             can_move: app.can_operate()
                 && map.hosts.len() > 1
@@ -442,7 +466,6 @@ impl<'a> Scene<'a> {
     /// Networks and what is outside, beside what they are connected to. Returns where the last
     /// one ends.
     fn place_sides(&mut self, ui: Ui<'_>, map: &Survey<'_>, columns: &Columns) -> f32 {
-        let tokens = self.tokens;
         let lanes_of = |scene: &Self, network: &str| {
             let hosts = map.hosts.iter();
             let lanes = hosts
@@ -452,9 +475,9 @@ impl<'a> Scene<'a> {
         };
         let first = map.hosts.first().map(|host| host.name());
         let has_way = map.ways.iter().any(|way| Some(way.host.as_str()) == first);
-        // The line of the VPN passes above the networks.
+        // The lines of the VPNs pass above the networks.
         let start = if has_way {
-            TOP + HEAD / 2.0 + 2.0 * GAP
+            TOP + map.ways.len() as f32 * (BOX + GAP)
         } else {
             TOP
         };
@@ -479,7 +502,7 @@ impl<'a> Scene<'a> {
                     (false, Some(address)) => address.to_string(),
                     (false, None) => segment_name(ui, about),
                 };
-                let height = if marks.is_empty() { 58.0 } else { 82.0 };
+                let height = if marks.is_empty() { BOX } else { BOX + WORDS };
                 let look = Look::Network {
                     name: network.name.clone(),
                     about: detail,
@@ -512,7 +535,7 @@ impl<'a> Scene<'a> {
             });
         }
 
-        let outside = Size::new(columns.outside.width, 58.0);
+        let outside = Size::new(columns.outside.width, BOX);
         let ways: Vec<_> = map
             .ways
             .iter()
@@ -528,8 +551,6 @@ impl<'a> Scene<'a> {
                 key: Key::Way(way.name.clone()),
                 area: Rectangle::new(Point::new(columns.outside.x, top), outside),
                 look: Look::Outside {
-                    icon: Icon::ShieldCheck,
-                    color: ui.tone(way.tone),
                     name: way.name.clone(),
                     about: say!(ui, "map-devices", count = way.devices),
                 },
@@ -549,75 +570,124 @@ impl<'a> Scene<'a> {
             .collect();
         for (card, top) in map.cards.iter().zip(settle(&cards, next, LOW)) {
             low = low.max(top + outside.height);
-            let (icon, about) = if card.is_tunnel {
-                (Icon::Waypoints, say!(ui, "map-other-hosts"))
+            let about = if card.is_tunnel {
+                say!(ui, "map-other-hosts")
             } else {
-                (Icon::Plug, say!(ui, "map-card"))
+                say!(ui, "map-card")
             };
             self.items.push(Item {
                 key: Key::Card(card.name.clone()),
                 area: Rectangle::new(Point::new(columns.outside.x, top), outside),
                 look: Look::Outside {
-                    icon,
-                    color: tokens.secondary,
                     name: card.name.clone(),
                     about,
                 },
             });
         }
 
-        // The lines between all of them.
+        self.lines = self.connect(ui, map, columns);
+        low.max(next - 2.0 * GAP)
+    }
+
+    /// The lines between all of them.
+    fn connect(&self, ui: Ui<'_>, map: &Survey<'_>, columns: &Columns) -> Vec<Line> {
         let mut lines = Vec::new();
-        for network in &map.networks {
-            let key = Key::Network(network.name.clone());
-            let Some(area) = self.area_of(&key) else {
+        let (outside, networks) = (columns.outside, columns.networks);
+        let first = outside.x + outside.width;
+        for way in &map.ways {
+            let (from, to) = (Key::Way(way.name.clone()), Key::Host(way.host.clone()));
+            if let (Some(start), Some(end)) = (self.area_of(&from), self.area_of(&to)) {
+                lines.push(Line {
+                    from,
+                    to,
+                    points: [right_of(start), left_of(end)],
+                    turn: f32::midpoint(first, networks.x),
+                    color: if way.tone == Tone::Ok {
+                        self.tokens.muted
+                    } else {
+                        ui.tone(way.tone)
+                    },
+                    is_dashed: true,
+                });
+            }
+        }
+        let look = |name: &str| {
+            let network = map.networks.iter().find(|one| one.name == name);
+            let is_broken = network.is_some_and(|one| one.is_broken());
+            let color = if is_broken {
+                self.tokens.err
+            } else {
+                self.color_of(map, name)
+            };
+            (color, is_broken)
+        };
+        let mut pairs = Vec::new();
+        for card in &map.cards {
+            let from = Key::Card(card.name.clone());
+            let Some(area) = self.area_of(&from) else {
                 continue;
             };
-            let color = self.color_of(map, &network.name);
-            let is_dashed = network.is_broken();
-            let (left, right) = (left_of(area), right_of(area));
-            let cards = map.cards.iter();
-            for card in cards.filter(|card| card.networks.contains(&network.name)) {
-                let from = Key::Card(card.name.clone());
-                if let Some(card) = self.area_of(&from) {
+            let ends = card.networks.iter().filter_map(|name| {
+                let to = Key::Network(name.clone());
+                Some((name, left_of(self.area_of(&to)?), to))
+            });
+            let mut ends: Vec<_> = ends.collect();
+            ends.sort_by(|(_, one, _), (_, other, _)| one.y.total_cmp(&other.y));
+            let middle = (ends.len() as f32 - 1.0) / 2.0;
+            let ends = ends
+                .into_iter()
+                .enumerate()
+                .map(|(index, (name, end, to))| {
+                    let start = right_of(area) + Vector::new(0.0, (index as f32 - middle) * BESIDE);
+                    (name, from.clone(), to, [start, end])
+                });
+            // Upwards the first one turns first, and downwards the last one. That way none of
+            // them cross.
+            let (up, down): (Vec<_>, Vec<_>) =
+                ends.partition(|(_, _, _, [start, end])| end.y < start.y);
+            pairs.extend(up);
+            pairs.extend(down.into_iter().rev());
+        }
+        let between = |from: f32, to: f32, index: usize, count: usize| {
+            from + (to - from) * (index + 1) as f32 / (count + 1) as f32
+        };
+        let count = pairs.len();
+        for (index, (name, from, to, points)) in pairs.into_iter().enumerate() {
+            let (color, is_dashed) = look(name);
+            lines.push(Line {
+                from,
+                to,
+                points,
+                turn: between(first, networks.x, index, count),
+                color,
+                is_dashed,
+            });
+        }
+        let reaching = map.networks.iter().filter_map(|network| {
+            let key = Key::Network(network.name.clone());
+            Some((network, right_of(self.area_of(&key)?), key))
+        });
+        let mut reaching: Vec<_> = reaching.collect();
+        reaching.sort_by(|(_, one, _), (_, other, _)| one.y.total_cmp(&other.y));
+        let count = reaching.len();
+        for (index, (network, start, from)) in reaching.into_iter().enumerate() {
+            let (color, is_dashed) = look(&network.name);
+            for host in &map.hosts {
+                let link = Link::Network(network.name.clone());
+                let to = Key::Lane(host.name().to_owned(), link);
+                if let Some(area) = self.area_of(&to) {
                     lines.push(Line {
-                        from,
-                        to: key.clone(),
-                        points: [right_of(card), left],
-                        until: None,
+                        from: from.clone(),
+                        to,
+                        points: [start, left_of(area)],
+                        turn: between(networks.x + networks.width, columns.hosts.x, index, count),
                         color,
                         is_dashed,
                     });
                 }
             }
-            for (lane, to) in lanes_of(self, &network.name) {
-                lines.push(Line {
-                    from: key.clone(),
-                    to,
-                    points: [right, left_of(lane)],
-                    until: None,
-                    color,
-                    is_dashed,
-                });
-            }
         }
-        for way in &map.ways {
-            let (from, to) = (Key::Way(way.name.clone()), Key::Host(way.host.clone()));
-            let (Some(start), Some(end)) = (self.area_of(&from), self.area_of(&to)) else {
-                continue;
-            };
-            let end = left_of(end);
-            lines.push(Line {
-                from,
-                to,
-                points: [right_of(start), Point::new(columns.networks.x, end.y)],
-                until: Some(end.x),
-                color: ui.tone(way.tone),
-                is_dashed: true,
-            });
-        }
-        self.lines = lines;
-        low.max(next - 2.0 * GAP)
+        lines
     }
 
     fn at(&self, pointer: Point) -> Option<&Item> {
@@ -641,6 +711,10 @@ impl<'a> Scene<'a> {
         let is_lit = self.lit.as_ref().is_none_or(|lit| lit.contains(key));
         if is_lit { 1.0 } else { FAINT }
     }
+
+    fn reach(&self, line: &Line) -> f32 {
+        self.strength(&line.from).min(self.strength(&line.to))
+    }
 }
 
 fn left_of(area: Rectangle) -> Point {
@@ -652,6 +726,18 @@ fn right_of(area: Rectangle) -> Point {
 }
 
 // Drawing
+
+const BOX_RADIUS: f32 = 12.0;
+
+/// `share` of a color on another one.
+fn mixed(color: Color, ground: Color, share: f32) -> Color {
+    let mix = |one: f32, other: f32| one * share + other * (1.0 - share);
+    Color::from_rgb(
+        mix(color.r, ground.r),
+        mix(color.g, ground.g),
+        mix(color.b, ground.b),
+    )
+}
 
 /// Draws with the same strength until something else is wanted.
 struct Pen<'f> {
@@ -698,65 +784,52 @@ impl Pen<'_> {
         self.frame.draw_svg(area, svg);
     }
 
-    fn tile(&mut self, icon: Icon, center: Point, color: Color, fill: Color) {
-        let size = Size::new(32.0, 32.0);
-        let path = Path::rounded_rectangle(
-            center - Vector::new(16.0, 16.0),
-            size,
-            CONTROL_RADIUS.into(),
-        );
-        let fill = self.shade(fill);
-        self.frame.fill(&path, fill);
-        self.icon(icon, center, 16.0, color);
+    fn dot(&mut self, center: Point, color: Color) {
+        let color = self.shade(color);
+        self.frame.fill(&Path::circle(center, 3.5), color);
     }
 
-    /// Hollow for what does not run.
-    fn dot(&mut self, center: Point, color: Color, is_hollow: bool) {
-        let color = self.shade(color);
-        if is_hollow {
-            let stroke = Stroke::default().with_color(color).with_width(1.5);
-            self.frame.stroke(&Path::circle(center, 3.4), stroke);
-        } else {
-            self.frame.fill(&Path::circle(center, 4.0), color);
-        }
+    /// Where a line crosses others, they pass below.
+    fn clear_below(&mut self, line: &Line) {
+        let gap = Stroke::default().with_color(self.tokens.canvas);
+        self.frame.stroke(&line.path(), gap.with_width(7.0));
     }
 
     fn line(&mut self, line: &Line) {
-        let [from, to] = line.points;
-        let middle = f32::midpoint(from.x, to.x);
-        let path = Path::new(|path| {
-            path.move_to(from);
-            path.bezier_curve_to(Point::new(middle, from.y), Point::new(middle, to.y), to);
-        });
-        // The dashes of all that go to the same host begin at the same place.
-        // As a part of the curves they would fill the gaps of one another.
-        let rest = line
-            .until
-            .map(|until| Path::line(to, Point::new(until, to.y)));
-        let color = self.shade(faded(line.color, 0.8));
-        let mut stroke = Stroke::default().with_color(color).with_width(1.6);
+        let color = self.shade(line.color);
+        let mut stroke = Stroke::default().with_color(color).with_width(2.0);
         if line.is_dashed {
             stroke.line_dash = LineDash {
-                segments: &[5.0, 4.0],
+                segments: &[4.0, 4.0],
                 offset: 0,
             };
         }
-        self.frame.stroke(&path, stroke);
-        if let Some(rest) = rest {
-            self.frame.stroke(&rest, stroke);
+        self.frame.stroke(&line.path(), stroke);
+    }
+
+    /// Both ends of a line, on the frames of what it connects.
+    fn ends(&mut self, line: &Line) {
+        for end in line.points {
+            self.frame.fill(&Path::circle(end, 5.5), self.tokens.canvas);
+            self.dot(end, line.color);
         }
     }
 
-    /// Name and details beside a symbol.
-    fn about(&mut self, area: Rectangle, middle: f32, name: &str, about: &str, color: Color) {
-        let left = area.x + 54.0;
-        let room = area.width - 54.0 - 10.0;
-        let name = fit(name, 13.5, theme::STRONG, room);
-        let about = fit(about, 12.5, theme::TEXT, room);
-        let strong = (13.5, theme::STRONG, self.tokens.text);
-        self.words(name, Point::new(left, middle - 9.0), strong, Side::Left);
-        let small = (12.5, theme::TEXT, color);
-        self.words(about, Point::new(left, middle + 9.0), small, Side::Left);
+    /// Lines of words, the first of which is a name.
+    fn about(&mut self, area: Rectangle, left: f32, name: &str, about: &[(&str, Color)]) {
+        let left = area.x + left;
+        let room = area.x + area.width - 12.0 - left;
+        let whole = (1 + about.len()) as f32 * WORDS;
+        let mut middle = area.center_y() - whole / 2.0 + WORDS / 2.0;
+        let name = fit(name, 14.0, theme::MEDIUM, room);
+        let strong = (14.0, theme::MEDIUM, self.tokens.text);
+        self.words(name, Point::new(left, middle), strong, Side::Left);
+        for (words, color) in about {
+            middle += WORDS;
+            let words = fit(words, 13.0, theme::TEXT, room);
+            let small = (13.0, theme::TEXT, *color);
+            self.words(words, Point::new(left, middle), small, Side::Left);
+        }
     }
 
     fn item(&mut self, item: &Item, area: Rectangle, is_chosen: bool, is_hot: bool) {
@@ -767,16 +840,9 @@ impl Pen<'_> {
             (false, false) => (tokens.platinum, 1.0),
         };
         match &item.look {
-            Look::Outside {
-                icon,
-                color,
-                name,
-                about,
-            } => {
-                self.sheet(area, 8.0, tokens.surface, edge, width);
-                let tile = Point::new(area.x + 28.0, area.center_y());
-                self.tile(*icon, tile, *color, tokens.elevated);
-                self.about(area, area.center_y(), name, about, tokens.muted);
+            Look::Outside { name, about } => {
+                self.sheet(area, BOX_RADIUS, tokens.surface, edge, width);
+                self.about(area, 14.0, name, &[(about, tokens.muted)]);
             }
             Look::Network {
                 name,
@@ -785,24 +851,21 @@ impl Pen<'_> {
                 is_broken,
                 marks,
             } => {
-                self.sheet(area, 8.0, tokens.surface, edge, width);
-                let tile = Point::new(area.x + 28.0, area.center_y());
-                let (icon, color, words) = if *is_broken {
-                    (Icon::TriangleAlert, tokens.err, tokens.err)
+                let (words, frame) = if *is_broken {
+                    (tokens.err, tokens.err)
                 } else {
-                    (Icon::Network, *color, tokens.muted)
+                    (tokens.muted, mixed(*color, tokens.surface, 0.55))
                 };
-                self.tile(icon, tile, color, faded(color, 0.16));
-                self.about(area, area.y + 29.0, name, about, words);
-                let mut left = area.x + 54.0;
-                for mark in marks {
-                    let look = (11.0, theme::MEDIUM, tokens.secondary);
-                    let size = Size::new(width_of(mark, look.0, look.1).ceil() + 12.0, 18.0);
-                    let place = Rectangle::new(Point::new(left, area.y + 54.0), size);
-                    self.sheet(place, 4.0, tokens.surface, tokens.platinum, 1.0);
-                    self.words((*mark).to_owned(), place.center(), look, Side::Center);
-                    left += size.width + 5.0;
+                let edge = if is_chosen || is_hot { edge } else { frame };
+                self.sheet(area, BOX_RADIUS, tokens.surface, edge, width);
+                let marks = marks.join(" · ");
+                let mut lines = vec![(about.as_str(), words)];
+                if !marks.is_empty() {
+                    lines.push((&marks, tokens.muted));
                 }
+                let first = area.center_y() - lines.len() as f32 * WORDS / 2.0;
+                self.dot(Point::new(area.x + 18.0, first), *color);
+                self.about(area, 32.0, name, &lines);
             }
             Look::Host {
                 name,
@@ -810,27 +873,32 @@ impl Pen<'_> {
                 state,
                 load,
             } => self.host(area, name, *tone, state, load, is_chosen || is_hot),
-            Look::Lane { name, count, port } => {
-                let middle = area.center_y() + 1.0;
-                if let Some(color) = port {
-                    let center = left_of(area);
-                    self.frame.fill(&Path::circle(center, 7.0), tokens.surface);
-                    let color = self.shade(*color);
-                    self.frame.fill(&Path::circle(center, 5.0), color);
-                }
-                let left = area.x + INSET;
-                let look = (12.5, theme::MEDIUM, tokens.secondary);
-                let room = area.width - 60.0;
-                let name = fit(name, look.0, look.1, room);
-                let end = left + width_of(&name, look.0, look.1) + 8.0;
-                self.words(name, Point::new(left, middle), look, Side::Left);
-                let look = (12.5, theme::TEXT, tokens.muted);
+            Look::Lane { name, count, color } => {
+                let look = (13.0, theme::MEDIUM, *color);
                 let count = count.to_string();
-                self.words(count, Point::new(end, middle), look, Side::Left);
+                let more = (13.0, theme::TEXT, *color);
+                let beside = width_of(&count, more.0, more.1) + 6.0;
+                let name = fit(
+                    name,
+                    look.0,
+                    look.1,
+                    area.width - 2.0 * INSET - 16.0 - beside,
+                );
+                let end = width_of(&name, look.0, look.1);
+                let left = area.x + INSET;
+                let place = Point::new(left, area.y);
+                let size = Size::new(end + beside + 16.0, area.height);
+                let plate = Path::rounded_rectangle(place, size, 6.0.into());
+                let fill = self.shade(faded(*color, 0.14));
+                self.frame.fill(&plate, fill);
+                let middle = area.center_y();
+                self.words(name, Point::new(left + 8.0, middle), look, Side::Left);
+                let end = Point::new(left + 8.0 + end + 6.0, middle);
+                self.words(count, end, more, Side::Left);
             }
             Look::Chip(chip) => self.chip(chip, area, is_chosen, is_hot),
             Look::More(name) => {
-                self.sheet(area, CONTROL_RADIUS, tokens.surface, edge, width);
+                self.sheet(area, CONTROL_RADIUS, tokens.surface, tokens.border, width);
                 let look = (13.0, theme::MEDIUM, tokens.secondary);
                 self.words(name.clone(), area.center(), look, Side::Center);
             }
@@ -847,77 +915,77 @@ impl Pen<'_> {
         is_marked: bool,
     ) {
         let tokens = self.tokens;
-        let tile = Point::new(area.x + INSET + 16.0, area.center_y());
-        self.tile(Icon::Server, tile, tokens.secondary, tokens.elevated);
-        let left = area.x + INSET + 43.0;
-        let middle = area.center_y();
+        let middle = area.y + HEAD / 2.0;
+        let mut right = area.x + area.width - INSET;
+        let mut memory = None;
+        for (name, value, share) in load.iter().rev() {
+            let color = if tokens.is_high(*share) {
+                tokens.warn
+            } else {
+                tokens.text
+            };
+            let look = (13.0, theme::MEDIUM, color);
+            self.words(value.clone(), Point::new(right, middle), look, Side::Right);
+            right -= width_of(value, look.0, look.1) + 5.0;
+            let look = (13.0, theme::TEXT, tokens.muted);
+            self.words(name.clone(), Point::new(right, middle), look, Side::Right);
+            right -= width_of(name, look.0, look.1) + 16.0;
+            memory.get_or_insert(*share);
+        }
+        if let Some(share) = memory {
+            let place = Point::new(area.x + INSET, area.y + HEAD - 3.0);
+            let whole = area.width - 2.0 * INSET;
+            let mut part = |width: f32, color: Color| {
+                let color = self.shade(color);
+                let size = Size::new(width, METER);
+                let path = Path::rounded_rectangle(place, size, (METER / 2.0).into());
+                self.frame.fill(&path, color);
+            };
+            part(whole, tokens.track);
+            if share > 0.0 {
+                part((whole * share.min(1.0)).max(METER), tokens.load(share));
+            }
+        }
+
+        let left = area.x + INSET;
+        let (dot, words) = match tone {
+            Tone::Ok => (tokens.ok, tokens.secondary),
+            Tone::Warn => (tokens.warn, tokens.warn),
+            Tone::Err => (tokens.err, tokens.err),
+            Tone::Neutral | Tone::Accent => (tokens.muted, tokens.secondary),
+        };
+        let pill = (13.0, theme::TEXT, words);
+        let beside = width_of(state, pill.0, pill.1) + 31.0;
         let color = if is_marked {
             tokens.accent
         } else {
             tokens.text
         };
-        let look = (14.0, theme::STRONG, color);
-        let room = area.width - 57.0 - if load.is_empty() { INSET } else { 190.0 };
-        let name = fit(name, look.0, look.1, room);
-        self.words(name, Point::new(left, middle - 9.0), look, Side::Left);
-        let color = match tone {
-            Tone::Ok => tokens.ok,
-            Tone::Warn => tokens.warn,
-            Tone::Err => tokens.err,
-            Tone::Neutral | Tone::Accent => tokens.muted,
-        };
-        let dot = Point::new(left + 4.0, middle + 9.0);
-        self.dot(dot, color, tone == Tone::Neutral);
-        let look = (12.5, theme::TEXT, tokens.muted);
-        let state = fit(state, look.0, look.1, room - 14.0);
-        self.words(
-            state,
-            Point::new(left + 14.0, middle + 9.0),
-            look,
-            Side::Left,
-        );
-
-        let right = area.x + area.width - INSET;
-        for (index, (name, value, share)) in load.iter().enumerate() {
-            let y = middle - 10.0 + index as f32 * 20.0;
-            self.words(name.clone(), Point::new(right - 172.0, y), look, Side::Left);
-            let value_look = (12.5, theme::MEDIUM, tokens.secondary);
-            self.words(value.clone(), Point::new(right, y), value_look, Side::Right);
-            let bar = Point::new(right - 114.0, y - 2.0);
-            let mut part = |width: f32, color: Color| {
-                let color = self.shade(color);
-                let path = Path::rounded_rectangle(bar, Size::new(width, 4.0), 2.0.into());
-                self.frame.fill(&path, color);
-            };
-            part(70.0, tokens.border);
-            if *share > 0.0 {
-                part((70.0 * share.min(1.0)).max(4.0), tokens.load(*share));
-            }
-        }
+        let look = (16.0, theme::STRONG, color);
+        let name = fit(name, look.0, look.1, right - left - beside - 14.0);
+        let end = left + width_of(&name, look.0, look.1) + 14.0;
+        self.words(name, Point::new(left, middle), look, Side::Left);
+        let place = Point::new(end, middle - 11.0);
+        let shape = Path::rounded_rectangle(place, Size::new(beside, 22.0), 11.0.into());
+        let fill = self.shade(faded(tokens.text, 0.09));
+        self.frame.fill(&shape, fill);
+        self.dot(Point::new(end + 11.5, middle), dot);
+        let words = Point::new(end + 21.0, middle);
+        self.words(state.to_owned(), words, pill, Side::Left);
     }
 
     fn chip(&mut self, chip: &Chip, area: Rectangle, is_chosen: bool, is_hot: bool) {
         let tokens = self.tokens;
-        let (edge, width) = match (is_chosen, chip.is_isolated, is_hot) {
-            (true, ..) => (tokens.accent, 2.0),
-            (_, true, _) => (faded(tokens.err, 0.7), 1.0),
-            (_, _, true) => (tokens.muted, 1.0),
-            _ => (tokens.border, 1.0),
+        let fill = match (is_hot, tokens.is_dark) {
+            (true, _) => tokens.pressed,
+            (_, true) => tokens.elevated,
+            (_, false) => tokens.canvas,
         };
-        let fill = if chip.is_up {
-            tokens.elevated
+        let (edge, width) = if is_chosen {
+            (tokens.accent, 2.0)
         } else {
-            tokens.surface
+            (Color::TRANSPARENT, 1.0)
         };
-        // Without what is behind it, even if it is faint.
-        self.sheet(
-            area,
-            CONTROL_RADIUS,
-            tokens.surface,
-            Color::TRANSPARENT,
-            1.0,
-        );
-        let fill = self.shade(fill);
         self.sheet(area, CONTROL_RADIUS, fill, edge, width);
         let middle = area.center_y();
         self.icon(
@@ -926,15 +994,15 @@ impl Pen<'_> {
             16.0,
             tokens.muted,
         );
-        let mut right = area.x + area.width - 15.0;
-        self.dot(Point::new(right, middle), chip.tone, !chip.is_up);
+        let mut right = area.x + area.width - 14.0;
+        self.dot(Point::new(right, middle), chip.tone);
         right -= 12.0;
         let color = if chip.is_isolated {
             tokens.err
         } else {
             tokens.muted
         };
-        let look = (12.5, theme::TEXT, color);
+        let look = (13.0, theme::TEXT, color);
         self.words(
             chip.value.clone(),
             Point::new(right, middle),
@@ -946,17 +1014,20 @@ impl Pen<'_> {
             self.icon(
                 Icon::Globe,
                 Point::new(right - 7.0, middle),
-                14.0,
+                16.0,
                 tokens.muted,
             );
-            right -= 22.0;
+            right -= 24.0;
         }
         for color in &chip.ports {
-            self.dot(Point::new(right - 4.0, middle), *color, false);
-            right -= 14.0;
+            // Hollow, because it is not a state.
+            let port = Path::circle(Point::new(right - 4.0, middle), 3.0);
+            let stroke = Stroke::default().with_color(self.shade(*color));
+            self.frame.stroke(&port, stroke.with_width(2.0));
+            right -= 15.0;
         }
         let left = area.x + 35.0;
-        let look = (13.0, theme::MEDIUM, tokens.text);
+        let look = (14.0, theme::MEDIUM, tokens.text);
         let name = fit(&chip.name, look.0, look.1, right - left);
         self.words(name, Point::new(left, middle), look, Side::Left);
     }
@@ -965,36 +1036,34 @@ impl Pen<'_> {
 impl Scene<'_> {
     fn draw_all(&self, frame: &mut Frame) {
         let tokens = self.tokens;
-        let size = frame.size();
-        let mut y = 12.0;
-        while y < size.height {
-            let mut x = 12.0;
-            while x < size.width {
-                frame.fill_rectangle(Point::new(x, y), Size::new(1.5, 1.5), tokens.border);
-                x += 22.0;
-            }
-            y += 22.0;
-        }
         let mut pen = Pen {
             frame,
             tokens,
             strength: 1.0,
         };
         for (x, name, count) in &self.titles {
-            let look = (13.0, theme::MEDIUM, tokens.secondary);
-            // The dots do not go through the words.
-            let whole = width_of(name, look.0, look.1) + width_of(count, look.0, look.1) + 16.0;
-            let place = Point::new(x - 4.0, 14.0);
-            let size = Size::new(whole, 20.0);
-            pen.frame.fill_rectangle(place, size, tokens.surface);
-            let end = x + width_of(name, look.0, look.1) + 7.0;
-            pen.words(name.clone(), Point::new(*x, 24.0), look, Side::Left);
+            let look = (13.0, theme::MEDIUM, tokens.muted);
+            let end = x + width_of(name, look.0, look.1) + 6.0;
+            pen.words(name.clone(), Point::new(*x, 12.0), look, Side::Left);
             let look = (13.0, theme::TEXT, tokens.muted);
-            pen.words(count.clone(), Point::new(end, 24.0), look, Side::Left);
+            pen.words(count.clone(), Point::new(end, 12.0), look, Side::Left);
         }
-        for line in &self.lines {
-            pen.strength = self.strength(&line.from).min(self.strength(&line.to));
-            pen.line(line);
+        // The lines of one network do not pass below each other.
+        for same in self.lines.chunk_by(|one, other| one.color == other.color) {
+            let (dashed, whole): (Vec<_>, Vec<_>) = same.iter().partition(|line| line.is_dashed);
+            for line in &whole {
+                pen.clear_below(line);
+            }
+            for line in whole {
+                pen.strength = self.reach(line);
+                pen.line(line);
+            }
+            // The gaps of dashed ones would not fit each other.
+            for line in dashed {
+                pen.clear_below(line);
+                pen.strength = self.reach(line);
+                pen.line(line);
+            }
         }
         for host in &self.hosts {
             let key = Key::Host(host.name.clone());
@@ -1002,18 +1071,13 @@ impl Scene<'_> {
             let edge = if self.chosen.as_ref() == Some(&key) {
                 (tokens.accent, 2.0)
             } else {
-                (tokens.platinum, 1.0)
+                (tokens.border, 1.0)
             };
-            pen.sheet(host.area, 10.0, tokens.surface, edge.0, edge.1);
-            let line = pen.shade(tokens.border);
-            for y in &host.lines {
-                let place = Point::new(host.area.x + 1.0, *y);
-                let size = Size::new(host.area.width - 2.0, 1.0);
-                pen.frame.fill_rectangle(place, size, line);
-            }
-            if let (Some(note), Some(y)) = (&host.note, host.lines.first()) {
-                let look = (12.5, theme::TEXT, tokens.muted);
-                let place = Point::new(host.area.x + INSET, y + 24.0);
+            pen.sheet(host.area, RADIUS, tokens.surface, edge.0, edge.1);
+            if let Some(note) = &host.note {
+                let look = (14.0, theme::TEXT, tokens.muted);
+                let below = HEAD + METER + LANE_GAP + WORDS / 2.0;
+                let place = Point::new(host.area.x + INSET, host.area.y + below);
                 pen.words(note.clone(), place, look, Side::Left);
             }
         }
@@ -1021,6 +1085,13 @@ impl Scene<'_> {
             pen.strength = self.strength(&item.key);
             let is_chosen = self.chosen.as_ref() == Some(&item.key);
             pen.item(item, item.area, is_chosen, false);
+        }
+        // Lines share their ends, so that those of the clear ones come last.
+        let (clear, faint): (Vec<_>, Vec<_>) =
+            (self.lines.iter()).partition(|line| self.reach(line) >= 1.0);
+        for line in faint.into_iter().chain(clear) {
+            pen.strength = self.reach(line);
+            pen.ends(line);
         }
     }
 }
@@ -1160,7 +1231,7 @@ impl canvas::Program<app::Message> for Hand<'_> {
         if let Some(chip) = self.dragged(held) {
             if let Some(host) = self.target(chip, pointer) {
                 let fill = faded(tokens.accent, 0.08);
-                pen.sheet(host.area, 10.0, fill, tokens.accent, 2.0);
+                pen.sheet(host.area, RADIUS, fill, tokens.accent, 2.0);
             }
             let size = Size::new(240.0, CHIP);
             let place = pointer - Vector::new(24.0, CHIP / 2.0);
@@ -1169,9 +1240,12 @@ impl canvas::Program<app::Message> for Hand<'_> {
             && scene.chosen.as_ref() != Some(&item.key)
         {
             let (area, radius) = match &item.look {
-                Look::Host { .. } => (item.area, 10.0),
+                Look::Host { name, .. } => {
+                    let host = scene.hosts.iter().find(|host| host.name == *name);
+                    (host.map_or(item.area, |host| host.area), RADIUS)
+                }
                 Look::Chip(_) | Look::More(_) => (item.area, CONTROL_RADIUS),
-                _ => (item.area, 8.0),
+                _ => (item.area, BOX_RADIUS),
             };
             pen.sheet(area, radius, Color::TRANSPARENT, tokens.muted, 1.0);
         }

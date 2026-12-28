@@ -2,12 +2,13 @@
 
 [English](Notifications.md)
 
-WhiteR VE bir sorun olunca haber verir: telefonda, masaüstü uygulamasında, komut satırında ve Telegram gibi hizmetlerle.
+WhiteR VE bir sorun olunca haber verir: telefonda, masaüstü uygulamasında, komut satırında, e-postayla ve Telegram gibi hizmetlerle.
 
 | Neyi haber verir | |
 | --- | --- |
 | Sunucular | Sunucu artık yanıt vermiyor veya yeniden yanıt veriyor |
 | Disk ve depolama | Disk bozulduğunu bildiriyor, depolama havuzuna ulaşılamıyor |
+| Elektrik | [Elektrik kesildi](Elektrik-Kesintisi.md), geri geldi veya sunucu kapanıyor |
 | Uyarı kuralları | İşlemci, sıcaklık veya dolu alan yeterince uzun süre sınırınızın üstünde kaldı; normale dönünce de haber verir |
 | İş yükleri | Çalışması gereken bir şey durdu ve yeniden başlatılamadı |
 | Yedekler | Planlı yedek, ikinci depoya kopyası veya testi başarısız oldu |
@@ -39,6 +40,17 @@ whiterctl notices --follow    # yenileri de geldikçe
 ```
 
 Programlar `GET /api/v1/notices?after=<son numara>&wait=300` adresini sorar; yeni bir şey olur olmaz yanıt gelir. Bunun anahtarı `whiterctl tokens create izleme --scope notices` ile alınır.
+
+## E-postayla
+
+Sunucu bildirimleri sizin bir e-posta hesabınızla gönderir. Masaüstü uygulamasında **Ayarlar > Uyarılar ve enerji** altında, web arayüzünde ve telefonda ayarlardadır. Komut satırıyla:
+
+```bash
+whiterctl mail set --host smtp.gmail.com --username ben@gmail.com --from ben@gmail.com --to ben@gmail.com
+whiterctl mail test
+```
+
+Google ve Microsoft normal parola yerine uygulama parolası ister. Parola kasada saklanır. **Yalnızca acil olanlar** (`--critical-only`) iyi haberleri ve küçük şeyleri göndermez. Kümede her bildirimi tek bir sunucu gönderir.
 
 ## Telegram, Discord, Slack, ntfy, Gotify
 

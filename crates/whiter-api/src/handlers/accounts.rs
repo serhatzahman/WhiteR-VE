@@ -44,6 +44,19 @@ pub(crate) struct LoginResponse {
     user: UserPublicView,
 }
 
+impl LoginResponse {
+    /// Lets somebody in whose identity has been proved.
+    pub(crate) fn new(state: &AppState, user: &UserAccount) -> Result<Self, ApiError> {
+        let (access_token, expires_in_secs) = state.jwt.issue_token(user)?;
+        Ok(Self {
+            access_token,
+            token_type: "Bearer",
+            expires_in_secs,
+            user: UserPublicView::from(user),
+        })
+    }
+}
+
 pub(crate) async fn login(
     State(state): State<AppState>,
     request: RequestMeta,
@@ -73,13 +86,7 @@ pub(crate) async fn login(
     state.runtime.login_limiter.reset(&key);
     state.audit_login(&user.username, &request, via_mcp, true)?;
 
-    let (access_token, expires_in_secs) = state.jwt.issue_token(&user)?;
-    Ok(Json(LoginResponse {
-        access_token,
-        token_type: "Bearer",
-        expires_in_secs,
-        user: UserPublicView::from(&user),
-    }))
+    Ok(Json(LoginResponse::new(&state, &user)?))
 }
 
 /// Returns `None` for every kind of wrong credential. The caller must not report which one it
@@ -354,6 +361,97 @@ pub(crate) async fn create_user(
         })
         .await;
         scope.finish(result)
+    })
+    .await
+}
+
+pub(crate) async fn list_users(
+    State(state): State<AppState>,
+    auth: AuthContext,
+) -> Result<Json<Vec<UserPublicView>>, ApiError> {
+    auth.require_admin()?;
+    auth.require_person()?;
+    let mut users = state.store.list_users()?;
+    users.sort_by(|a, b| a.username.cmp(&b.username));
+    Ok(Json(users.iter().map(UserPublicView::from).collect()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UserAccess {
+    role: UserRole,
+    allowed_projects: Vec<String>,
+    #[serde(default)]
+    disabled: bool,
+}
+
+/// Begins a change of somebody else's account. One's own could otherwise be the last one that can
+/// change anything.
+fn begin_user_change(
+    state: &AppState,
+    auth: &AuthContext,
+    action: &'static str,
+    username: &str,
+) -> Result<AuditScope, ApiError> {
+    let target = format!("user/{username}");
+    let permission = auth.require_admin().and_then(|()| auth.require_person());
+    state.audit_denial(auth, "*", action, &target, permission)?;
+    if username == auth.username {
+        return Err(ApiError::Conflict(
+            "administrators cannot change their own account here".to_owned(),
+        ));
+    }
+    AuditScope::begin(state, auth, "*", action, &target)
+}
+
+pub(crate) async fn put_user(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(username): Path<String>,
+    Json(access): Json<UserAccess>,
+) -> Result<Json<UserPublicView>, ApiError> {
+    let username = normalize_username(&username)?;
+    for project in access.allowed_projects.iter().filter(|name| *name != "*") {
+        validate_project_id(project)?;
+    }
+    let scope = begin_user_change(&state, &auth, "user.change", &username)?;
+    let (role, projects) = (access.role, access.allowed_projects);
+    let changed = state
+        .store
+        .set_user_access(&username, role, projects, access.disabled);
+    scope.finish(
+        changed
+            .map(|user| Json(UserPublicView::from(&user)))
+            .map_err(ApiError::from),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResetUserRequest {
+    password: Zeroizing<String>,
+    /// For people who have lost their phone.
+    #[serde(default)]
+    forget_second_factor: bool,
+}
+
+/// Gives somebody a password for one login, after which they have to choose their own.
+pub(crate) async fn reset_user(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(username): Path<String>,
+    Json(req): Json<ResetUserRequest>,
+) -> Result<Json<UserPublicView>, ApiError> {
+    let username = normalize_username(&username)?;
+    let scope = begin_user_change(&state, &auth, "user.reset", &username)?;
+    detached(async move {
+        let store = state.store.clone();
+        let result = run_blocking(&state.runtime.crypto_permits, move || {
+            let hash = hash_password_argon2id(&req.password)?;
+            Ok(store.reset_user(&username, hash, req.forget_second_factor)?)
+        })
+        .await;
+        scope.finish(result.map(|user| Json(UserPublicView::from(&user))))
     })
     .await
 }

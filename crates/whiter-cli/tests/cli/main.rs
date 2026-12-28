@@ -280,6 +280,18 @@ fn a_workload_goes_back_to_a_snapshot() -> TestResult {
             known.contains("before the update") && known.contains("stopped"),
             "{known}"
         );
+        let clone = ["vm", "clone", "211", "212", "copy", "--snapshot", "first"];
+        let cloned = desk.run(&clone).await?;
+        assert!(cloned.contains("212 is a copy of 211"), "{cloned}");
+        let grow = ["vm", "grow", "212", "--size", "70"];
+        let grown = desk.run(&grow).await?;
+        assert!(grown.contains("of 212 has 70 GiB"), "{grown}");
+        assert!(
+            desk.fail(&["vm", "grow", "212", "--size", "1"])
+                .await?
+                .contains("smaller")
+        );
+        desk.run(&["vm", "delete", "212", "--yes"]).await?;
         let restore = ["snapshots", "restore", "211", "first"];
         // Nobody can be asked here.
         assert!(desk.fail(&restore).await?.contains("--yes"));

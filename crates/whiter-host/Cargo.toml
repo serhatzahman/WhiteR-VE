@@ -9,6 +9,7 @@ description = "The physical host: power, sensors, disks, boot environments, and 
 whiter-core = { path = "../whiter-core" }
 whiter-ha = { path = "../whiter-ha" }
 async-trait.workspace = true
+rand.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -17,9 +18,11 @@ sha2.workspace = true
 tokio.workspace = true
 toml.workspace = true
 tracing.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["ioctl"] }
+rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

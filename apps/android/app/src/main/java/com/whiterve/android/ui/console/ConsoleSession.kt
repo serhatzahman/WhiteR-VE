@@ -25,6 +25,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +47,7 @@ val NO_KEYS = HeldKeys(control = false, alt = false, shift = false, system = fal
 abstract class ConsoleSession(
     protected val context: Context,
     val title: String,
-    private val scope: CoroutineScope,
+    protected val scope: CoroutineScope,
 ) {
     var phase by mutableStateOf<ConsolePhase>(ConsolePhase.Connecting)
         protected set
@@ -201,31 +203,56 @@ class PictureSession(
     /** Characters that nobody can type on the keyboard of the guest. */
     var missing by mutableStateOf<String?>(null)
 
+    /** What was copied in the guest last. */
+    var copied by mutableStateOf<String?>(null)
+        private set
+
+    var hasSound by mutableStateOf(false)
+        private set
+
+    private var speaker: Job? = null
+
     /** Remembers a certificate that someone has compared. */
     var onTrust: (String) -> Unit = {}
 
+    fun turnSound(isOn: Boolean) {
+        hasSound = isOn
+        speaker?.cancel()
+        val opened = console
+        speaker = if (isOn && opened != null) scope.launch { opened.playSound() } else null
+    }
+
     override suspend fun show(): String? = open(watcher).use { opened ->
         console = opened
-        var seen = 0uL
-        var isWhole = true
+        turnSound(hasSound)
+        val clipboard = scope.launch {
+            while (true) copied = opened.copied(copied) ?: break
+        }
         try {
-            while (true) {
-                when (val status = opened.wait(seen)) {
-                    is ScreenStatus.Live -> {
-                        seen = status.revision
-                        val frame = withContext(Dispatchers.Default) { opened.takePicture(isWhole) }
-                        frame?.let(::draw)
-                        isWhole = false
-                        phase = ConsolePhase.Live
-                    }
-                    is ScreenStatus.Ended -> return status.reason
-                    is ScreenStatus.Connecting -> delay(16.milliseconds)
-                }
-            }
+            watch(opened)
         } finally {
             console = null
+            // They must not use it any more once it is closed.
+            withContext(NonCancellable) { listOfNotNull(clipboard, speaker).forEach { it.cancelAndJoin() } }
         }
-        @Suppress("UNREACHABLE_CODE") null
+    }
+
+    private suspend fun watch(opened: ScreenConsole): String? {
+        var seen = 0uL
+        var isWhole = true
+        while (true) {
+            when (val status = opened.wait(seen)) {
+                is ScreenStatus.Live -> {
+                    seen = status.revision
+                    val frame = withContext(Dispatchers.Default) { opened.takePicture(isWhole) }
+                    frame?.let(::draw)
+                    isWhole = false
+                    phase = ConsolePhase.Live
+                }
+                is ScreenStatus.Ended -> return status.reason
+                is ScreenStatus.Connecting -> delay(16.milliseconds)
+            }
+        }
     }
 
     private fun draw(frame: Frame) {
@@ -263,5 +290,9 @@ class PictureSession(
         console?.press(key, takeHeld(with))
     }
 
-    override fun paste(text: String) = type(text)
+    /** Writes it, and gives it to the clipboard for characters that the keyboard does not have. */
+    override fun paste(text: String) {
+        console?.copy(text)
+        type(text)
+    }
 }

@@ -227,6 +227,26 @@ impl StorageBackend for LvmThin {
         self.remove(&Self::companion(name, snapshot)).await
     }
 
+    async fn open_snapshot(&self, name: &str, snapshot: &str, view: &str) -> CoreResult<Volume> {
+        self.clone_linked(&Self::companion(name, snapshot), view)
+            .await?;
+        Ok(self.volume(view))
+    }
+
+    async fn grow(&self, name: &str, bytes: u64) -> CoreResult<()> {
+        let fields = self.report("lv_size", name).await?;
+        let size = fields.first().and_then(|size| size.parse::<u64>().ok());
+        let size =
+            size.ok_or_else(|| CoreError::Hypervisor("unexpected output of lvs".to_owned()))?;
+        if size >= bytes {
+            return Ok(());
+        }
+        let (size, full_name) = (format!("{bytes}b"), self.full_name(name));
+        lvm("lvextend", &["--yes", "--quiet", "-L", &size, &full_name])
+            .await
+            .map(|_| ())
+    }
+
     async fn usage(&self) -> CoreResult<(u64, u64)> {
         let fields = self.report("lv_size,data_percent", &self.thin_pool).await?;
         let [size, used_percent] = fields.as_slice() else {

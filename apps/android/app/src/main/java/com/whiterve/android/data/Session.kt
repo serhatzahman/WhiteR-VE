@@ -10,12 +10,16 @@ import com.whiterve.android.bridge.AccessToken
 import com.whiterve.android.bridge.AlertItem
 import com.whiterve.android.bridge.Approval
 import com.whiterve.android.bridge.BackupRepository
+import com.whiterve.android.bridge.Battery
 import com.whiterve.android.bridge.BridgeException
 import com.whiterve.android.bridge.Change
 import com.whiterve.android.bridge.Cluster
 import com.whiterve.android.bridge.ClusterState
+import com.whiterve.android.bridge.ConnectedAccount
+import com.whiterve.android.bridge.DriveAccount
 import com.whiterve.android.bridge.Health
 import com.whiterve.android.bridge.Host
+import com.whiterve.android.bridge.Mail
 import com.whiterve.android.bridge.NetworkItem
 import com.whiterve.android.bridge.Pool
 import com.whiterve.android.bridge.PowerUse
@@ -23,6 +27,8 @@ import com.whiterve.android.bridge.RecoveryItem
 import com.whiterve.android.bridge.Profile
 import com.whiterve.android.bridge.Publication
 import com.whiterve.android.bridge.Role
+import com.whiterve.android.bridge.ServerVersion
+import com.whiterve.android.bridge.SharedFolder
 import com.whiterve.android.bridge.Status
 import com.whiterve.android.bridge.StoreApp
 import com.whiterve.android.bridge.StoreInstallation
@@ -31,6 +37,7 @@ import com.whiterve.android.bridge.Tailnet
 import com.whiterve.android.bridge.TaskItem
 import com.whiterve.android.bridge.TunnelItem
 import com.whiterve.android.bridge.Usage
+import com.whiterve.android.bridge.User
 import com.whiterve.android.bridge.WorkState
 import com.whiterve.android.bridge.WorkloadItem
 import java.util.EnumSet
@@ -61,6 +68,11 @@ class Part<T : Any> {
         problem = reason
     }
 
+    fun forget() {
+        value = null
+        problem = null
+    }
+
     fun change(change: (T) -> T) {
         value = value?.let(change)
     }
@@ -68,7 +80,7 @@ class Part<T : Any> {
 
 enum class Topic {
     STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, PUBLICATIONS, TOKENS, REPOSITORIES,
-    RECOVERIES, ALERTS, APPS, INSTALLED;
+    RECOVERIES, ALERTS, APPS, INSTALLED, USERS, PROVIDER, CONNECTED, FOLDERS, DRIVE_ACCOUNTS, MAIL, BATTERY, VERSION;
 
     companion object {
         val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS)
@@ -76,6 +88,9 @@ enum class Topic {
         val MAP = NETWORK + setOf(STATE, WORKLOADS, PUBLICATIONS, HEALTH)
         val BACKUPS = setOf(REPOSITORIES, RECOVERIES, WORKLOADS)
         val HOSTS = setOf(STATE, WORKLOADS, HEALTH, ENERGY)
+
+        /** What is different on every host. */
+        val HOST = setOf(HEALTH, BATTERY, VERSION)
     }
 }
 
@@ -107,6 +122,27 @@ class Session(
     val alerts = Part<List<AlertItem>>()
     val apps = Part<List<StoreApp>>()
     val installed = Part<List<StoreInstallation>>()
+    val users = Part<List<User>>()
+
+    /** Who else can let people in, or nothing. */
+    val provider = Part<String>()
+    val connected = Part<List<ConnectedAccount>>()
+    val folders = Part<List<SharedFolder>>()
+    val driveAccounts = Part<List<DriveAccount>>()
+    val mail = Part<Mail>()
+    val battery = Part<Battery>()
+    val version = Part<ServerVersion>()
+
+    /** The host that someone looks at, or `null` for the one that is connected. */
+    var host by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun lookAt(other: String) {
+        host = other
+        // What was known is about another one.
+        listOf(health, battery, version).forEach(Part<*>::forget)
+        refresh(Topic.HOST)
+    }
 
     /** `null` until the first attempt has ended. */
     var isLive by mutableStateOf<Boolean?>(null)
@@ -114,8 +150,9 @@ class Session(
     val usage = mutableStateMapOf<UInt, Usage>()
     private val load = mutableStateMapOf<String, Host>()
 
-    /** CPU of the cluster in percent, the latest one last. */
+    /** Load of the cluster in percent, the latest one last. */
     val cpuHistory = mutableStateListOf<Float>()
+    val memoryHistory = mutableStateListOf<Float>()
 
     val canOperate get() = saved.role != Role.READ_ONLY
     val isAdmin get() = saved.role == Role.ADMIN
@@ -170,7 +207,7 @@ class Session(
         Topic.APPROVALS -> approvals.load { approvals() }
         Topic.TASKS -> tasks.load { tasks() }
         Topic.POOLS -> pools.load { pools(null) }
-        Topic.HEALTH -> health.load { health(null) }
+        Topic.HEALTH -> health.load { health(host) }
         Topic.ENERGY -> energy.load { energy() }
         Topic.TAILNET -> tailnet.load { tailnet(null) }
         Topic.TUNNELS -> tunnels.load { tunnels() }
@@ -182,6 +219,14 @@ class Session(
         Topic.ALERTS -> alerts.load { alerts() }
         Topic.APPS -> apps.load { apps() }
         Topic.INSTALLED -> installed.load { installedApps() }
+        Topic.USERS -> users.load { users() }
+        Topic.PROVIDER -> provider.load { signInProvider().orEmpty() }
+        Topic.CONNECTED -> connected.load { connectedAccounts() }
+        Topic.FOLDERS -> folders.load { folders() }
+        Topic.DRIVE_ACCOUNTS -> driveAccounts.load { driveAccounts() }
+        Topic.MAIL -> mail.load { mail() }
+        Topic.BATTERY -> battery.load { battery(host) }
+        Topic.VERSION -> version.load { version(host) }
     }
 
     private suspend fun <T : Any> Part<T>.load(ask: suspend Cluster.() -> T) {
@@ -254,8 +299,12 @@ class Session(
                 usage.keys.retainAll(change.usage.map { it.vmid }.toSet())
                 change.usage.forEach { usage[it.vmid] = it }
                 if (change.hosts.isNotEmpty()) {
+                    val total = change.hosts.sumOf { it.memoryTotal.toLong() }.coerceAtLeast(1)
                     cpuHistory += change.hosts.map { it.cpuPct }.average().toFloat()
-                    if (cpuHistory.size > HISTORY) cpuHistory.removeRange(0, cpuHistory.size - HISTORY)
+                    memoryHistory += change.hosts.sumOf { it.memoryUsed.toLong() } * 100f / total
+                    for (history in listOf(cpuHistory, memoryHistory)) {
+                        if (history.size > HISTORY) history.removeRange(0, history.size - HISTORY)
+                    }
                 }
             }
             is Change.Status -> {

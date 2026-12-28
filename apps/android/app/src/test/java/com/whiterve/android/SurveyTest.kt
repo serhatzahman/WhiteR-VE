@@ -34,6 +34,7 @@ class SurveyTest {
         disks = emptyList(),
         networks = networks,
         usesHostNetwork = usesHost,
+        compose = null,
     )
 
     private fun host(name: String) = Host(name, true, false, false, 0f, 0u, 0u, 0f, 100u, null)

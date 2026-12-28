@@ -113,6 +113,9 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
     if let Err(err) = state.refresh_firewall().await {
         error!(error = %err, "failed to set up the firewall, workloads that have one cannot start");
     }
+    if let Err(err) = state.serve_shares().await {
+        error!(error = %err, "the network drives are not available");
+    }
     state
         .resume_recoveries()
         .await
@@ -287,6 +290,7 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
     state.network = network;
     state.proxy = Some(Arc::new(proxy));
     state.host = Some(host);
+    state.updates = args.updates()?.map(Arc::new);
     if let Some(node) = node {
         state.node = node;
     }
@@ -341,6 +345,8 @@ fn open_host(args: &DaemonArgs) -> (Arc<dyn HostOsAdapter>, Arc<dyn HostControl>
         let host = Arc::new(whiter_host::LinuxHost::new(whiter_host::LinuxHostConfig {
             data_dir: args.data_dir.clone(),
             fallback_name: "whiter-node-01".to_owned(),
+            shares: args.share_config(),
+            ups_dir: args.runtime_dir.join("ups"),
         }));
         return (Arc::clone(&host) as _, host);
     }

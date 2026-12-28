@@ -11,6 +11,9 @@ use crate::actions::{ActionWatcher, CONSENT};
 use crate::keys::{HeldKeys, Keyboard, SpecialKey};
 use crate::{BridgeError, Cluster};
 
+/// Samples per second of [`ScreenConsole::take_sound`].
+const SOUND_RATE: u32 = 48_000;
+
 /// A guest that offers its desktop, without the cluster in between.
 #[derive(Clone, uniffi::Record)]
 pub struct RemoteDesktop {
@@ -144,6 +147,40 @@ impl ScreenConsole {
             }
         }
         missing
+    }
+
+    /// Whether the guest sends its sound, which it does not in the beginning.
+    pub fn listen(&self, is_on: bool) {
+        self.0.send(ScreenInput::Sound(is_on));
+    }
+
+    /// The next 20 ms of sound with [`SOUND_RATE`]: 16 bits for the left, then for the right, with
+    /// the low byte first. Empty if there is nothing to hear.
+    pub fn take_sound(&self) -> Vec<u8> {
+        let mut samples = [[0; 2]; SOUND_RATE as usize / 50];
+        if !self.0.screen.sound.play(SOUND_RATE, &mut samples) {
+            return Vec::new();
+        }
+        let bytes = samples.iter().flatten().flat_map(|half| half.to_le_bytes());
+        bytes.collect()
+    }
+
+    /// Waits until something else than `known` was copied in the guest. `None` once it has ended.
+    pub async fn copied(&self, known: Option<String>) -> Option<String> {
+        let mut state = self.0.screen.watch();
+        loop {
+            let now = state.borrow_and_update().clone();
+            match now.clipboard {
+                Some(text) if known.as_deref() != Some(&*text) => return Some(text.to_string()),
+                _ if matches!(now.phase, ScreenPhase::Ended(_)) => return None,
+                _ => state.changed().await.ok()?,
+            }
+        }
+    }
+
+    /// Gives the text to the clipboard of the guest, which needs an agent for that.
+    pub fn copy(&self, text: String) {
+        self.0.send(ScreenInput::Clipboard(text));
     }
 
     /// Asks the guest for another size. Not every guest can follow.

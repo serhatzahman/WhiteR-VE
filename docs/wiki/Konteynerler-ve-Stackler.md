@@ -25,13 +25,16 @@ Stack, bir Compose dosyasını Podman ile çalıştırır.
 
 - Yeni sürüm yüklenirken önce imajlar indirilir; indirme başarısız olursa hiçbir şey değişmez. Sonra yalnızca farklı olan servisler yenilenir. Birimler (volume) korunur.
 - Desteklenenler: imaj, komut, ortam değişkenleri, portlar, adlandırılmış birimler, `tmpfs`, ağlar, sağlık denetimi, koşullu bağımlılık, yeniden başlatma kuralı, sınırlar ve dış gizli bilgiler.
+- [Paylaşılan klasörler](Paylasilan-Klasorler.md#uygulamalarda) dış birim olarak kullanılır.
 - Sunucuya uzanan her şey nedeni yazılarak reddedilir: klasör bağlama, `privileged`, sunucu ad alanları, aygıtlar. `build` de desteklenmez.
-- Stack'ler birbirine yalnızca yayımlanan portlardan ulaşabilir. 1024'ün altındaki portlar yayımlanamaz.
+- Stack'ler birbirine yalnızca yayımlanan portlardan ulaşabilir. 1024'ün altındaki portlar yayımlanamaz; yalnızca `--stack-service-port` ile izin verilenler açılır (varsayılan: DNS için 53 ve 853).
 - İmajlar yalnızca `--registry` ile izin verilen kaynaklardan gelir. `podman save` veya `docker save` arşivleri de kütüphaneye yüklenebilir.
 
 ## Yönetim
 
 - İşlemci ve bellek sınırı çalışırken değişir.
+- **Diski büyüt** veya `whiterctl workloads grow 300 --size 80`, konteyner ya da stack kapalıyken diskini büyütür. Alan bir sonraki açılışta kullanılır.
+- **Kopyala**, kapalı bir konteyneri ya da stack'i kopyalar; bir [anlık görüntüsünü](Anlik-Goruntu-ve-Grafikler.md) çalışırken de kopyalayabilir: `whiterctl workloads clone 300 310 shop-deneme`. [Mağazadaki](Uygulamalar.md) uygulamalar boş port alır. Diğer stack'lerde portları gösterilen Compose dosyasında değiştirin.
 - Günlükler, kullanım ve kabuk uygulamalardan açılır. Kabuk açmak onay ister. Denetim kaydı ne zaman açılıp kapandığını yazar, yazılanları yazmaz.
 - **Yalıt** ağı anında keser, süreçler inceleme için çalışmaya devam eder.
 
@@ -42,5 +45,8 @@ Stack, bir Compose dosyasını Podman ile çalıştırır.
 - Podman, stack'in gizli bilgilerini stack'in diskinde okunabilir tutar. Önemliyse diski şifreleyin.
 - Stack'in ağlarını değiştirmek bütün konteynerlerini yeniler.
 - Havuz dolarsa konteynerler disk hatası alır. Bunun için uyarı kuralı ekleyin.
-- Konteynerler henüz kopyalanamaz, başka havuza taşınamaz ve büyütülemez. Klasör türündeki havuzlarda [anlık görüntü](Anlik-Goruntu-ve-Grafikler.md) için kapalı olmaları gerekir.
+- Konteynerler henüz başka havuza taşınamaz. Klasör türündeki havuzlarda [anlık görüntü](Anlik-Goruntu-ve-Grafikler.md) için kapalı olmaları gerekir.
+- Diskler sonradan küçültülemez. Şifreli diskler kopyalanamaz.
+- Stack kopyası imajlarını yeniden indirir ve aslıyla aynı paylaşılan klasörleri okur.
+- [Paylaşılan klasör](Paylasilan-Klasorler.md) kullanan stack başka sunucuya taşınamaz.
 - Gerçek bir tailnet'e katılma yalnızca Tailscale yerine geçen bir programla denendi.

@@ -4,23 +4,27 @@
 //! gets finished values to show, and says what a person wants to happen.
 
 mod actions;
+mod browser;
 mod cluster;
 mod keys;
 mod live;
+mod manage;
 mod models;
 mod notices;
 mod screen;
 mod terminal;
 
-use whiter_client::ClientError;
+use whiter_client::{ClientError, NoApproval};
 use whiter_console::ConsoleError;
 
 pub use crate::actions::{Action, ActionWatcher, NewWorkload, WorkloadSource};
+pub use crate::browser::{BrowserLogin, begin_browser_login};
 pub use crate::cluster::{
     Cluster, Login, Profile, TunnelAccess, check_tunnel, log_in, parse_addresses, resume,
 };
 pub use crate::keys::{HeldKeys, Keyboard, SpecialKey};
 pub use crate::live::{Change, LiveFeed};
+pub use crate::manage::*;
 pub use crate::models::*;
 pub use crate::notices::{Happening, News, NoticeAccess, NoticeItem, Urgency};
 pub use crate::screen::{Frame, RemoteDesktop, ScreenConsole, ScreenStatus};
@@ -29,6 +33,27 @@ pub use crate::terminal::{
 };
 
 uniffi::setup_scaffolding!();
+
+/// What has become of a request for approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Verdict {
+    Denied,
+    /// The same request was already carried out.
+    Used,
+    Expired,
+    Unanswered,
+}
+
+impl From<NoApproval> for Verdict {
+    fn from(reason: NoApproval) -> Self {
+        match reason {
+            NoApproval::Denied => Self::Denied,
+            NoApproval::Used => Self::Used,
+            NoApproval::Expired => Self::Expired,
+            NoApproval::Unanswered => Self::Unanswered,
+        }
+    }
+}
 
 /// Why something did not work.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -43,9 +68,8 @@ pub enum BridgeError {
     ChangedCertificate,
     #[error("the server cannot be reached: {reason}")]
     Unreachable { reason: String },
-    /// Nobody has approved it, or someone has refused.
-    #[error("not approved: {reason}")]
-    NotApproved { reason: String },
+    #[error("not approved: {verdict:?}")]
+    NotApproved { verdict: Verdict },
     /// The reason is a sentence of the server.
     #[error("{reason}")]
     Refused { status: u16, reason: String },
@@ -57,6 +81,17 @@ impl BridgeError {
     pub(crate) fn failed(reason: impl ToString) -> Self {
         Self::Failed {
             reason: reason.to_string(),
+        }
+    }
+
+    /// Nobody was logged in, so a refusal cannot be about a login that has ended.
+    pub(crate) fn before_login(err: ClientError) -> Self {
+        match err {
+            ClientError::Rejected { status, message } => Self::Refused {
+                status,
+                reason: message,
+            },
+            other => other.into(),
         }
     }
 }
@@ -74,7 +109,9 @@ impl From<ClientError> for BridgeError {
             ClientError::Network(_) | ClientError::Connection(_) | ClientError::Unreachable(_) => {
                 Self::Unreachable { reason: text }
             }
-            ClientError::NotApproved { reason, .. } => Self::NotApproved { reason },
+            ClientError::NotApproved { reason, .. } => Self::NotApproved {
+                verdict: reason.into(),
+            },
             _ => Self::Failed { reason: text },
         }
     }

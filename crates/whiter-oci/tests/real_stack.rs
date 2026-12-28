@@ -14,6 +14,7 @@
 mod testing;
 
 use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,9 +26,10 @@ use uuid::Uuid;
 use whiter_container::disk::Disks;
 use whiter_container::user_ids::UserIds;
 use whiter_core::{
-    CoreResult, HypervisorBackend, MemorySpec, MemoryUnit, RootDisk, ServiceStatus, StackConfig,
-    StackSecrets, StopMode, Workload, WorkloadKind, WorkloadStatus,
+    CloneSource, CoreResult, HypervisorBackend, MemorySpec, MemoryUnit, RootDisk, ServiceStatus,
+    StackConfig, StackSecrets, StopMode, Workload, WorkloadKind, WorkloadStatus,
 };
+use whiter_oci::apps::AppCatalog;
 use whiter_oci::{OciBackend, OciConfig};
 use whiter_storage::PoolSpec;
 use zeroize::Zeroizing;
@@ -86,6 +88,7 @@ impl Host {
             air_gapped: self.air_gapped,
             network_range: [10, self.network, 0, 0].into(),
             reserved_ports: vec![8006],
+            service_ports: vec![53],
         };
         let user_ids = Arc::new(UserIds::new(vec![path("state")]));
         OciBackend::new(config, Arc::new(disks.await?), user_ids).await
@@ -736,5 +739,273 @@ fn stacks_go_back_together_with_their_services() -> TestResult {
         oci.stop_workload(350, stack.id, StopMode::Force, 5).await?;
         oci.delete_workload(350, stack.id).await?;
         assert_no_traces(&host, 350)
+    })
+}
+
+#[test]
+#[ignore = "needs root and Podman"]
+fn stacks_grow_and_multiply() -> TestResult {
+    run(async {
+        let host = Host::new(208)?;
+        let oci = host.daemon().await?;
+        let stack = host.stack(360, &COUNTER.replace("18090", "18097"));
+        create(&oci, &stack, &StackSecrets::default()).await?;
+        oci.start_workload(360, stack.id).await?;
+        wait_for(&oci, &stack, "web", |web| web.state == "running").await?;
+        let mut shell = Shell::open(&oci, &stack, Some("web")).await?;
+        shell
+            .run("echo one > /data/kept; chown 7:8 /data/kept; sync")
+            .await?;
+        assert!(oci.grow_disk(360, stack.id, "rootfs", 6).await.is_err());
+        oci.stop_workload(360, stack.id, StopMode::Force, 5).await?;
+        oci.take_snapshot(360, stack.id, "one").await?;
+        oci.grow_disk(360, stack.id, "rootfs", 6).await?;
+        oci.start_workload(360, stack.id).await?;
+        wait_for(&oci, &stack, "web", |web| web.state == "running").await?;
+        let mut shell = Shell::open(&oci, &stack, Some("web")).await?;
+        let size = shell
+            .run("df -m /data | awk 'END {print ($2 > 5000)}'")
+            .await?;
+        assert_eq!(size, "1");
+        shell.run("echo two > /data/kept; sync").await?;
+
+        // The original keeps running.
+        let mut copy = host.stack(361, &COUNTER.replace("18090", "18098"));
+        if let Some(config) = &mut copy.stack {
+            config.disk.size_gib = 6;
+        }
+        let source = CloneSource {
+            vmid: 360,
+            workload_id: stack.id,
+            snapshot: Some("one".to_owned()),
+        };
+        oci.define_workload(&copy).await?;
+        oci.clone_workload(361, copy.id, &source, None).await?;
+        let secrets = StackSecrets::default();
+        oci.deploy_stack(361, copy.id, &config(&copy)?, &secrets)
+            .await?;
+        oci.start_workload(361, copy.id).await?;
+        wait_for(&oci, &copy, "web", |web| web.state == "running").await?;
+        let mut other = Shell::open(&oci, &copy, Some("web")).await?;
+        let kept = other
+            .run("cat /data/kept; stat -c %u:%g /data/kept /data")
+            .await?;
+        assert_eq!(kept, "one\n7:8\n0:0");
+        other.run("echo three > /data/kept").await?;
+        assert_eq!(shell.run("cat /data/kept").await?, "two");
+
+        // A later version finds the data as well.
+        let new = StackConfig {
+            compose: COUNTER.replace("18090", "18099"),
+            ..config(&copy)?
+        };
+        oci.deploy_stack(361, copy.id, &new, &secrets).await?;
+        wait_for(&oci, &copy, "web", |web| web.state == "running").await?;
+        let mut other = Shell::open(&oci, &copy, Some("web")).await?;
+        assert_eq!(other.run("cat /data/kept").await?, "three");
+        for workload in [&stack, &copy] {
+            oci.stop_workload(workload.vmid, workload.id, StopMode::Force, 5)
+                .await?;
+            oci.delete_workload(workload.vmid, workload.id).await?;
+            assert_no_traces(&host, workload.vmid)?;
+        }
+        Ok(())
+    })
+}
+
+async fn exchange(address: Ipv4Addr, port: u16, request: String) -> std::io::Result<String> {
+    let exchange = async {
+        let mut stream = tokio::net::TcpStream::connect((address, port)).await?;
+        stream.write_all(request.as_bytes()).await?;
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await?;
+        Ok(String::from_utf8_lossy(&answer).into_owned())
+    };
+    tokio::time::timeout(Duration::from_secs(5), exchange).await?
+}
+
+/// Whether the DNS server knows an address of `name`.
+async fn resolves(server: Ipv4Addr, name: &str) -> std::io::Result<bool> {
+    let mut query = vec![7, 7, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.split('.') {
+        query.push(u8::try_from(label.len()).unwrap_or_default());
+        query.extend(label.bytes());
+    }
+    query.extend([0, 0, 1, 0, 1]);
+    let socket = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+    socket.connect((server, 53)).await?;
+    socket.send(&query).await?;
+    let mut answer = [0; 512];
+    let received = socket.recv(&mut answer);
+    let length = tokio::time::timeout(Duration::from_secs(5), received).await??;
+    Ok(length > query.len() && answer.get(7).is_some_and(|answers| *answers > 0))
+}
+
+#[test]
+#[ignore = "needs root, Podman, and the internet"]
+fn dns_servers_get_the_port_they_need() -> TestResult {
+    run(async {
+        let mut host = Host::new(240)?;
+        host.air_gapped = false;
+        let oci = host.daemon().await?;
+        let probe = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        probe.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
+        let IpAddr::V4(address) = probe.local_addr()?.ip() else {
+            return Err("no IPv4 address".into());
+        };
+        let catalog = AppCatalog::open(None)?;
+        let mut stacks = Vec::new();
+        for (vmid, id) in [(370, "pi-hole"), (371, "adguard-home")] {
+            let app = catalog.app(id).ok_or("no such application")?;
+            let text = |text: &str| Zeroizing::new(text.to_owned());
+            let mut values = BTreeMap::from([("ADDRESS".to_owned(), text(&address.to_string()))]);
+            if id == "pi-hole" {
+                values.insert("TZ".to_owned(), text("Etc/UTC"));
+                values.insert("admin_password".to_owned(), text("correct horse"));
+            }
+            let prepared = app.prepare(values, Zeroizing::default)?;
+            let mut stack = host.stack(vmid, &prepared.compose);
+            if let Some(config) = &mut stack.stack {
+                config.variables = prepared.variables;
+            }
+            let secrets = StackSecrets {
+                secrets: prepared.secrets,
+                ..StackSecrets::default()
+            };
+            stacks.push((stack, secrets));
+        }
+        let [(hole, hole_secrets), (guard, guard_secrets)] = stacks.as_slice() else {
+            return Err("two applications were expected".into());
+        };
+        create(&oci, hole, hole_secrets).await?;
+        oci.start_workload(370, hole.id).await?;
+        let eventually = async |what: &str, port: u16, path: &str| -> TestResult {
+            let started = Instant::now();
+            let request = format!("GET {path} HTTP/1.0\r\nHost: {address}\r\n\r\n");
+            loop {
+                let answer = exchange(address, port, request.clone()).await;
+                if answer.as_ref().is_ok_and(|page| page.contains(what)) {
+                    return Ok(());
+                }
+                if started.elapsed() > Duration::from_secs(90) {
+                    let log = oci
+                        .logs(
+                            if port == 8088 { 370 } else { 371 },
+                            if port == 8088 { hole.id } else { guard.id },
+                            None,
+                            30,
+                        )
+                        .await?;
+                    return Err(format!("no {what}: {answer:?}\n{log}").into());
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        };
+        eventually("Pi-hole", 8088, "/admin/login").await?;
+        assert!(resolves(address, "pi.hole").await?);
+        assert!(resolves(address, "deb.debian.org").await?);
+        // The host still has its own way to look up names.
+        assert!(
+            tokio::net::lookup_host("deb.debian.org:80")
+                .await?
+                .next()
+                .is_some()
+        );
+
+        let refused = create(&oci, guard, guard_secrets).await;
+        assert!(refused.is_err_and(|err| err.to_string().contains(":53:53")));
+        oci.delete_workload(371, guard.id).await?;
+        oci.stop_workload(370, hole.id, StopMode::Force, 5).await?;
+        oci.delete_workload(370, hole.id).await?;
+        create(&oci, guard, guard_secrets).await?;
+        oci.start_workload(371, guard.id).await?;
+        eventually("AdGuard", 3080, "/install.html").await?;
+        let body = r#"{"web": {"ip": "0.0.0.0", "port": 3000}, "dns": {"ip": "0.0.0.0", "port": 53}, "username": "me", "password": "correct horse"}"#;
+        let request = format!(
+            "POST /control/install/configure HTTP/1.0\r\nHost: {address}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let answer = exchange(address, 3080, request).await?;
+        assert!(answer.contains(" 200 "), "{answer}");
+        eventually("<title>Login", 3080, "/login.html").await?;
+        assert!(resolves(address, "deb.debian.org").await?);
+        oci.stop_workload(371, guard.id, StopMode::Force, 5).await?;
+        oci.start_workload(371, guard.id).await?;
+        eventually("<title>Login", 3080, "/login.html").await?;
+        oci.stop_workload(371, guard.id, StopMode::Force, 5).await?;
+        oci.delete_workload(371, guard.id).await?;
+
+        let foreign = host.stack(372, &COUNTER.replace("18090:80", "192.0.2.10:53:80"));
+        let refused = create(&oci, &foreign, &StackSecrets::default()).await;
+        assert!(refused.is_err_and(|err| err.to_string().contains("not an address")));
+        oci.delete_workload(372, foreign.id).await?;
+        let other = host.stack(
+            372,
+            &COUNTER.replace("18090:80", &format!("{address}:80:80")),
+        );
+        let refused = create(&oci, &other, &StackSecrets::default()).await;
+        assert!(refused.is_err_and(|err| err.to_string().contains("port 80")));
+        Ok(())
+    })
+}
+
+const KEEPER: &str = r#"
+services:
+  keeper:
+    image: alpine:3.20
+    init: true
+    user: "1000:1000"
+    command: ["sh", "-c", "cat /films/old.txt > /films/copy.txt; mkdir -p /films/sub; exec sleep infinity"]
+    volumes: ["films:/films", "music:/music:ro"]
+    restart: always
+volumes:
+  films: {external: true, name: family-films}
+  music: {external: true}
+"#;
+
+#[test]
+#[ignore = "needs root and Podman"]
+fn stacks_use_folders_of_the_host() -> TestResult {
+    run(async {
+        let host = Host::new(224)?;
+        let oci = host.daemon().await?;
+        let films = host.dir.path().join("Films 1");
+        std::fs::create_dir(&films)?;
+        std::fs::set_permissions(&films, std::fs::Permissions::from_mode(0o777))?;
+        std::fs::write(films.join("old.txt"), "an old film")?;
+        let stack = host.stack(380, KEEPER);
+        let mut secrets = StackSecrets::default();
+        secrets
+            .folders
+            .insert("family-films".to_owned(), films.clone());
+        let refused = create(&oci, &stack, &secrets).await;
+        assert!(refused.is_err_and(|err| err.to_string().contains("music")));
+        oci.delete_workload(380, stack.id).await?;
+
+        secrets.folders.insert("music".to_owned(), films.clone());
+        create(&oci, &stack, &secrets).await?;
+        oci.start_workload(380, stack.id).await?;
+        let started = Instant::now();
+        while !films.join("sub").exists() {
+            if started.elapsed() > Duration::from_secs(20) {
+                return Err(oci.logs(380, stack.id, None, 20).await?.into());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        assert_eq!(
+            std::fs::read_to_string(films.join("copy.txt"))?,
+            "an old film"
+        );
+
+        // It works the same way after a restart, and what is in the folder outlives the stack.
+        oci.stop_workload(380, stack.id, StopMode::Force, 5).await?;
+        std::fs::remove_dir(films.join("sub"))?;
+        oci.start_workload(380, stack.id).await?;
+        wait_for(&oci, &stack, "keeper", |found| found.state == "running").await?;
+        oci.stop_workload(380, stack.id, StopMode::Force, 5).await?;
+        oci.delete_workload(380, stack.id).await?;
+        assert!(films.join("copy.txt").exists());
+        assert_no_traces(&host, 380)
     })
 }

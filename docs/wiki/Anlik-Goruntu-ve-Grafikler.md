@@ -32,7 +32,7 @@ Masaüstü uygulamasında iş yükünün **Anlık görüntüler** sekmesinde, An
 ### Bilinmesi gereken sınırlar
 
 - Yalnızca diskler saklanır; bellek, donanım, ağ kartları ve bellenim ayarları saklanmaz. Stack'lerde o zamanki Compose dosyası da geri gelir.
-- Anlık görüntüsü olan disk başka havuza taşınamaz. İş yükü de yalnızca iki sunucunun ortak depolaması varsa başka sunucuya taşınır. Görüntüden kopya henüz çıkarılamaz.
+- Anlık görüntüsü olan disk başka havuza taşınamaz. İş yükü de yalnızca iki sunucunun ortak depolaması varsa başka sunucuya taşınır. Şifreli diskli iş yüklerinin görüntüsünden kopya çıkarılamaz.
 
 ## Grafikler
 
@@ -57,6 +57,6 @@ Değerler ortalamadır; işlemcinin en yüksek değeri de gösterilir. Kayıtlar
 
 ### Bilinmesi gereken sınırlar
 
-- İş yüklerinde %100 bir çekirdek demektir; dört çekirdekli makine %400'e ulaşabilir.
+- Uygulamalar iş yükünün işlemci kullanımını bütün işlemcilerinin payı olarak gösterir. `whiterctl`, API ve uyarı kuralları bir işlemciyi %100 sayar; orada dört işlemcili makine %400'e ulaşabilir.
 - Ceph'teki sanal makine disklerinin ve `user` kipindeki ağ kartlarının trafiği sayılmaz.
 - Kayıtlar yedeklere girmez, sunucu giderse onlar da gider. Daha fazlası için Prometheus'a uygun `/metrics` vardır.

@@ -77,10 +77,10 @@ fn every_page_is_drawn_in_the_dark() -> TestResult {
     let names = [
         "dark-1-overview",
         "dark-2-topology",
+        "dark-apps",
         "dark-3-consoles",
         "dark-4-backup",
         "dark-5-network",
-        "dark-apps",
         "dark-6-settings",
     ];
     let pages = names.into_iter().zip(Page::ALL.map(Message::Go));
@@ -97,10 +97,10 @@ fn every_page_is_drawn_in_the_light_and_in_english() -> TestResult {
     let names = [
         "light-1-overview",
         "light-2-topology",
+        "light-apps",
         "light-3-consoles",
         "light-4-backup",
         "light-5-network",
-        "light-apps",
         "light-6-settings",
     ];
     let pages = names.into_iter().zip(Page::ALL.map(Message::Go));
@@ -130,6 +130,7 @@ fn every_section_is_drawn() -> TestResult {
         ("dark-6d-alerts", settings::Section::Alerts),
         ("dark-6e-schedules", settings::Section::Schedules),
         ("dark-6f-images", settings::Section::Images),
+        ("dark-6h-shares", settings::Section::Shares),
         ("dark-6g-hosts", settings::Section::Hosts),
     ];
     draw(
@@ -220,6 +221,39 @@ fn everything_on_top_of_a_page_is_drawn() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn every_dialog_about_hosts_and_people_is_drawn() -> TestResult {
+    let own = |node: &str, name: &str| Some((node.to_owned(), name.to_owned()));
+    let snapshot = Some("guncelleme-oncesi".to_owned());
+    let steps = [
+        ("dialog-user", Dialog::User),
+        ("dialog-user-edit", Dialog::EditUser("ayse".to_owned())),
+        ("dialog-user-reset", Dialog::ResetUser("ayse".to_owned())),
+        ("dialog-sso", Dialog::Sso),
+        ("dialog-share", Dialog::Share(None)),
+        ("dialog-share-edit", Dialog::Share(own("pve-01", "filmler"))),
+        ("dialog-share-account", Dialog::ShareAccount(None)),
+        ("dialog-mail", Dialog::Mail),
+        ("dialog-ups", Dialog::Ups),
+        ("dialog-update", Dialog::InstallUpdate("0.6.0".to_owned())),
+        ("dialog-clone", Dialog::Clone(100, snapshot)),
+        ("dialog-clone-stack", Dialog::Clone(107, None)),
+        ("dialog-grow", Dialog::GrowDisk(100, "disk0".to_owned())),
+        (
+            "dialog-app-share",
+            Dialog::InstallApp("jellyfin".to_owned()),
+        ),
+    ];
+    let mut app = sample::app();
+    let _ = app.update(Message::Go(Page::Settings));
+    for (name, dialog) in steps {
+        let _ = app.update(opened(dialog));
+        assert!(matches!(app.overlay, Some(Overlay::Form(_))), "{name}");
+        picture(&app, name)?;
+    }
+    Ok(())
+}
+
 /// The smallest window that is possible.
 #[test]
 fn every_page_has_enough_room() -> TestResult {
@@ -246,6 +280,7 @@ fn every_page_has_enough_room() -> TestResult {
         settings::Section::Access,
         settings::Section::Alerts,
         settings::Section::Images,
+        settings::Section::Shares,
         settings::Section::Hosts,
     ] {
         let _ = app.update(Message::Settings(section));

@@ -159,7 +159,7 @@ private fun Tabs(model: AppModel, session: Session, states: SaveableStateHolder)
 
 @Composable
 private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.background(WhiteR.colors.surface)) {
-    Line()
+    Line(color = WhiteR.colors.border)
     Row(Modifier.navigationBarsPadding().selectableGroup()) {
         Tab.entries.forEach { entry ->
             val isHere = entry == tab
@@ -169,7 +169,7 @@ private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.backg
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
             ) {
-                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), color)
+                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), if (isHere) WhiteR.colors.accent else color)
                 Text(
                     stringResource(entry.label),
                     color = color,
@@ -184,7 +184,7 @@ private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.backg
 
 @Composable
 private fun TopBar(model: AppModel, session: Session) = Column(
-    Modifier.fillMaxWidth().background(WhiteR.colors.canvas).statusBarsPadding(),
+    Modifier.fillMaxWidth().background(WhiteR.colors.surface).statusBarsPadding(),
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -206,7 +206,7 @@ private fun TopBar(model: AppModel, session: Session) = Column(
             }
         }
     }
-    Line()
+    Line(color = WhiteR.colors.border)
     if (session.isLive == false) {
         Row(
             Modifier.fillMaxWidth().background(WhiteR.colors.surface).padding(horizontal = 16.dp, vertical = 9.dp),
@@ -216,7 +216,7 @@ private fun TopBar(model: AppModel, session: Session) = Column(
             Dot(WhiteR.colors.warn)
             Muted(stringResource(R.string.connection_lost), color = WhiteR.colors.text)
         }
-        Line()
+        Line(color = WhiteR.colors.border)
     }
 }
 
@@ -253,9 +253,9 @@ private fun ProjectChooser(session: Session, modifier: Modifier) = Box(modifier)
     DropdownMenu(
         isOpen,
         { isOpen = false },
-        shape = MaterialTheme.shapes.medium,
-        containerColor = colors.elevated,
-        border = BorderStroke(1.dp, colors.platinum),
+        shape = MaterialTheme.shapes.large,
+        containerColor = colors.float,
+        border = BorderStroke(1.dp, colors.floatLine),
     ) {
         (listOf<String?>(null) + session.projects).forEach { project ->
             DropdownMenuItem(
@@ -284,10 +284,10 @@ private fun Bell(session: Session, onOpen: () -> Unit) = Box {
                 .padding(top = 4.dp, end = 2.dp)
                 .clearAndSetSemantics {}
                 .clip(CircleShape)
-                .background(WhiteR.colors.err)
+                .background(WhiteR.colors.accent)
                 .defaultMinSize(minWidth = 18.dp)
                 .padding(horizontal = 5.dp, vertical = 1.dp),
-            color = WhiteR.colors.canvas,
+            color = WhiteR.colors.onAccent,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
         )
@@ -310,7 +310,7 @@ private fun JobLine(job: Job, onDismiss: () -> Unit) {
         is Progress.Done -> colors.ok to (progress.answer ?: stringResource(R.string.job_done))
         is Progress.Failed -> colors.err to progress.reason
     }
-    Line()
+    Line(color = WhiteR.colors.border)
     Row(
         Modifier.fillMaxWidth().background(colors.surface).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

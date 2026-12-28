@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 
 use sha2::{Digest, Sha256};
 use whiter_core::{CoreError, CoreResult};
@@ -77,6 +78,8 @@ pub(crate) struct Placement<'a> {
     /// Names in the storage of Podman by secret, which change with the content.
     pub(crate) secrets: &'a BTreeMap<String, String>,
     pub(crate) networks: &'a [BridgeNetwork],
+    /// Paths of shared folders by name.
+    pub(crate) folders: &'a BTreeMap<String, PathBuf>,
     /// Whether the host has the AppArmor profile [`APPARMOR_PROFILE`].
     pub(crate) has_apparmor: bool,
 }
@@ -126,6 +129,8 @@ pub(crate) fn create_arguments(
         "--http-proxy=false",
         "--sdnotify=ignore",
         "--security-opt=no-new-privileges",
+        // Its network is its own, and programs without rights often want to listen on port 80.
+        "--sysctl=net.ipv4.ip_unprivileged_port_start=0",
         "--log-driver=k8s-file",
         // WhiteR VE checks the health itself, and keeps volumes of images.
         "--no-healthcheck",
@@ -169,6 +174,16 @@ pub(crate) fn create_arguments(
     }
 
     for mount in &service.mounts {
+        if let MountSource::Folder(folder) = &mount.source {
+            let path = placement.folders.get(folder).and_then(|path| path.to_str());
+            let path = path.ok_or_else(|| {
+                CoreError::Validation(format!("there is no shared folder {folder}"))
+            })?;
+            let access = if mount.read_only { "ro" } else { "rw" };
+            // Nothing in it can gain rights on the host.
+            let options = format!("{access},nosuid,nodev,rprivate");
+            option("volume", &format!("{path}:{}:{options}", mount.target));
+        }
         mount_option(name, mount, &mut option);
     }
     let is_mounted = |path: &str| {
@@ -279,6 +294,7 @@ fn mount_option(service: &str, mount: &Mount, option: &mut impl FnMut(&str, &str
             let name = unnamed_volume(service, target);
             option("volume", &format!("{name}:{target}:{access}"));
         }
+        MountSource::Folder(_) => {}
         MountSource::Memory { size_bytes, mode } => {
             let mut options = access.to_owned();
             if let Some(size) = size_bytes {
@@ -323,6 +339,7 @@ secrets: {key: {external: true}}
         let networks = BridgeNetwork::plan(300, 257, Ipv4Addr::new(10, 128, 0, 0), &stack.networks);
         let volumes = ["/cache", "/data", "/var/lib/x"].map(str::to_owned).into();
         let secrets = BTreeMap::from([("key".to_owned(), "key.123".to_owned())]);
+        let folders = BTreeMap::from([("films".to_owned(), PathBuf::from("/mnt/films"))]);
         let placement = Placement {
             vmid: 300,
             first_id: 5,
@@ -333,6 +350,7 @@ secrets: {key: {external: true}}
             image_id: image,
             image_volumes: &volumes,
             secrets: &secrets,
+            folders: &folders,
             networks: &networks,
             has_apparmor: true,
         };
@@ -351,6 +369,7 @@ secrets: {key: {external: true}}
             "--uidmap=0:5:65536",
             "--cgroup-parent=/whiter/300",
             "--security-opt=no-new-privileges",
+            "--sysctl=net.ipv4.ip_unprivileged_port_start=0",
             "--security-opt=apparmor=whiter-stack",
             "--network=c300-back:alias=proxy,alias=web",
             "--network=c300-front:alias=web",

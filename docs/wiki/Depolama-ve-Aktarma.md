@@ -22,7 +22,12 @@ Havuzlar önceden var olmalıdır. Klasör dışındakiler root yetkisi ister. D
 
 - Kapalı bir makine şablona dönüştürülebilir. Bu geri alınamaz; şablon yalnızca kopyalanır veya silinir. Önce konuk sistemi genelleştirin (`cloud-init clean`, `sysprep`), yoksa bütün kopyalar aynı makine kimliğini taşır.
 - Şablondan alınan kopyalar disk alanını paylaşır. Şifreli diski veya vTPM'i olan makineler kopyalanamaz.
+- Makine çalışırken bir [anlık görüntüsünden](Anlik-Goruntu-ve-Grafikler.md) kopya alınabilir. Konteyner ve stack'ler de [aynı şekilde](Konteynerler-ve-Stackler.md#yönetim) kopyalanır.
 - Kopyalama, içe aktarma ve indirme arka planda görev olarak yürür. `whiterd` yeniden başlarsa yarım kalan iş silinip baştan başlatılmalıdır.
+
+## Disk büyütme
+
+Uygulamalardaki **Diski büyüt** veya `whiterctl workloads grow 120 --disk disk0 --size 80` diski büyütür. Sanal makine çalışmaya devam edebilir. Sonra konuk sistemde bölümü ve dosya sistemini genişletin: katalogdaki imajlar bunu bir sonraki açılışta kendileri yapar, Windows'ta **Disk Yönetimi** kullanılır. Diskler küçültülemez. ZFS, LVM veya Ceph üzerindeki şifreli diskler için makine kapalı olmalıdır.
 
 ## Kütüphane ve katalog
 

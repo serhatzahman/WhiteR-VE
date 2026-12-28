@@ -46,20 +46,22 @@ The pictures show sample data. More are in the [documentation](docs/wiki/Home.md
 
 ## Features
 
-- **Installation**: an ISO that turns an empty computer into a host with ZFS on one or several disks, with or without questions. Updates come as a package, while all workloads keep running.
+- **Installation**: an ISO that turns an empty computer into a host with ZFS on one or several disks, with or without questions. New versions are installed with one click, while all workloads keep running.
 - **Workloads**: KVM machines with UEFI, vTPM, cloud-init, and PCI passthrough; unprivileged LXC containers; Compose stacks with Podman.
-- **App store**: Nextcloud, Jellyfin, Home Assistant, Immich, and 13 more with a few answers.
-- **Storage**: directories, ZFS, LVM-thin, and Ceph RBD. Disks move between them while a VM runs.
+- **App store**: Nextcloud, Jellyfin, Home Assistant, Immich, Pi-hole, and 14 more with a few answers.
+- **Storage**: directories, ZFS, LVM-thin, and Ceph RBD. Disks grow, and move between them while a VM runs.
+- **Shared folders**: network drives for Windows, macOS, and phones, whose films and photos the applications use as well.
 - **Moving in**: imports from VMware, Proxmox VE, and Hyper-V.
 - **Networks**: VLAN, VXLAN, automatic addresses and names, firewall with live traffic, WireGuard, Tailscale and Headscale, reverse proxy with Let's Encrypt.
 - **Cluster**: live migration, high availability, balancing, and switching off hosts that are not needed.
-- **Snapshots and graphs**: back to an earlier state within seconds, and the load of up to a year.
+- **Snapshots and graphs**: back to an earlier state within seconds, a new workload from it, and the load of up to a year.
 - **Backups**: encrypted, storing only what is new, with instant restores, automatic test restores, single files, and copies at another site or in a cloud such as Amazon S3 or Backblaze B2.
-- **Notifications**: on the phone without any service of Google, in the desktop app, and through Telegram, Discord, Slack, ntfy, or Gotify.
-- **Security**: a second administrator approves whatever destroys something, every change is in a signed audit log, secrets are in an encrypted vault, and projects are separated.
+- **Notifications**: on the phone without any service of Google, in the desktop app, by e-mail, and through Telegram, Discord, Slack, ntfy, or Gotify.
+- **Power failures**: a clean shutdown before the battery of the UPS is empty.
+- **Security**: signing in with a second factor or an account of Google, Microsoft, or your company, a second administrator approves whatever destroys something, every change is in a signed audit log, secrets are in an encrypted vault, and projects are separated.
 - **Automation**: `whiterctl`, YAML descriptions, a Terraform and OpenTofu provider, and an MCP server for AI assistants.
-- **Apps**: English and Turkish, black and white themes, screen, shell, and remote desktop. The phone app has WireGuard built in.
-- **Web interface**: workloads, consoles, backups, networks, and the app store in the browser, without anything to install.
+- **Apps**: English and Turkish, black and white themes, screen with sound and a shared clipboard, shell, and remote desktop. The phone app has WireGuard built in.
+- **Web interface**: workloads, consoles, storage, backups, networks, users, and the app store in the browser, without anything to install.
 
 ## How it fits together
 
@@ -109,10 +111,12 @@ Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiter
 | [Networks](docs/wiki/Networks.md) | [Development](docs/wiki/Development.md) |
 | [Cluster](docs/wiki/Cluster.md) | [Home](docs/wiki/Home.md) |
 | [Snapshots and graphs](docs/wiki/Snapshots-and-Graphs.md) | [Web interface](docs/wiki/Web-Interface.md) |
+| [Shared folders](docs/wiki/Shared-Folders.md) | [Users and sign-in](docs/wiki/Users.md) |
+| [Power failures](docs/wiki/Power-Failures.md) | |
 
 ## Status
 
-The server, its web interface, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). There are no finished packages of the apps yet; the scripts in [`scripts`](scripts) build them.
+The server, its web interface, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). The same page has the desktop app for Windows and Linux and the Android app as ready packages.
 
 ## License
 

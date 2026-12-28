@@ -44,6 +44,8 @@ pub enum Action {
     MigrateWorkload,
     SetMaintenance,
     TakeSnapshot,
+    CloneWorkload,
+    GrowDisk,
     RestoreSnapshot,
     DeleteSnapshot,
     BackUpWorkload,
@@ -119,11 +121,12 @@ const SNAPSHOT: Param = need("snapshot", Kind::Text, "Name of the snapshot");
 const DESCRIPTION: Param = need("description", Kind::Text, "YAML or JSON");
 
 /// Kinds of `list_resources` and where they are.
-pub const RESOURCES: [(&str, &[&str]); 17] = [
+pub const RESOURCES: [(&str, &[&str]); 20] = [
     ("alert_rules", &["alerts"]),
     ("approval_requests", &["jit", "requests"]),
     ("backup_plans", &["backup", "plans"]),
     ("backup_repositories", &["backup", "repositories"]),
+    ("battery", &["host", "ups"]),
     ("host_profiles", &["cluster", "host-profiles"]),
     ("images", &["library"]),
     ("instant_recoveries", &["backup", "recoveries"]),
@@ -139,6 +142,8 @@ pub const RESOURCES: [(&str, &[&str]); 17] = [
     ("quotas", &["quotas"]),
     ("replicas", &["replication", "replicas"]),
     ("schedules", &["cluster", "schedules"]),
+    ("server_version", &["host", "update"]),
+    ("shared_folders", &["shares"]),
     ("storage_pools", &["storage", "pools"]),
 ];
 const RESOURCE_KINDS: [&str; RESOURCES.len()] = {
@@ -527,6 +532,38 @@ pub const TOOLS: &[Tool] = &[
                 "Name of lowercase letters, digits, and hyphens. The current time if it is left out",
             ),
             may("about", Kind::Text, "What it is for, in one line"),
+        ],
+    },
+    Tool {
+        name: "clone_workload",
+        title: "Copy a workload",
+        about: "Makes a new workload with the content of a stopped one, or of a snapshot of any. \
+                Its network cards get new addresses.",
+        effect: Effect::Changes,
+        action: Action::CloneWorkload,
+        params: &[
+            VMID,
+            need("new_vmid", Kind::Number, "Number of the copy"),
+            need("name", Kind::Text, "Name of the copy"),
+            may(
+                "snapshot",
+                Kind::Text,
+                "Name of the snapshot to copy, which is possible while the workload runs",
+            ),
+            may("start", Kind::Switch, "Start the copy"),
+        ],
+    },
+    Tool {
+        name: "grow_disk",
+        title: "Make a disk larger",
+        about: "Disks never become smaller again. Containers and stacks have to be stopped for \
+                it. In a VM, its system has to enlarge the partition itself.",
+        effect: Effect::Changes,
+        action: Action::GrowDisk,
+        params: &[
+            VMID,
+            need("size_gib", Kind::Number, "New size of the whole disk"),
+            may("disk", Kind::Text, "Id of the disk, if there are several"),
         ],
     },
     Tool {

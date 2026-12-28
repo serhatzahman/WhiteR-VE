@@ -11,7 +11,7 @@ The ISO turns an empty computer into a WhiteR VE host with Debian 13. It contain
 - **Secure Boot has to be off**, because it does not let Debian load ZFS
 - A USB stick with 2 GB
 
-[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.5.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
+[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.6.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
 
 ## The questions
 
@@ -49,10 +49,14 @@ Keep the passphrase of the vault somewhere else as well. Nobody can read the sto
 
 ## Updates
 
-WhiteR VE is a package, `whiter-ve`, like everything else in Debian. Copy the new one to the host and install it. The daemon restarts, and **all workloads keep running**. Only backups, moves, and other long operations that are running at that moment are interrupted.
+The apps say when there is a new version. **Install** under **Settings > Hosts** (in the web interface **Settings > Server**, on the phone **Menu > Hosts**) or `whiterctl update --install` downloads and installs it. The daemon restarts, and **all workloads keep running**. Only backups, moves, and other long operations that are running at that moment are interrupted.
+
+Only packages with the signature of the project are installed. The host asks GitHub once a day whether there is a new version, and sends nothing about itself. `WHITER_NO_UPDATE_CHECK=true` in `/etc/whiter/whiterd.env` turns that off.
+
+Versions before 0.6.0 do not know this yet. The first time, and wherever a host has no internet, copy the package `whiter-ve` to the host and install it there:
 
 ```bash
-apt install ./whiter-ve_0.5.0_amd64.deb
+apt install ./whiter-ve_0.6.0_amd64.deb
 ```
 
 - In a cluster, update one host after the other, and wait until `whiterctl status` shows the last one as online.

@@ -22,6 +22,11 @@ Pools must already exist, and all but directories need root privileges and the t
 
 - `POST /workloads/{vmid}/template` turns a stopped VM into a golden image. This cannot be undone, and a template can only be cloned or deleted. Generalize the guest first (`cloud-init clean`, `sysprep`): clones otherwise share its machine id and SSH host keys.
 - `POST /workloads/{vmid}/clone` copies a stopped VM in the background. Clones of a template share its blocks unless `linked` is `false`, another `pool` is given, or the clone is encrypted. VMs with encrypted disks or a vTPM cannot be cloned.
+- `"snapshot": "<name>"` copies a [snapshot](Snapshots-and-Graphs.md) instead, for which the VM may run. Containers and stacks are [cloned](Containers-and-Stacks.md#operating-both) in the same way.
+
+## Enlarging disks
+
+**Enlarge disk** in the apps, `whiterctl workloads grow 120 --disk disk0 --size 80`, or `PUT /workloads/{vmid}/disks/{disk}/size` with `{"size_gib": 80}`. A VM can go on running. Afterwards, extend the partition and the file system within the guest: images of the catalog do it by themselves at the next start, and Windows has **Disk Management** for it. Disks never get smaller. Encrypted disks on ZFS, LVM, or Ceph need the VM to be stopped.
 
 Clones, imports, and downloads answer with a task, whose progress and result are at `GET /tasks/{id}`. Tasks are lost when `whiterd` restarts. An interrupted import or clone has to be deleted and started again.
 

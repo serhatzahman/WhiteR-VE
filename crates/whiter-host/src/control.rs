@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use whiter_core::{ClusterNode, CoreResult, HostOsAdapter, Traffic};
+use whiter_core::{
+    ClusterNode, CoreError, CoreResult, HostOsAdapter, Share, Traffic, UpsSource, UpsStatus,
+};
 use whiter_ha::{Bmc, WakeOnLan};
 
 use crate::benchmark::{self, NetworkBenchmark};
@@ -17,6 +19,8 @@ use crate::media;
 use crate::power;
 use crate::profile::{self, Deviation, HostProfile};
 use crate::sensors::{self, DiskHealth, PowerMeter, Temperature};
+use crate::update::{self, Installation};
+use crate::ups;
 
 const QUICK: Duration = Duration::from_secs(60);
 
@@ -60,6 +64,10 @@ impl HostHealth {
     }
 }
 
+fn no_shares() -> CoreError {
+    CoreError::Unsupported("this host cannot share folders".to_owned())
+}
+
 #[async_trait]
 pub trait HostControl: Send + Sync {
     async fn health(&self) -> CoreResult<HostHealth>;
@@ -101,10 +109,67 @@ pub trait HostControl: Send + Sync {
     /// Makes sure that everything is written, after which the disk can be taken away.
     async fn eject_disk(&self, path: &Path) -> CoreResult<()>;
 
+    /// Folders below `path`, or those where a choice can begin.
+    async fn folders(&self, _path: Option<&Path>) -> CoreResult<Vec<PathBuf>> {
+        Err(no_shares())
+    }
+    /// Finds the folder for a share, or creates one of its own without a path. `open` lets
+    /// everybody with access to the share change what will be in it.
+    async fn shared_folder(
+        &self,
+        _share: &str,
+        _path: Option<&Path>,
+        _open: bool,
+    ) -> CoreResult<PathBuf> {
+        Err(no_shares())
+    }
+    /// Offers exactly these shares as network drives.
+    async fn serve_shares(&self, _shares: &[Share]) -> CoreResult<()> {
+        Err(no_shares())
+    }
+    /// Creates an account for network drives or changes its password. `all` includes it.
+    async fn set_share_account(
+        &self,
+        _name: &str,
+        _password: &str,
+        _all: &[String],
+    ) -> CoreResult<()> {
+        Err(no_shares())
+    }
+    async fn delete_share_account(&self, _name: &str, _left: &[String]) -> CoreResult<()> {
+        Err(no_shares())
+    }
+
+    /// Whether this program belongs to a package that the host can replace.
+    async fn is_packaged(&self) -> bool;
+    /// Installs a package. That goes on if this program ends meanwhile.
+    async fn install_package(&self, package: &Path) -> CoreResult<()>;
+    /// What became of the last installation since the host has started.
+    async fn installation(&self) -> CoreResult<Installation>;
+
+    /// How the battery of this host is.
+    async fn ups_status(&self, source: &UpsSource) -> CoreResult<UpsStatus>;
+    /// Lets the device switch its outlets off soon, and on again when the power is back.
+    async fn cut_ups_outlets(&self, source: &UpsSource) -> CoreResult<()>;
+    /// Ends what was started for a device at this host.
+    async fn forget_ups(&self) -> CoreResult<()>;
+
     /// Gets ready for one measurement by another host, and returns the port for it.
     async fn await_network_test(&self, address: IpAddr) -> CoreResult<u16>;
     /// Measures the way to a host that is waiting for this.
     async fn measure_network(&self, target: SocketAddr) -> CoreResult<NetworkBenchmark>;
+}
+
+#[derive(Debug, Clone)]
+pub struct ShareConfig {
+    /// Where new folders are created. Everybody must be able to pass through its parents.
+    pub dir: PathBuf,
+    /// Folders below which people can choose existing ones.
+    pub roots: Vec<PathBuf>,
+    /// Keeps the passwords.
+    pub state_dir: PathBuf,
+    /// Has to be empty after a restart of the host.
+    pub runtime_dir: PathBuf,
 }
 
 pub struct LinuxHostConfig {
@@ -112,6 +177,9 @@ pub struct LinuxHostConfig {
     pub data_dir: PathBuf,
     /// Used if the operating system has no usable name.
     pub fallback_name: String,
+    pub shares: ShareConfig,
+    /// For the programs that watch a battery. Has to be empty after a restart of the host.
+    pub ups_dir: PathBuf,
 }
 
 #[derive(Default)]
@@ -133,6 +201,10 @@ pub struct LinuxHost {
     cpu_signature: String,
     meter: tokio::sync::Mutex<PowerMeter>,
     measured: Arc<Mutex<Measured>>,
+    #[cfg(unix)]
+    share_gate: tokio::sync::Mutex<()>,
+    /// Held while the programs for the battery may start.
+    ups_gate: tokio::sync::Mutex<()>,
 }
 
 impl LinuxHost {
@@ -143,6 +215,9 @@ impl LinuxHost {
             cpu_signature: cpu_signature(&cpu),
             meter: tokio::sync::Mutex::default(),
             measured: Arc::default(),
+            #[cfg(unix)]
+            share_gate: tokio::sync::Mutex::default(),
+            ups_gate: tokio::sync::Mutex::default(),
         }
     }
 
@@ -245,6 +320,80 @@ impl HostControl for LinuxHost {
 
     async fn eject_disk(&self, path: &Path) -> CoreResult<()> {
         media::eject(path).await
+    }
+
+    #[cfg(unix)]
+    async fn folders(&self, path: Option<&Path>) -> CoreResult<Vec<PathBuf>> {
+        self.config.shares.list(path)
+    }
+
+    #[cfg(unix)]
+    async fn shared_folder(
+        &self,
+        share: &str,
+        path: Option<&Path>,
+        open: bool,
+    ) -> CoreResult<PathBuf> {
+        let shares = &self.config.shares;
+        let Some(path) = path else {
+            return shares.create(share).await;
+        };
+        if open {
+            shares.open(path)?;
+        }
+        shares.find(path)
+    }
+
+    #[cfg(unix)]
+    async fn serve_shares(&self, shares: &[Share]) -> CoreResult<()> {
+        let _gate = self.share_gate.lock().await;
+        self.config.shares.serve(shares).await
+    }
+
+    #[cfg(unix)]
+    async fn set_share_account(
+        &self,
+        name: &str,
+        password: &str,
+        all: &[String],
+    ) -> CoreResult<()> {
+        let _gate = self.share_gate.lock().await;
+        self.config.shares.set_account(name, password, all).await
+    }
+
+    #[cfg(unix)]
+    async fn delete_share_account(&self, name: &str, left: &[String]) -> CoreResult<()> {
+        let _gate = self.share_gate.lock().await;
+        self.config.shares.delete_account(name, left).await
+    }
+
+    async fn is_packaged(&self) -> bool {
+        update::is_packaged().await
+    }
+
+    async fn install_package(&self, package: &Path) -> CoreResult<()> {
+        update::install(package).await
+    }
+
+    async fn installation(&self) -> CoreResult<Installation> {
+        update::installation().await
+    }
+
+    async fn ups_status(&self, source: &UpsSource) -> CoreResult<UpsStatus> {
+        let _gate = self.ups_gate.lock().await;
+        ups::status(source, &self.config.ups_dir).await
+    }
+
+    async fn cut_ups_outlets(&self, source: &UpsSource) -> CoreResult<()> {
+        ups::local(source, &self.config.ups_dir)?
+            .cut_outlets()
+            .await
+    }
+
+    async fn forget_ups(&self) -> CoreResult<()> {
+        let _gate = self.ups_gate.lock().await;
+        ups::stop_all(&self.config.ups_dir).await;
+        Ok(())
     }
 
     async fn await_network_test(&self, address: IpAddr) -> CoreResult<u16> {

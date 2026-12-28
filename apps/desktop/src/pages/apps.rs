@@ -10,6 +10,7 @@ use crate::dialogs::Dialog;
 use crate::i18n::Language;
 use crate::icons::Icon;
 use crate::say;
+use crate::shell::page_head;
 use crate::ui::{GAP, Kind, Tone, Ui, View};
 
 const CARD: f32 = 360.0;
@@ -46,9 +47,9 @@ pub fn view(app: &App) -> View<'_> {
             .spacing(GAP)
             .into()
     });
-    let about = ui.small(say!(ui, "apps-about")).size(13.5).into();
-    let head = ui.page_head(say!(ui, "tab-apps"), Some(about), Vec::new());
-    column![head, ui.page(content)].spacing(20).into()
+    let about = ui.small(say!(ui, "apps-about")).into();
+    let head = page_head(app, say!(ui, "tab-apps"), Some(about), Vec::new());
+    column![head, ui.page(content)].spacing(16).into()
 }
 
 /// In the language of the reader.

@@ -92,6 +92,10 @@ export function noticeText(notice) {
     case 'copy_failed': return [t('notice-copy-failed', { name }), reason];
     case 'test_failed': return [t('notice-test-failed', { name }), reason];
     case 'approval_waiting': return [`${notice.requested_by}: ${askedAction(notice.action)}`, notice.target];
+    case 'power_lost': return [t('notice-power-lost', { host }), notice.charge_pct !== null && notice.charge_pct !== undefined ? t('ups-charged', { value: percent(notice.charge_pct) }) : ''];
+    case 'power_back': return [t('notice-power-back', { host })];
+    case 'powering_off': return [t('notice-powering-off', { host })];
+    case 'update_available': return [t('update-available', { version: notice.version })];
     case 'attention': return [notice.problem];
     default: return [kind];
   }

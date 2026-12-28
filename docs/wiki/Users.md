@@ -1,0 +1,53 @@
+# Users and sign-in
+
+[Türkçe](Kullanicilar.md)
+
+![Users, projects, and sign-in with another account](images/en/desktop-access.webp)
+
+## Users
+
+Under **Settings > Projects & access** in the desktop app, **Settings > Users** in the web interface, **Menu > Users** on the phone, or with the command line:
+
+```bash
+whiterctl users add anna --role operator --project home    # asks for the first password
+whiterctl users list
+whiterctl users set anna --role read_only
+whiterctl users reset anna                                 # a new password for the next login
+```
+
+| Role | May |
+| --- | --- |
+| Read only | see the workloads of the chosen projects |
+| Operator | create, change, start, and stop them, too |
+| Administrator | everything, also hosts, storage, networks, and other users |
+
+The first password is good for one login, after which everybody chooses their own. Disabling somebody ends all their sessions and access keys at once. Somebody who has lost the phone with the second factor gets a new start with `users reset --forget-second-factor`.
+
+## With an account of Google, Microsoft, or your company
+
+People can sign in with an account that they already have (OpenID Connect). Passwords keep working next to it.
+
+1. Register an application of the type **Web** at the provider: in the [Google Cloud console](https://console.cloud.google.com/apis/credentials) under **OAuth client ID**, at Microsoft in **Entra ID > App registrations**, or in Keycloak, Authentik, Authelia, and the like.
+2. Enter the address for the way back that WhiteR VE shows, for example `https://ve.example.com:8443/api/v1/auth/sso/callback`.
+3. Enter the address of the provider, the client ID, and the secret under **Sign-in with another account**, next to the users.
+
+| Provider | Address |
+| --- | --- |
+| Google | `https://accounts.google.com` |
+| Microsoft | `https://login.microsoftonline.com/<tenant id>/v2.0` |
+| Keycloak | `https://<address>/realms/<name>` |
+
+There are two ways for a person to get in:
+
+- They have a user here already, log in with their password once, and choose **Connect** in their account settings.
+- **Create users at their first sign-in** makes a user for everybody with an address of the allowed e-mail domains, with the role and the projects that you choose. Never allow a domain such as `gmail.com`, or the whole world can get in.
+
+The login page then has another button. The apps and `whiterctl login home --browser` open the browser for it. The app shows a code, and the browser asks for it, so that nobody can be tricked into signing in for somebody else.
+
+## Limits to know
+
+- Google only accepts an address with a name for the way back, not one such as `192.168.1.10`. The name of the host in Tailscale (`*.ts.net`) works, and so does a domain of yours that leads to an address in the local network.
+- The person's browser has to reach the server at that address, and the server has to reach the provider.
+- Groups of the provider do not become roles. Removing somebody there does not end their sessions here. Disable the user as well.
+- The second factor of WhiteR VE is not asked for with these accounts. Turn on that of the provider.
+- The settings of the provider are not on the phone.

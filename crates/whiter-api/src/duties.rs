@@ -1,6 +1,6 @@
 //! What a host does all the time besides answering requests.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 use tracing::{error, info, warn};
@@ -50,6 +50,12 @@ impl AppState {
             () = self.follow_cluster() => {}
             () = async {
                 loop {
+                    log("power", self.watch_power(Instant::now()).await);
+                    tokio::time::sleep(pace.heartbeat).await;
+                }
+            } => {}
+            () = async {
+                loop {
                     tokio::time::sleep(pace.decisions).await;
                     self.lead().await;
                 }
@@ -63,6 +69,7 @@ impl AppState {
             () = async {
                 loop {
                     log("energy", self.note_power());
+                    log("updates", self.look_for_updates().await);
                     if self.has_contact() {
                         log("files", self.save_host_state().await);
                         log("leftovers", self.tidy_up().await);

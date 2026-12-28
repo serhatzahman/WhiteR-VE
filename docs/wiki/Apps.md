@@ -12,7 +12,7 @@ Well-known software such as Nextcloud or Jellyfin is installed with a few answer
 | Films, music, books | Jellyfin, Navidrome, Audiobookshelf |
 | Documents | Paperless-ngx, Stirling PDF |
 | Home and automation | Home Assistant, n8n |
-| Security | Vaultwarden |
+| Security | Vaultwarden, Pi-hole, AdGuard Home |
 | Development and websites | Gitea, WordPress |
 | Monitoring and news | Uptime Kuma, Grafana, FreshRSS |
 | Games | Minecraft (Java Edition) |
@@ -37,6 +37,14 @@ Installed applications start together with the host, for example after a power f
 
 The host needs what is needed for stacks, and access to the registries of the images. Passwords go to the vault and into the application as files, not as readable variables.
 
+## Films, music, and photos
+
+Choose a [shared folder](Shared-Folders.md) during the installation, and the application uses the same files that you copy to the network drive. Without one, it keeps them on its own disk.
+
+## Pi-hole and AdGuard Home
+
+Both answer questions about names at port 53 and block advertisements for the whole house. Enter the address of the host as DNS server in your router afterwards. Only one of them can use an address of the host, because the port exists once there.
+
 ## Updating
 
 **Update** loads the newest image of the same main version and replaces only what has changed. The data stays. If an image cannot be loaded, everything goes on as before. Make a [backup](Backups.md) first: many applications change their database during an update and cannot go back.
@@ -47,9 +55,9 @@ The host needs what is needed for stacks, and access to the registries of the im
 
 ## Limits to know
 
-- The size of the disk cannot be changed later. Films and photos need a lot of space.
-- Ports below 1024 cannot be used. That is why software such as Pi-hole or AdGuard Home, which has to answer at port 53, is missing.
-- Films and music are uploaded with the built-in file page of Jellyfin and Navidrome. Folders of the host cannot be connected.
+- The disk can be [enlarged](Containers-and-Stacks.md#operating-both) later, but never gets smaller.
+- The folder of an application is chosen during the installation. To change it later, edit the Compose file.
+- If the host with Pi-hole or AdGuard Home is off, names are no longer found in the whole house. Enter a second DNS server in the router if that matters.
 - Vaultwarden needs `https`. Give it a name in the [reverse proxy](Networks.md).
 - Home Assistant finds no devices by itself, because it is in a network of its own. Devices are added with their address.
 - If an application is deleted, its passwords stay in the vault until they are deleted there.

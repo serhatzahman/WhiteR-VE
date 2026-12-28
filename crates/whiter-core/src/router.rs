@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::{
-    BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, DiskMoveProgress, DiskMoveStart,
-    GuestInterface, GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend,
+    BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, DiskMoveProgress,
+    DiskMoveStart, GuestInterface, GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend,
     HypervisorCapabilities, MigrationOffer, PoolBenchmark, Progress, RescueBootSpec, ServiceStatus,
     SharedLink, StackConfig, StackSecrets, StopMode, StoragePoolStatus, TakenSnapshot,
     TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadKind, WorkloadStatus,
@@ -214,6 +214,9 @@ route! {
     attach_device(vmid, id: Uuid, device: &VmDevice) -> ();
     detach_device(vmid, id: Uuid, device_id: &str) -> ();
     update_device(vmid, id: Uuid, device: &VmDevice) -> ();
+    grow_disk(vmid, id: Uuid, disk_id: &str, size_gib: u32) -> ();
+    clone_workload(vmid, id: Uuid, source: &CloneSource, provisioning: Option<&GuestProvisioning>)
+        -> ();
     convert_to_template(vmid, id: Uuid) -> ();
     take_snapshot(vmid, id: Uuid, name: &str) -> TakenSnapshot;
     restore_snapshot(vmid, id: Uuid, name: &str, disks: &[String], stack: Option<&StackConfig>)

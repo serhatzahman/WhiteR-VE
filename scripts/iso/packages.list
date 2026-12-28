@@ -16,9 +16,10 @@ lxc lxcfs apparmor uidmap podman crun conmon netavark aardvark-dns catatonit
 
 # Networks and storage
 nftables iproute2 wireguard-tools openssh-server lvm2 thin-provisioning-tools nfs-common cifs-utils
+samba
 
 # Sensors, power, and measuring
-smartmontools ipmitool nvme-cli fio iperf3
+smartmontools ipmitool nvme-cli fio iperf3 nut-server nut-client
 
 # For people at the screen
 bash-completion ca-certificates console-setup curl ethtool kbd keyboard-configuration less locales

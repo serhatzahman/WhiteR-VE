@@ -12,9 +12,9 @@ use tokio::sync::OwnedMutexGuard;
 use tracing::{error, warn};
 use uuid::Uuid;
 use whiter_core::{
-    CoreError, CoreResult, CpuModel, DynamicMemory, Firewall, Firmware, GuestOs, GuestProvisioning,
-    MemorySpec, NetworkPolicy, StackSecrets, StopMode, VmConfig, Workload, WorkloadKind,
-    WorkloadStatus, validate_workload,
+    CloneSource, CoreError, CoreResult, CpuModel, DynamicMemory, Firewall, Firmware, GuestOs,
+    GuestProvisioning, MemorySpec, NetworkPolicy, StackSecrets, StopMode, VmConfig, Workload,
+    WorkloadKind, WorkloadStatus, validate_workload,
 };
 
 use crate::AppState;
@@ -406,6 +406,8 @@ pub(crate) async fn create(
 pub(super) struct Setup {
     pub(super) provisioning: Option<GuestProvisioning>,
     pub(super) stack_secrets: StackSecrets,
+    /// For containers and stacks that begin with the disk of another one.
+    pub(super) clone_of: Option<CloneSource>,
 }
 
 pub(crate) fn announce_created(state: &AppState, workload: &Workload) {
@@ -438,9 +440,18 @@ pub(super) async fn create_and_define(
     let provisioned = async {
         let provisioning = setup.provisioning.as_ref();
         let hypervisor = &state.hypervisor;
-        hypervisor
-            .provision_workload(vmid, id, provisioning)
-            .await?;
+        match &setup.clone_of {
+            Some(source) => {
+                hypervisor
+                    .clone_workload(vmid, id, source, provisioning)
+                    .await?;
+            }
+            None => {
+                hypervisor
+                    .provision_workload(vmid, id, provisioning)
+                    .await?;
+            }
+        }
         match &stored.stack {
             Some(stack) => {
                 hypervisor

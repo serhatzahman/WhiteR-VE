@@ -62,7 +62,9 @@ async fn run_fio(volume: &Volume) -> CoreResult<PoolBenchmark> {
                 format!("--filename={}", path_text(path)?.replace(':', "\\:")),
             ]);
         }
-        Volume::Rbd { user, pool, image } => {
+        Volume::Rbd {
+            user, pool, image, ..
+        } => {
             command.args([
                 "--ioengine=rbd".to_owned(),
                 format!("--clientname={user}"),

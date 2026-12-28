@@ -304,6 +304,69 @@ fn ensure_not_moving(state: &AppState, workload: &Workload, disk: &str) -> Resul
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct GrowDiskRequest {
+    size_gib: u32,
+}
+
+/// Makes a disk larger. Repeating the current size completes an attempt that was interrupted.
+pub(crate) async fn grow_disk(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path((vmid, disk)): Path<(u32, String)>,
+    Json(req): Json<GrowDiskRequest>,
+) -> Result<Json<Workload>, ApiError> {
+    const ACTION: &str = "workload.grow_disk";
+    detached(async move {
+        let (_guard, workload) = lock_operable(&state, &auth, vmid, ACTION).await?;
+        // Also keeps unchecked input out of the audit log.
+        let size = workload.clone().disk_size_mut(&disk).map(|size| *size);
+        let size =
+            size.ok_or_else(|| ApiError::NotFound(format!("workload {vmid} has no such disk")))?;
+        let target = format!("{}/{disk}", audit_target(&workload));
+        let scope = AuditScope::begin(&state, &auth, &workload.project_id, ACTION, &target)?;
+        let result = async {
+            ensure_changeable(&workload)?;
+            if req.size_gib < size {
+                return Err(ApiError::BadRequest(format!(
+                    "{disk} has {size} GiB already, and disks cannot become smaller"
+                )));
+            }
+            if workload.vm_config().template {
+                return Err(ApiError::Conflict(format!(
+                    "workload {vmid} is a template, whose disks do not change"
+                )));
+            }
+            ensure_not_moving(&state, &workload, &disk)?;
+            let store = |workload: &Workload, size_gib| {
+                let change = WorkloadChange::DiskSize {
+                    disk: disk.clone(),
+                    size_gib,
+                };
+                let store = &state.store;
+                store.update_workload(vmid, workload.id, workload.revision, change)
+            };
+            // Reserves the quota first.
+            let stored = store(&workload, req.size_gib)?;
+            let grown = state
+                .hypervisor
+                .grow_disk(vmid, workload.id, &disk, req.size_gib)
+                .await;
+            if let Err(err) = grown {
+                if let Err(err) = store(&stored, size) {
+                    error!(vmid, error = %err, "failed to take back the new size of a disk");
+                }
+                return Err(err.into());
+            }
+            Ok(stored)
+        }
+        .await;
+        scope.finish(result).map(Json)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ResizeMemoryRequest {
     target_mib: u64,
 }

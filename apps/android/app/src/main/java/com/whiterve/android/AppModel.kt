@@ -12,9 +12,12 @@ import androidx.lifecycle.viewModelScope
 import com.whiterve.android.bridge.Action
 import com.whiterve.android.bridge.ActionWatcher
 import com.whiterve.android.bridge.BridgeException
+import com.whiterve.android.bridge.BrowserLogin
 import com.whiterve.android.bridge.Cluster
+import com.whiterve.android.bridge.Login
 import com.whiterve.android.bridge.NewWorkload
 import com.whiterve.android.bridge.StoreApp
+import com.whiterve.android.bridge.beginBrowserLogin
 import com.whiterve.android.bridge.logIn
 import com.whiterve.android.bridge.resume
 import com.whiterve.android.data.NoticeMode
@@ -154,8 +157,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         code: String?,
         remember: Boolean,
         guard: Guard,
-    ) {
-        val login = logIn(cluster.profile(tunnel), cluster.username, password, code)
+    ) = enter(cluster, tunnel, logIn(cluster.profile(tunnel), cluster.username, password, code), remember, guard)
+
+    /** Throws whatever the bridge says about it. */
+    suspend fun beginBrowserLogin(cluster: SavedCluster, tunnel: String?): BrowserLogin = beginBrowserLogin(cluster.profile(tunnel))
+
+    /** Someone has proven who they are. */
+    suspend fun enter(cluster: SavedCluster, tunnel: String?, login: Login, remember: Boolean, guard: Guard) {
         val saved = cluster.with(login.user)
         store.change { it.with(saved) }
         vault.forget(saved.name)

@@ -412,6 +412,10 @@ impl Context<'_> {
                     .await?;
                 return Ok(());
             }
+            Change::GrowDisk { disk, size_gib } => {
+                let body = Value::from_iter([("size_gib", *size_gib)]);
+                on(vmid, Method::PUT, &["disks", disk, "size"]).body(body)
+            }
             Change::MoveDisk { disk, pool } => return self.move_disk(vmid, disk, pool).await,
             Change::Limits { vcpus, memory_mib } => {
                 let memory = [

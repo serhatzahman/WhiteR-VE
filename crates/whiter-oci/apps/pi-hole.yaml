@@ -1,0 +1,48 @@
+id: pi-hole
+name: Pi-hole
+category: security
+about:
+  en: "Blocks advertising and trackers for every device at home, without anything installed on them."
+  tr: "Evdeki tüm cihazlarda reklamları ve izleyicileri engeller; cihazlara bir şey kurmak gerekmez."
+website: https://pi-hole.net
+vcpus: 1
+memory_mib: 512
+disk_gib: 5
+links:
+  - { port: PORT, path: /admin }
+settings:
+  - name: ADDRESS
+    label: { en: Address of this server in your network, tr: Bu sunucunun ağınızdaki adresi }
+    kind: host_address
+  - name: PORT
+    label: { en: Port of the website, tr: Web sayfasının portu }
+    kind: port
+    default: "8088"
+  - name: TZ
+    label: { en: Time zone, tr: Saat dilimi }
+    kind: timezone
+  - name: admin_password
+    label: { en: Password of the website, tr: Web sayfasının parolası }
+    kind: password
+after:
+  en: "Enter the address of this server as the DNS server in your router, so that every device uses it. The server should always have the same address."
+  tr: "Tüm cihazların kullanması için modeminizde DNS sunucusu olarak bu sunucunun adresini yazın. Sunucunun adresi hep aynı kalmalı."
+compose: |
+  services:
+    pi-hole:
+      image: docker.io/pihole/pihole:latest
+      restart: unless-stopped
+      environment:
+        TZ: "${TZ}"
+        WEBPASSWORD_FILE: admin_password
+        # Its own network inside of the stack is not that of the devices.
+        FTLCONF_dns_listeningMode: ALL
+      ports:
+        - "${ADDRESS}:53:53/udp"
+        - "${ADDRESS}:53:53/tcp"
+        - "${PORT}:80"
+      volumes: ["data:/etc/pihole"]
+      secrets: [admin_password]
+  volumes: { data: {} }
+  secrets:
+    admin_password: { external: true }

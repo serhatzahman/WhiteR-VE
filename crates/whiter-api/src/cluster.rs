@@ -28,6 +28,7 @@ use whiter_ha::{
 
 use crate::auth::extract_bearer_token;
 use crate::error::ApiError;
+use crate::handlers::shares::folders_of;
 use crate::request::{HEADER_REQUEST_ID, RequestMeta};
 use crate::telemetry::TelemetryEvent;
 use crate::tokens::is_access_token;
@@ -423,6 +424,12 @@ impl AppState {
             let node = ticket.split_once('.').map(|(_, node)| node.to_owned());
             return Ok(node.filter(|node| *node != self.node));
         }
+        if path.starts_with("auth/sso/") {
+            // Only the host where somebody has begun to sign in knows about it.
+            let ticket = query.ticket.or(query.state).unwrap_or_default();
+            let node = ticket.split_once('.').map(|(_, node)| node.to_owned());
+            return Ok(node.filter(|node| *node != self.node));
+        }
         let header = request.headers().get(HEADER_NODE);
         let header = header.and_then(|value| value.to_str().ok());
         let explicit = header.map(str::to_owned).or(query.node);
@@ -447,14 +454,17 @@ impl AppState {
                 *request.body_mut() = Body::from(content.clone());
                 // Problems with the content are reported by the endpoint itself.
                 let mut body: Value = serde_json::from_slice(&content).unwrap_or_default();
-                if let Some(id) = path.strip_prefix("apps/") {
-                    let id = id.trim_end_matches("/install");
+                let app = path.strip_prefix("apps/");
+                let app = app.map(|id| id.trim_end_matches("/install"));
+                if let Some(id) = app {
                     self.describe_app(id, &mut body);
                 }
+                let host_of_folders = self.host_of_folders(app, &body);
                 match NewWorkload::deserialize(&body) {
                     Ok(NewWorkload {
                         node: Some(node), ..
                     }) => Some(node),
+                    Ok(_) if host_of_folders.is_some() => host_of_folders,
                     // If there is none, the endpoint gives a better explanation.
                     Ok(new) => self.choose_host(&new, &body).await.ok(),
                     Err(_) => None,
@@ -656,6 +666,9 @@ fn why_stuck(workload: &Workload, all: &[Workload]) -> Option<String> {
     if config.devices().any(|device| device.is_host_device()) {
         return Some("uses a device of its host".to_owned());
     }
+    if let Some(folder) = folders_of(workload).first() {
+        return Some(format!("uses the shared folder {folder} of its host"));
+    }
     let is_base = |other: &Workload| {
         let disks = other.vm.iter().flat_map(|vm| &vm.disks);
         let mut linked = disks.filter(|disk| disk.is_linked_to(workload.id, None));
@@ -694,6 +707,8 @@ async fn read_answer(response: Response) -> Result<Value, ApiError> {
 struct Destination {
     node: Option<String>,
     ticket: Option<String>,
+    /// The name of a ticket when somebody comes back from a sign-in service.
+    state: Option<String>,
 }
 
 /// What matters for choosing a host.

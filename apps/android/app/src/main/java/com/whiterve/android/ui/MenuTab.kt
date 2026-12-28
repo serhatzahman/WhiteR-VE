@@ -28,6 +28,8 @@ import com.whiterve.android.ui.topology.TopologyPage
 enum class MenuPage(@param:StringRes val label: Int, @param:StringRes val about: Int, @param:DrawableRes val icon: Int) {
     TOPOLOGY(R.string.topology, R.string.menu_topology, R.drawable.ic_waypoints),
     HOSTS(R.string.hosts, R.string.menu_hosts, R.drawable.ic_server),
+    FOLDERS(R.string.shares, R.string.menu_shares, R.drawable.ic_folder_open),
+    USERS(R.string.users, R.string.menu_users, R.drawable.ic_users),
     ASSISTANTS(R.string.assistants, R.string.menu_assistants, R.drawable.ic_bot),
     SETTINGS(R.string.tab_settings, R.string.menu_settings, R.drawable.ic_settings),
 }
@@ -45,6 +47,8 @@ fun MenuTab(model: AppModel, session: Session, page: MenuPage?) {
     when (page) {
         MenuPage.TOPOLOGY -> TopologyPage(model, session, back)
         MenuPage.HOSTS -> HostsPage(model, session, back)
+        MenuPage.FOLDERS -> FoldersPage(model, session, back)
+        MenuPage.USERS -> UsersPage(model, session, back)
         MenuPage.ASSISTANTS -> AssistantsPage(model, session, back)
         MenuPage.SETTINGS -> SettingsPage(model, session, back)
         null -> Menu(model, session)
@@ -58,7 +62,7 @@ private fun Menu(model: AppModel, session: Session) = Refreshed(session, emptySe
     }
     item(key = "pages") {
         Card(padding = PaddingValues(0.dp)) {
-            MenuPage.entries.forEachIndexed { index, page ->
+            MenuPage.entries.filter { it != MenuPage.USERS || session.isAdmin }.forEachIndexed { index, page ->
                 if (index > 0) Line()
                 Way(page.icon, stringResource(page.label), stringResource(page.about)) { model.menu = page }
             }

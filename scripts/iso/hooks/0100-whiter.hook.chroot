@@ -33,10 +33,14 @@ done
 echo "options nbd nbds_max=256" > /etc/modprobe.d/whiter-nbd.conf
 echo "nbd" > /etc/modules-load.d/whiter-nbd.conf
 
-# The installer turns on what the new host needs.
+# The installer turns on what the new host needs. whiterd runs the file server and the driver of a
+# UPS by itself, with its own settings.
 for unit in ssh.service ssh.socket tailscaled.service systemd-networkd.service nftables.service \
     lxc.service lxc-net.service podman.service podman.socket podman-auto-update.timer \
-    podman-restart.service iperf3.service whiterd.service whiter-boot-check.timer; do
+    podman-restart.service iperf3.service whiterd.service whiter-boot-check.timer \
+    smbd.service nmbd.service samba-ad-dc.service winbind.service \
+    nut-server.service nut-monitor.service nut-driver-enumerator.service \
+    nut-driver-enumerator.path nut-driver.target nut.target; do
     systemctl disable "${unit}" 2> /dev/null || true
 done
 # It offers SSH to the hypervisor below and complains loudly if there is none.

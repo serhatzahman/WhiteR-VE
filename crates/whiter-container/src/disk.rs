@@ -18,19 +18,20 @@ use rustix::net::AddressFamily;
 use rustix::net::sockopt::{set_socket_send_buffer_size_force, socket_domain};
 use rustix::process::{Pid, PidfdFlags, PidfdGetfdFlags, pidfd_getfd, pidfd_open};
 use tokio::process::Command;
+use tracing::warn;
 use uuid::Uuid;
 use whiter_core::{
     BoxedDisk, BoxedStream, CoreError, CoreResult, MigrationDisk, MigrationOffer, Progress,
-    RootDisk, SharedLink, SnapshotContent, StoragePoolStatus, TakenSnapshot, Workload,
-    WorkloadKeys,
+    ROOT_DISK as ROOT, RootDisk, SharedLink, SnapshotContent, StoragePoolStatus, TakenSnapshot,
+    Workload, WorkloadKeys,
 };
 use whiter_storage::arrival::{arrival, disk_bytes, end_arrival};
 use whiter_storage::process::{
     find_process, io_error, remove_file, run, terminate, wait_for_end, write_private,
 };
 use whiter_storage::{
-    Exporter, KEY_SECRET, NbdClient, Pool, PoolSpec, Receiver, VolumeAccess, VolumeState,
-    image_options, path_text,
+    CopySource, Exporter, KEY_SECRET, NbdClient, Pool, PoolSpec, Receiver, VolumeAccess,
+    VolumeState, image_options, path_text,
 };
 
 use crate::user_ids::{RANGE, Slot};
@@ -42,8 +43,6 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// More than all requests that a device can have under way.
 const SEND_BUFFER: usize = 32 << 20;
 const MODULE: &str = "nbd";
-/// Name of the only disk.
-const ROOT: &str = "rootfs";
 
 /// Storage pools as seen by containers.
 pub struct Disks {
@@ -232,6 +231,53 @@ impl Disks {
         mount(&device, runtime, slot).await
     }
 
+    /// Creates the volume of a new workload with the content of another one and mounts it.
+    /// Without a snapshot, the other one must not be mounted.
+    pub async fn create_copy(
+        &self,
+        workload: &Workload,
+        runtime: &RuntimeDir,
+        slot: Option<Slot>,
+        source: &Workload,
+        snapshot: Option<&str>,
+    ) -> CoreResult<()> {
+        let (disk, source_disk) = (root_disk(workload)?, root_disk(source)?);
+        if source_disk.encrypted {
+            return Err(CoreError::Conflict(
+                "workloads with encrypted disks cannot be cloned".to_owned(),
+            ));
+        }
+        let key = if disk.encrypted {
+            Some(self.key(workload.id, true).await?)
+        } else {
+            None
+        };
+        let source = CopySource {
+            pool: self.pool(&source_disk.pool)?,
+            name: &volume_name(source),
+            snapshot,
+        };
+        let key = key.as_ref().map(|key| key.as_str());
+        self.pool(&disk.pool)?
+            .create_copy(&volume_name(workload), disk.size_gib, source, key)
+            .await?;
+        self.mount(workload, runtime, slot).await
+    }
+
+    /// Makes the unmounted disk of a workload at least as large as `workload` says. The file
+    /// system follows as soon as it is mounted.
+    pub async fn grow(&self, workload: &Workload, runtime: &RuntimeDir) -> CoreResult<()> {
+        if runtime.is_mounted()? {
+            return Err(CoreError::Conflict(
+                "the workload has to be stopped".to_owned(),
+            ));
+        }
+        self.with_volume(workload, runtime, async |pool, volume| {
+            pool.grow(volume).await
+        })
+        .await
+    }
+
     /// Makes the content of the disk available below [`RuntimeDir::mount_point`]. With a slot,
     /// ids on the disk are shown as those of the container.
     pub async fn mount(
@@ -249,7 +295,13 @@ impl Disks {
         }
         runtime.create(slot)?;
         let device = self.attach(workload, runtime).await?;
-        mount(&device, runtime, slot).await
+        mount(&device, runtime, slot).await?;
+        // The volume can have grown since the last time. Otherwise this does nothing.
+        let resized = run(Path::new("resize2fs"), &[path_text(&device)?], None).await;
+        if let Err(err) = resized {
+            warn!(vmid = workload.vmid, error = %err, "a file system does not use its whole disk");
+        }
+        Ok(())
     }
 
     async fn attach(&self, workload: &Workload, runtime: &RuntimeDir) -> CoreResult<PathBuf> {

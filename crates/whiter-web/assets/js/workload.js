@@ -22,11 +22,18 @@ export const memoryShare = (one) => {
 export function disksOf(one) {
   if (one.vm) return one.vm.disks;
   const root = one.container?.disk ?? one.stack?.disk;
-  return root ? [root] : [];
+  // The server gives it no name in what it lists.
+  return root ? [{ id: 'rootfs', ...root }] : [];
 }
 
 /** What the server knows without asking the guest. */
 export const addressesOf = (one) => [...new Set([one.ip_address, ...(data.networks ?? []).flatMap((network) => network.leases ?? []).filter((lease) => lease.vmid === one.vmid).map((lease) => lease.address)].filter(Boolean))];
+
+/** A network keeps its color wherever it is named. Those after the fifth have none. */
+export function networkTone(name) {
+  const at = (data.networks ?? []).findIndex((network) => network.name === name);
+  return at >= 0 && at < 5 ? `net-${at}` : '';
+}
 
 export const freeNumber = () => {
   const used = new Set((data.workloads ?? []).map((one) => one.vmid));
@@ -125,20 +132,30 @@ async function editPolicy(one, done) {
   });
 }
 
-export function clone(one) {
+/** With the name of a snapshot, the copy begins with what the original was then. */
+export function clone(one, snapshot = null) {
   const label = t('job-clone', { name: one.name });
+  const { compose } = one.stack ?? {};
+  const isApp = Boolean((data.installed ?? []).find((app) => app.vmid === one.vmid));
   const ways = [[true, t('clone-linked')], [false, t('clone-full')]].filter(([isLinked]) => !isLinked || isTemplate(one));
   ask({
     title: label,
-    note: isTemplate(one) ? t('clone-hint') : null,
+    note: isTemplate(one) ? t('clone-hint') : snapshot ? t('clone-snapshot', { snapshot }) : one.stack ? t(isApp ? 'clone-app' : 'clone-stack') : null,
     submit: t('clone'),
     fields: [
       { name: 'name', label: t('name'), value: `${one.name}-copy` },
       { name: 'vmid', type: 'number', label: t('vmid'), value: freeNumber(), min: 1 },
-      { name: 'linked', type: 'pills', label: t('clone-way'), options: ways.map(([value, text]) => [String(value), text]) },
+      { name: 'linked', type: 'pills', label: t('clone-way'), options: ways.map(([value, text]) => [String(value), text]), when: () => isTemplate(one) },
+      // Two stacks cannot answer at the same ports.
+      ...(compose && !isApp ? [{ name: 'compose', type: 'area', label: 'Compose', rows: 8, value: compose }] : []),
       { name: 'auto_start', type: 'toggle', label: t('start-now') },
     ],
-    run: (values, dialog) => operate(label, () => call('POST', ['workloads', one.vmid, 'clone'], { body: { ...values, linked: values.linked === 'true' } }), { dialog, topics: ['workloads', 'pools'] }),
+    run: ({ linked, ...values }, dialog) => {
+      const body = { ...values, snapshot };
+      if (isTemplate(one)) body.linked = linked === 'true';
+      if (body.compose) body.compose += '\n';
+      return operate(label, () => call('POST', ['workloads', one.vmid, 'clone'], { body }), { dialog, topics: ['workloads', 'installed', 'pools', 'quotas'] });
+    },
   });
 }
 
@@ -156,7 +173,27 @@ export function migrate(one) {
   });
 }
 
+/** Disks only ever get larger. */
+function grow(one) {
+  const disks = disksOf(one);
+  const label = t('job-grow', { name: one.name });
+  const sizeOf = (id) => disks.find((disk) => disk.id === id)?.size_gib ?? 0;
+  ask({
+    title: label,
+    note: t(one.vm ? 'grow-note-vm' : 'grow-note'),
+    submit: t('grow'),
+    fields: [
+      { name: 'disk', type: 'select', label: t('web-disk'), options: disks.map((disk) => [disk.id, `${disk.id}: ${disk.size_gib} GB, ${disk.pool}`]) },
+      { name: 'size', type: 'number', label: t('grow-size'), value: sizeOf(disks[0]?.id) + 10, min: 1, check: (size, values) => (size > sizeOf(values.disk) ? '' : t('grow-larger', { size: sizeOf(values.disk) })) },
+    ],
+    run: ({ disk, size }, dialog) => operate(label, () => call('PUT', ['workloads', one.vmid, 'disks', disk, 'size'], { body: { size_gib: size } }), { dialog, topics: ['workloads', 'pools', 'quotas'] }),
+  });
+}
+
 export const canStart = (one) => one.status === 'stopped' || one.status === 'error';
+
+/** The file systems of containers and stacks belong to the host, which cannot enlarge them in use. */
+const needsStop = (one) => (one.vm || one.status === 'stopped' ? {} : { disabled: true, title: t('grow-stopped') });
 
 /** Entries of a menu for everything but the most usual. `done` is called when its details have changed. */
 export function furtherActions(one, done) {
@@ -166,7 +203,8 @@ export function furtherActions(one, done) {
   return [
     { label: t('web-take-snapshot'), symbol: 'camera', run: () => snapshot(one, done) },
     { label: t('back-up'), symbol: 'archive', run: () => backUp(one, done) },
-    one.vm && one.status === 'stopped' && { label: t('clone'), symbol: 'copy', run: () => clone(one) },
+    disksOf(one).length > 0 && { label: t('grow'), symbol: 'hard-drive', ...needsStop(one), run: () => grow(one) },
+    one.status === 'stopped' && { label: t('clone'), symbol: 'copy', run: () => clone(one) },
     nodes().length > 1 && { label: t('migrate'), symbol: 'arrow-right-left', disabled: !otherHosts(one).length, run: () => migrate(one) },
     { label: t('policy'), symbol: 'settings', run: () => editPolicy(one, done) },
     (isRunning(one) || one.status === 'stopped') && '-',

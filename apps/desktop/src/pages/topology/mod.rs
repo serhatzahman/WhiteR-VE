@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use iced::widget::{Canvas, canvas, column, container, responsive, row, stack, text};
-use iced::{Alignment, Length, Padding, Size};
+use iced::{Alignment, Color, Length, Padding, Size};
 use whiter_core::{FlowVerdict, Workload, WorkloadStatus};
 
 use scene::{Ground, Hand, Scene, link_name, segment_name};
@@ -21,11 +21,11 @@ use crate::dialogs::Dialog;
 use crate::icons::Icon;
 use crate::pages::overview::condition;
 use crate::pages::workload::{
-    addresses, cpu_share, first_console, is_template, kind_icon, kind_name, status, used_memory,
-    view_menu,
+    addresses, cpu_share, first_console, is_template, kind_name, status, used_memory, view_menu,
 };
-use crate::ui::{BAR, INSET, Kind, Tone, Ui, View, joined, share};
-use crate::{say, theme};
+use crate::say;
+use crate::shell::page_head;
+use crate::ui::{BAR, GAP, INSET, Kind, RADIUS, Tone, Ui, View, framed, joined, share};
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -78,21 +78,27 @@ impl Topology {
     }
 }
 
-const DOCK: f32 = 78.0;
+/// The color of a network, which it has wherever it is named.
+pub fn color_of(app: &App, network: &str) -> Color {
+    let mut known = app.data.networks.all().iter();
+    let index = known.position(|known| known.network.name == network);
+    let color = index.and_then(|index| app.tokens.networks.get(index));
+    color.copied().unwrap_or(app.tokens.muted)
+}
+
+const DOCK: f32 = 76.0;
 
 pub fn view(app: &App) -> View<'_> {
     let ui = app.ui();
     let state = &app.topology;
-    let search = ui.input(&say!(ui, "search-workloads"), &state.search, |search| {
+    let search = ui.search(&state.search, |search| {
         app::Message::Topology(Message::Search(search))
     });
-    let hint = ui.small(say!(ui, "map-hint")).size(13.5);
+    let hint = ui.body(say!(ui, "map-hint")).color(ui.tokens.muted);
     let name = say!(ui, "tab-topology");
-    let head = ui.page_head(name, Some(hint.into()), vec![search.width(270).into()]);
+    let head = page_head(app, name, Some(hint.into()), vec![search]);
     let map = responsive(move |size| view_map(app, size));
-    let map = ui.card(map).padding(1).height(Length::Fill);
-    let map = container(map).padding(Padding::ZERO.right(BAR).bottom(24));
-    column![head, map].spacing(20).into()
+    column![head, map].spacing(16).into()
 }
 
 fn view_map(app: &App, size: Size) -> View<'_> {
@@ -109,23 +115,30 @@ fn view_map(app: &App, size: Size) -> View<'_> {
         None if state.search.trim().is_empty() => None,
         None => Some(map.matching(app, &state.search)),
     };
-    let scene = Rc::new(Scene::new(app, &map, lit, &state.expanded, size.width));
-    let room = size.height - DOCK - 1.0;
-    let height = scene.height.max(room);
+    let scene = Scene::new(app, &map, lit, &state.expanded, size.width - BAR);
+    let scene = Rc::new(scene);
+    let height = scene.height.max(size.height - DOCK - 2.0 * GAP);
     let ground = Canvas::new(Ground(Rc::clone(&scene)));
     let hand = Canvas::new(Hand(scene));
     let stage = stack![
         ground.width(Length::Fill).height(height),
         hand.width(Length::Fill).height(height),
     ];
-    let dock = match chosen {
-        Some(key) => view_dock(app, &map, key, size.width),
+    let stage = container(stage).padding(Padding::ZERO.right(BAR));
+    let dock: View<'_> = match chosen {
+        Some(key) => {
+            let tokens = ui.tokens;
+            let dock = view_dock(app, &map, key, size.width);
+            container(dock)
+                .padding(Padding::from([0.0, INSET]))
+                .center_y(DOCK)
+                .style(move |_| framed(tokens.float, tokens.float_line, RADIUS))
+                .into()
+        }
         None => view_idle(app, &map),
     };
-    let dock = container(dock)
-        .padding(Padding::from([0.0, INSET]))
-        .center_y(DOCK);
-    column![ui.scroll(stage).height(Length::Fill), ui.line(), dock].into()
+    let dock = container(dock).padding(Padding::from([GAP, 0.0]).right(BAR));
+    column![ui.scroll(stage).height(Length::Fill), dock].into()
 }
 
 fn view_idle<'a>(app: &'a App, map: &Survey<'_>) -> View<'a> {
@@ -137,7 +150,7 @@ fn view_idle<'a>(app: &'a App, map: &Survey<'_>) -> View<'a> {
     };
     row![
         ui.icon(Icon::MousePointer2, 16.0, ui.tokens.muted),
-        ui.small(hint).size(13),
+        ui.small(hint),
     ]
     .spacing(10)
     .align_y(Alignment::Center)
@@ -155,7 +168,6 @@ struct Fact<'a> {
 }
 
 struct Dock<'a> {
-    icon: Icon,
     name: String,
     state: Option<(Tone, String)>,
     about: String,
@@ -164,17 +176,8 @@ struct Dock<'a> {
 }
 
 fn fact(ui: Ui<'_>, name: String, value: String) -> Fact<'_> {
-    let value = ui.name(value).size(13).wrapping(text::Wrapping::None);
-    let value = value.into();
-    Fact {
-        name,
-        value,
-        parts: 1,
-    }
-}
-
-fn mono_fact(ui: Ui<'_>, name: String, value: String) -> Fact<'_> {
-    let value = ui.mono(value).wrapping(text::Wrapping::None).into();
+    let value = ui.body(value).color(ui.tokens.text);
+    let value = value.wrapping(text::Wrapping::None).into();
     Fact {
         name,
         value,
@@ -184,7 +187,7 @@ fn mono_fact(ui: Ui<'_>, name: String, value: String) -> Fact<'_> {
 
 fn problem(ui: Ui<'_>, error: Option<String>) -> Option<Fact<'_>> {
     let error = error?;
-    let value = ui.name(error).size(13).color(ui.tokens.err);
+    let value = ui.body(error).color(ui.tokens.err);
     Some(Fact {
         name: say!(ui, "map-problem"),
         value: value.into(),
@@ -194,8 +197,9 @@ fn problem(ui: Ui<'_>, error: Option<String>) -> Option<Fact<'_>> {
 }
 
 fn measure(ui: Ui<'_>, name: String, value: String, share: f32) -> Fact<'_> {
-    let value = ui.name(value).size(13).wrapping(text::Wrapping::None);
-    let value = column![value, ui.bar(share, 96)].spacing(6).into();
+    let value = ui.body(value).color(ui.tokens.text);
+    let value = value.wrapping(text::Wrapping::None);
+    let value = column![value, ui.bar(share, 112)].spacing(5).into();
     Fact {
         name,
         value,
@@ -213,7 +217,7 @@ fn view_dock<'a>(app: &'a App, map: &Survey<'a>, key: &Key, width: f32) -> View<
         about = about.push(ui.state(tone, name));
     }
     let about = about.push(ui.small(dock.about).wrapping(text::Wrapping::None));
-    let name = ui.name(dock.name).size(14).font(theme::STRONG);
+    let name = ui.title(dock.name);
     let name = column![name.wrapping(text::Wrapping::None), about].spacing(3);
     let is_narrow = width < 900.0;
     let name = container(name)
@@ -225,17 +229,13 @@ fn view_dock<'a>(app: &'a App, map: &Survey<'a>, key: &Key, width: f32) -> View<
     let mut facts = row![].spacing(20);
     for fact in dock.facts.into_iter().take(shown) {
         let parts = fact.parts;
-        let fact = column![ui.small(fact.name).size(12), fact.value].spacing(4);
+        let fact = column![ui.small(fact.name), fact.value].spacing(2);
         facts = facts.push(container(fact).width(Length::FillPortion(parts)).clip(true));
     }
     let clear = Some(app::Message::Topology(Message::Clear));
-    let mut line = row![
-        ui.tile(dock.icon, ui.tokens.secondary),
-        name,
-        facts.width(Length::Fill)
-    ]
-    .spacing(14)
-    .align_y(Alignment::Center);
+    let mut line = row![name, facts.width(Length::Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
     for action in dock.actions {
         line = line.push(action);
     }
@@ -268,7 +268,7 @@ fn describe<'a>(app: &'a App, map: &Survey<'a>, key: &Key) -> Option<Dock<'a>> {
             let used = map.all.iter().filter(|one| links(one).contains(&link));
             let address = known.and_then(|one| one.address.as_ref());
             let address = match address {
-                Some(address) => mono_fact(ui, say!(ui, "address"), address.to_string()),
+                Some(address) => fact(ui, say!(ui, "address"), address.to_string()),
                 None => fact(ui, say!(ui, "address"), say!(ui, "none")),
             };
             let mut facts = Vec::new();
@@ -283,7 +283,6 @@ fn describe<'a>(app: &'a App, map: &Survey<'a>, key: &Key) -> Option<Dock<'a>> {
                 facts.push(fact(ui, "DHCP".to_owned(), leases));
             }
             Some(Dock {
-                icon: Icon::Network,
                 name: name.clone(),
                 state: network.about.map(|about| state(about.active)),
                 about: known.map_or_else(String::new, |one| one.description.clone()),
@@ -318,7 +317,6 @@ fn describe<'a>(app: &'a App, map: &Survey<'a>, key: &Key) -> Option<Dock<'a>> {
             );
             facts.push(fact(ui, say!(ui, "workloads"), running));
             Some(Dock {
-                icon: Icon::Server,
                 name: name.clone(),
                 state: Some(condition(ui, host.known)),
                 about: String::new(),
@@ -328,13 +326,12 @@ fn describe<'a>(app: &'a App, map: &Survey<'a>, key: &Key) -> Option<Dock<'a>> {
         }
         Key::Card(name) => {
             let card = map.cards.iter().find(|one| one.name == *name)?;
-            let (icon, about) = if card.is_tunnel {
-                (Icon::Waypoints, say!(ui, "map-other-hosts"))
+            let about = if card.is_tunnel {
+                say!(ui, "map-other-hosts")
             } else {
-                (Icon::Plug, say!(ui, "map-card"))
+                say!(ui, "map-card")
             };
             Some(Dock {
-                icon,
                 name: name.clone(),
                 state: None,
                 about,
@@ -347,10 +344,9 @@ fn describe<'a>(app: &'a App, map: &Survey<'a>, key: &Key) -> Option<Dock<'a>> {
             let mut facts = Vec::new();
             facts.extend(problem(ui, way.error.clone()));
             let address = way.address.clone().unwrap_or_default();
-            facts.push(mono_fact(ui, say!(ui, "address"), address));
+            facts.push(fact(ui, say!(ui, "address"), address));
             facts.push(fact(ui, say!(ui, "node"), way.host.clone()));
             Some(Dock {
-                icon: Icon::ShieldCheck,
                 name: name.clone(),
                 state: Some((way.tone, state(way.tone == Tone::Ok).1)),
                 about: joined([&way.kind, &say!(ui, "map-devices", count = way.devices)]),
@@ -378,7 +374,7 @@ fn describe_workload<'a>(app: &'a App, one: &'a Workload) -> Dock<'a> {
     let networks: Vec<String> = links(one).iter().map(|link| link_name(ui, link)).collect();
     facts.push(fact(ui, say!(ui, "network"), networks.join(", ")));
     if let Some(address) = addresses(app, one).into_iter().next() {
-        facts.push(mono_fact(ui, say!(ui, "address"), address));
+        facts.push(fact(ui, say!(ui, "address"), address));
     }
     let routes = app.data.routes.all().iter();
     for known in routes.filter(|known| known.route.vmid == one.vmid).take(1) {
@@ -404,9 +400,8 @@ fn describe_workload<'a>(app: &'a App, one: &'a Workload) -> Dock<'a> {
         let open = Some(app::Message::Open(first_console(one)));
         actions.push(ui.icon_button(Icon::Terminal, say!(ui, "console"), open));
     }
-    actions.push(view_menu(app, one));
+    actions.push(view_menu(app, one, Kind::Ghost));
     Dock {
-        icon: kind_icon(one.kind),
         name: one.name.clone(),
         state: Some(status(ui, one)),
         about: joined([

@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -24,10 +26,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.graphics.scale
 import com.whiterve.android.R
-import com.whiterve.android.ui.theme.PublicSans
+import com.whiterve.android.ui.theme.Geist
 import com.whiterve.android.ui.theme.WhiteR
 import kotlin.math.roundToInt
 
@@ -42,6 +43,17 @@ private fun load(resources: Resources, @RawRes id: Int, height: Int): Bitmap {
     return picture.scale((picture.width * height / picture.height.toFloat()).roundToInt(), height)
 }
 
+/** The metal of the logo is made for a dark page. */
+private val darker = ColorFilter.colorMatrix(
+    ColorMatrix().apply {
+        val (scale, offset) = 0.713f to -19f
+        for (channel in 0..2) {
+            this[channel, channel] = scale
+            this[channel, 4] = offset
+        }
+    },
+)
+
 @Composable
 private fun Logo(@RawRes id: Int, height: Dp, about: String?) {
     val density = LocalDensity.current
@@ -49,7 +61,8 @@ private fun Logo(@RawRes id: Int, height: Dp, about: String?) {
     val pixels = with(density) { height.roundToPx() }
     val picture = remember(id, pixels, resources) { load(resources, id, pixels).asImageBitmap() }
     val size = with(density) { DpSize(picture.width.toDp(), picture.height.toDp()) }
-    Image(BitmapPainter(picture, filterQuality = FilterQuality.None), about, Modifier.size(size))
+    val filter = if (WhiteR.colors.isDark) null else darker
+    Image(BitmapPainter(picture, filterQuality = FilterQuality.None), about, Modifier.size(size), colorFilter = filter)
 }
 
 @Composable
@@ -65,16 +78,15 @@ fun Lockup(emblem: Dp = 34.dp, name: Dp = 17.dp) = Row(
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Logo(R.raw.wordmark, name, stringResource(R.string.app_name))
         // Part of the logo, so that it does not follow the size of other texts.
-        val size = with(LocalDensity.current) { (name * 0.324f).toSp() }
+        val size = with(LocalDensity.current) { (name * 0.47f).toSp() }
         Text(
             stringResource(R.string.app_subtitle),
             maxLines = 1,
             style = TextStyle(
                 color = WhiteR.colors.muted,
-                fontFamily = PublicSans,
+                fontFamily = Geist,
                 fontSize = size,
                 lineHeight = size * 1.2f,
-                letterSpacing = 0.2.sp,
             ),
         )
     }

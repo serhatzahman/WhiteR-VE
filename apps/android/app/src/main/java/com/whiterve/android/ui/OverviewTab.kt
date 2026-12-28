@@ -1,10 +1,11 @@
 package com.whiterve.android.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,17 +32,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.whiterve.android.AppModel
 import com.whiterve.android.Page
 import com.whiterve.android.R
@@ -59,35 +64,41 @@ import com.whiterve.android.ui.theme.WhiteR
 private const val MANY = 12
 private const val MORE = 40
 
+/** So few are found without a search. */
+private const val FEW = 6
+
 @Composable
 fun OverviewTab(model: AppModel, session: Session) {
     var search by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<Kind?>(null) }
     var limit by rememberSaveable { mutableIntStateOf(MANY) }
+    val hosts = session.hosts
     Refreshed(session, Topic.OVERVIEW) {
         item(key = "head") {
             val locale = LocalConfiguration.current.locales[0]
-            val hosts = session.hosts
             val watts = hosts.mapNotNull { it.watts }.takeIf { it.isNotEmpty() }?.sum()
-            val about = listOfNotNull("${stringResource(R.string.host)}: ${hosts.size}", watts?.let { "%.0f W".format(locale, it) })
-            PageHead(session.state.value?.name ?: session.saved.name, about.joinToString(" · "))
+            val about = listOfNotNull(session.state.value?.name ?: session.saved.name, watts?.let { "%.0f W".format(locale, it) })
+            PageHead(stringResource(R.string.tab_overview), about.joinToString(" \u00B7 "))
         }
-        val approvals = session.approvals.value.orEmpty()
-        items(approvals.size, key = { approvals[it].id }) { ApprovalCard(model, session, approvals[it]) }
-        val problems = session.state.value?.problems.orEmpty()
-        if (problems.isNotEmpty()) item(key = "problems") { ProblemsCard(problems) }
-        item(key = "summary") { Summary(session) }
-        val hosts = session.hosts
-        items(hosts.size, key = { "host ${hosts[it].name}" }) { HostCard(session, hosts[it]) }
-        item(key = "workloads") {
-            WorkloadsCard(model, session, search, { search = it }, kind, { kind = it }, limit) { limit += MORE }
+        if (session.shown.size > FEW || search.isNotEmpty()) item(key = "search") { Search(search) { search = it } }
+        // Whoever looks for something does not want to scroll to it.
+        if (search.isBlank()) {
+            val approvals = session.approvals.value.orEmpty()
+            items(approvals.size, key = { approvals[it].id }) { ApprovalCard(model, session, approvals[it]) }
+            val problems = session.state.value?.problems.orEmpty()
+            if (problems.isNotEmpty()) item(key = "problems") { ProblemsCard(problems) }
+            item(key = "summary") { Summary(session) }
         }
-        if (session.isAdmin) {
-            item(key = "past") {
-                PastCard(session, stringResource(R.string.past), PastMetric.entries, "hosts") { session.cluster.hostsPast(it) }
+        item(key = "workloads") { WorkloadsCard(model, session, search, kind, { kind = it }, limit) { limit += MORE } }
+        if (search.isBlank()) {
+            if (hosts.isNotEmpty()) item(key = "hosts") { HostsCard(session, hosts) }
+            item(key = "pools") { PoolsCard(session) }
+            if (session.isAdmin) {
+                item(key = "past") {
+                    PastCard(session, stringResource(R.string.past), PastMetric.entries, "hosts") { session.cluster.hostsPast(it) }
+                }
             }
         }
-        item(key = "pools") { PoolsCard(session) }
     }
 }
 
@@ -99,7 +110,7 @@ fun ApprovalCard(model: AppModel, session: Session, approval: Approval) {
     Card(border = WhiteR.colors.warn) {
         val action = LocalResources.current.askedAction(approval.action)
         val target = session.workloads.value.orEmpty().find { it.id in approval.target }?.label ?: approval.target
-        Condition(stringResource(R.string.approval_waits), WhiteR.colors.warn)
+        Remark(stringResource(R.string.approval_waits), WhiteR.colors.warn)
         Text(action, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
         Text(target, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Muted(stringResource(R.string.approval_by, approval.requestedBy, approval.project), Modifier.padding(top = 2.dp))
@@ -117,163 +128,150 @@ fun ApprovalCard(model: AppModel, session: Session, approval: Approval) {
 
 @Composable
 fun ProblemsCard(problems: List<String>) = Card(border = WhiteR.colors.warn) {
-    Condition(stringResource(R.string.problems), WhiteR.colors.warn)
+    Remark(stringResource(R.string.problems), WhiteR.colors.warn)
     problems.forEach { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium) }
 }
 
 /** The whole cluster in four numbers. */
 @Composable
-private fun Summary(session: Session) = Card(padding = PaddingValues(0.dp)) {
-    val problem = session.state.problem ?: session.workloads.problem
-    if (problem != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Trouble(problem) }
-    val own = session.shown.filter { !it.isTemplate }
-    val isKnown = session.workloads.value != null
-    val running = own.count { it.isRunning }
-    val others = own.filter { it.status != Status.RUNNING }.groupingBy { it.status }.eachCount()
+private fun Summary(session: Session) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val colors = WhiteR.colors
+    Trouble(session.state.problem ?: session.workloads.problem)
     val hosts = session.hosts.filter { it.online }
-    val cpu = hosts.takeIf { it.isNotEmpty() }?.map { it.cpuPct }?.average()?.toFloat()
-    Row(Modifier.height(IntrinsicSize.Min)) {
-        Cell(
-            R.drawable.ic_boxes,
-            stringResource(R.string.workloads),
-            running.toString().takeIf { isKnown },
-            own.size.toString(),
-            if (own.isNotEmpty()) running.toFloat() / own.size else null,
-            others.entries.map { (status, count) -> "${name(status)}: $count" }.joinToString(" · "),
-            WhiteR.colors.accent,
-        )
-        Upright()
-        val peak = session.cpuHistory.maxOrNull()
-        Cell(
-            R.drawable.ic_cpu,
-            stringResource(R.string.kpi_cpu),
-            cpu?.let { formatPercent(it) },
-            null,
-            cpu?.let { it / 100 },
-            peak?.let { "${stringResource(R.string.past_peak)} ${formatPercent(it)}" }.orEmpty(),
-        )
+    val row = Modifier.height(IntrinsicSize.Min)
+    Row(row, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val own = session.shown.filter { !it.isTemplate }
+        val counts = own.groupingBy { it.status }.eachCount()
+        val others = counts.filterKeys { it != Status.RUNNING }.map { (status, count) -> "${name(status)}: $count" }
+        val running = (counts[Status.RUNNING] ?: 0).toString()
+        Figure(
+            stringResource(R.string.running_workloads),
+            running.takeIf { session.workloads.value != null },
+            (listOf("/ ${own.size}") + others).joinToString(" \u00B7 "),
+        ) {
+            // What needs someone comes before what is only stopped.
+            val parts = own.sortedBy { if (it.status == Status.STOPPED) Status.entries.size else it.status.ordinal }.map {
+                (if (it.status == Status.STOPPED) colors.track else color(it.status, colors)) to 1f
+            }
+            Parts(if (parts.size > MOST_PARTS) parts.groupBy({ it.first }, { it.second }).map { it.key to it.value.sum() } else parts)
+        }
+        val cpu = hosts.takeIf { it.isNotEmpty() }?.map { it.cpuPct }?.average()?.toFloat()
+        val about = stringResource(R.string.hosts_count, hosts.size)
+        Figure(stringResource(R.string.kpi_cpu), cpu?.let { formatPercent(it) }, about) { Spark(session.cpuHistory, colors.cpu) }
     }
-    Line()
-    Row(Modifier.height(IntrinsicSize.Min)) {
+    Row(row, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val used = hosts.sumOf { it.memoryUsed.toLong() }
         val total = hosts.sumOf { it.memoryTotal.toLong() }
-        Amount(R.drawable.ic_memory_stick, stringResource(R.string.memory), used, total)
-        Upright()
-        val pools = session.pools.value.orEmpty().filter { it.online }
+        Figure(stringResource(R.string.memory), percentOf(used, total), "${formatBytes(used)} / ${formatBytes(total)}") {
+            Spark(session.memoryHistory, colors.memory)
+        }
+        val pools = session.pools.value.orEmpty().filter { it.online && it.total > 0uL }
         val size = pools.sumOf { it.total.toLong() }
-        Amount(R.drawable.ic_hard_drive, stringResource(R.string.kpi_storage), size - pools.sumOf { it.free.toLong() }, size)
+        val taken = size - pools.sumOf { it.free.toLong() }
+        Figure(stringResource(R.string.kpi_storage), percentOf(taken, size), "${formatBytes(taken)} / ${formatBytes(size)}") {
+            Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp), Arrangement.spacedBy(3.dp)) {
+                pools.forEach { pool -> Meter(1 - pool.free.toFloat() / pool.total.toFloat(), Modifier.weight(pool.total.toFloat() / size)) }
+            }
+        }
+    }
+}
+
+private const val MOST_PARTS = 16
+
+@Composable
+private fun percentOf(used: Long, total: Long) = if (total > 0) formatPercent(used * 100f / total) else null
+
+@Composable
+private fun RowScope.Figure(name: String, value: String?, about: String, content: @Composable () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    Column(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(WhiteR.colors.surface)
+            .border(1.dp, WhiteR.colors.border, shape),
+    ) {
+        Muted(name, Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), lines = 1)
+        // One text, so that the card knows how high it is when the words take a second line. A line
+        // breaks only between two facts.
+        val small = MaterialTheme.typography.bodySmall
+        val words = about.replace(' ', '\u00A0').replace("\u00A0\u00B7\u00A0", "\u00A0\u00B7 ")
+        Text(
+            buildAnnotatedString {
+                append(value ?: "\u2013")
+                if (value != null) withStyle(SpanStyle(WhiteR.colors.muted, small.fontSize, FontWeight.Normal, letterSpacing = 0.sp)) { append("  $words") }
+            },
+            Modifier.padding(horizontal = 14.dp),
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = TextUnit.Unspecified, fontFeatureSettings = "tnum"),
+        )
+        Spacer(Modifier.weight(1f).heightIn(min = 14.dp))
+        content()
     }
 }
 
 @Composable
-private fun RowScope.Amount(icon: Int, name: String, used: Long, total: Long) = Cell(
-    icon,
-    name,
-    formatBytes(used).takeIf { total > 0 },
-    formatBytes(total),
-    if (total > 0) used.toFloat() / total else null,
-    if (total > 0) stringResource(R.string.kpi_free, formatBytes(total - used)) else "",
-)
+private fun Parts(parts: List<Pair<Color, Float>>) = Row(
+    Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp).clearAndSetSemantics {},
+    Arrangement.spacedBy(3.dp),
+) {
+    parts.forEach { (color, share) -> Spacer(Modifier.weight(share).height(5.dp).background(color, CircleShape)) }
+}
 
+/** How a number was a moment ago. The number itself is above it. */
 @Composable
-private fun Upright() = Spacer(Modifier.width(1.dp).fillMaxHeight().background(WhiteR.colors.border))
-
-@Composable
-private fun RowScope.Cell(
-    icon: Int,
-    name: String,
-    value: String?,
-    most: String?,
-    share: Float?,
-    note: String,
-    color: Color = WhiteR.colors.load(share ?: 0f),
-) = Column(Modifier.weight(1f).padding(16.dp), Arrangement.spacedBy(8.dp)) {
-    val colors = WhiteR.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Picture(icon, Modifier.size(16.dp))
-        Text(name, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+private fun Spark(values: List<Float>, color: Color) = Canvas(Modifier.fillMaxWidth().height(44.dp)) {
+    if (values.size < 2) return@Canvas
+    val highest = values.max()
+    val lowest = values.min()
+    // Small changes stay small, because the line covers at least a tenth of the values.
+    val span = maxOf(highest - lowest, highest * 0.1f, 1f)
+    val middle = (highest + lowest) / 2
+    val line = Path()
+    values.forEachIndexed { index, value ->
+        val x = size.width * index / (values.size - 1)
+        val y = size.height * (0.45f - (value - middle) / span * 0.6f)
+        if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
     }
-    val large = MaterialTheme.typography.headlineSmall
-    val small = MaterialTheme.typography.bodySmall.toSpanStyle()
-    val text = buildAnnotatedString {
-        append(value ?: "-")
-        if (value != null && most != null) withStyle(small.merge(SpanStyle(colors.muted))) { append(" / $most") }
+    val area = Path().apply {
+        addPath(line)
+        lineTo(size.width, size.height)
+        lineTo(0f, size.height)
+        close()
     }
-    Text(text, style = large.copy(fontFeatureSettings = "tnum"))
-    if (share != null) Meter(share, color = color)
-    if (note.isNotEmpty()) Muted(note)
+    drawPath(area, color.copy(alpha = 0.14f))
+    drawPath(line, color, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
 }
 
 @Composable
-private fun HostCard(session: Session, host: Host) {
+private fun HostsCard(session: Session, hosts: List<Host>) = Card(title = stringResource(R.string.hosts)) {
+    hosts.forEachIndexed { index, host ->
+        if (index > 0) Line(Modifier.padding(vertical = 14.dp))
+        HostEntry(session, host)
+    }
+}
+
+@Composable
+private fun HostEntry(session: Session, host: Host) {
+    val locale = LocalConfiguration.current.locales[0]
     val own = session.workloads.value.orEmpty().filter { it.host == host.name && !it.isTemplate }
     val (text, color) = condition(host)
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Symbol(R.drawable.ic_server)
-            Column(Modifier.weight(1f)) {
-                Text(host.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Muted(stringResource(R.string.running_of, own.count { it.isRunning }, own.size))
-            }
-            Condition(text, color)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(host.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val running = stringResource(R.string.running_of, own.count { it.isRunning }, own.size)
+            Muted(listOfNotNull(running, host.watts?.let { "%.0f W".format(locale, it) }).joinToString(" \u00B7 "))
         }
-        if (!host.online) return@Card
-        Row(Modifier.padding(top = 14.dp, bottom = 8.dp)) {
-            Text(stringResource(R.string.memory), Modifier.weight(1f), WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium)
-            Number("${formatBytes(host.memoryUsed.toLong())} / ${formatBytes(host.memoryTotal.toLong())}")
-        }
-        MemoryStrip(session, host, own)
-        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Measure(stringResource(R.string.kpi_cpu), formatPercent(host.cpuPct), host.cpuPct / 100, Modifier.weight(1f))
-            val health = host.healthPct.toFloat()
-            val isWorn = health < 80
-            Measure(
-                stringResource(R.string.disk_health),
-                formatPercent(health),
-                health / 100,
-                Modifier.weight(1f),
-                if (isWorn) WhiteR.colors.warn else WhiteR.colors.ok,
-            )
-        }
+        Condition(text, color)
     }
-}
-
-/** Who uses the memory of a host. The list of workloads says the same in numbers. */
-@Composable
-private fun MemoryStrip(session: Session, host: Host, own: List<WorkloadItem>) {
-    val colors = WhiteR.colors
-    val total = host.memoryTotal.toFloat().coerceAtLeast(1f)
-    val parts = own.mapNotNull { one -> session.memoryUsed(one)?.let { one to it } }.sortedByDescending { it.second }
-    val rest = (host.memoryUsed.toLong() - parts.sumOf { it.second }).coerceAtLeast(0)
-    val about = parts.joinToString { (one, used) -> "${one.name} ${formatBytes(used)}" }
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(colors.elevated)
-            .clearAndSetSemantics { contentDescription = about },
-    ) {
-        val width = maxWidth
-        Row {
-            parts.forEach { (one, used) ->
-                val own = width * (used / total)
-                val isolated = colors.err.copy(alpha = 0.45f).compositeOver(colors.surface)
-                Box(Modifier.width(own).padding(end = 1.dp).fillMaxHeight().background(if (one.status == Status.ISOLATED) isolated else colors.platinum)) {
-                    if (own > 56.dp) {
-                        Text(
-                            one.name,
-                            Modifier.align(Alignment.CenterStart).padding(horizontal = 7.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-            }
-            // What the host itself uses.
-            Spacer(Modifier.width(width * (rest / total)).fillMaxHeight().background(colors.border))
-        }
+    if (!host.online) return
+    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Measure(stringResource(R.string.kpi_cpu), formatPercent(host.cpuPct), host.cpuPct / 100, Modifier.weight(1f))
+        Measure(stringResource(R.string.memory), formatPercent(host.memoryShare * 100), host.memoryShare, Modifier.weight(1f))
+    }
+    val health = host.healthPct.toFloat()
+    if (health < 80) {
+        Muted("${stringResource(R.string.disk_health)}: ${formatPercent(health)}", Modifier.padding(top = 8.dp), WhiteR.colors.warn)
     }
 }
 
@@ -282,7 +280,6 @@ private fun WorkloadsCard(
     model: AppModel,
     session: Session,
     search: String,
-    onSearch: (String) -> Unit,
     kind: Kind?,
     onKind: (Kind?) -> Unit,
     limit: Int,
@@ -297,7 +294,6 @@ private fun WorkloadsCard(
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
         CardTitle(stringResource(R.string.workloads)) { Muted(all.size.toString()) }
         Trouble(session.workloads.problem)
-        if (all.size > 6) Search(search, onSearch)
         val kinds = Kind.entries.filter { one -> all.any { it.kind == one } }
         if (kinds.size > 1) {
             val options = listOf<Pair<Kind?, String>>(null to stringResource(R.string.filter_all)) + kinds.map { it to it.short }
@@ -337,10 +333,12 @@ private fun WorkloadRow(model: AppModel, session: Session, workload: WorkloadIte
     horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     val colors = WhiteR.colors
-    Dot(if (workload.isTemplate) colors.muted else color(workload.status, colors))
     Column(Modifier.weight(1f)) {
-        Text(workload.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Muted(listOf(workload.vmid, workload.kind.short, workload.project).joinToString(" · "), lines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Dot(if (workload.isTemplate) colors.muted else color(workload.status, colors), Modifier.size(7.dp))
+            Text(workload.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Muted(listOf(workload.vmid, workload.kind.short, workload.project).joinToString(" \u00B7 "), lines = 1)
     }
     Column(horizontalAlignment = Alignment.End) {
         val cpu = session.cpuShare(workload)

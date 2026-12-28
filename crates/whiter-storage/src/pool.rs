@@ -13,6 +13,7 @@ use crate::ceph::Ceph;
 use crate::directory::Directory;
 use crate::lvm::LvmThin;
 use crate::process::{io_error, run};
+use crate::snapshot::{VolumeAccess, snapshot_tag};
 use crate::volume::{KEY_SECRET, Volume, image_options};
 use crate::zfs::Zfs;
 use crate::{PoolSpec, path_text};
@@ -24,6 +25,8 @@ const LUKS_HEADER_BYTES: u64 = 16 * 1024 * 1024;
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 /// Snapshot that linked clones of a sealed volume are based on.
 pub(crate) const GOLDEN_SNAPSHOT: &str = "golden";
+/// Ends the name of the temporary volume that shows a snapshot while it is copied.
+const VIEW_SUFFIX: &str = "-view";
 /// udev and closing processes can keep a device open for a moment.
 const BUSY_RETRIES: u32 = 20;
 const BUSY_INTERVAL: Duration = Duration::from_millis(250);
@@ -83,12 +86,32 @@ pub trait StorageBackend: Send + Sync {
     async fn delete_snapshot(&self, _name: &str, _snapshot: &str) -> CoreResult<()> {
         Err(no_snapshots())
     }
+    /// Makes the content of a snapshot readable. This can take a volume of its own, `view`, which
+    /// has to be deleted afterwards.
+    async fn open_snapshot(&self, _name: &str, _snapshot: &str, _view: &str) -> CoreResult<Volume> {
+        Err(no_snapshots())
+    }
+    /// Makes a volume at least this large. Not for images, whose size only QEMU can change.
+    async fn grow(&self, _name: &str, _bytes: u64) -> CoreResult<()> {
+        Err(CoreError::Unsupported(
+            "this kind of storage does not change sizes itself".to_owned(),
+        ))
+    }
     /// Total and available bytes.
     async fn usage(&self) -> CoreResult<(u64, u64)>;
 }
 
 fn no_snapshots() -> CoreError {
     CoreError::Unsupported("this kind of storage does not take snapshots itself".to_owned())
+}
+
+/// A volume to copy, as it is or as it was at a snapshot.
+#[derive(Clone, Copy)]
+pub struct CopySource<'a> {
+    pub pool: &'a Pool,
+    pub name: &'a str,
+    /// Without one, nobody may have the volume open.
+    pub snapshot: Option<&'a str>,
 }
 
 pub struct Pool {
@@ -277,12 +300,79 @@ impl Pool {
         self.create_target(name, size_gib, key).await?;
         let result = async {
             if let Some(source) = source {
-                self.fill(name, size_gib, source, key).await?;
+                self.fill(name, size_gib, source, &[], key).await?;
             }
             self.set_complete(name, true).await
         }
         .await;
         self.clean_up_after(name, result).await
+    }
+
+    /// Creates a volume as a copy of an unencrypted one, which can be smaller.
+    pub async fn create_copy(
+        &self,
+        name: &str,
+        size_gib: u32,
+        source: CopySource<'_>,
+        key: Option<&str>,
+    ) -> CoreResult<()> {
+        self.create_target(name, size_gib, key).await?;
+        let result = async {
+            self.copy(name, size_gib, source, key).await?;
+            self.set_complete(name, true).await
+        }
+        .await;
+        self.clean_up_after(name, result).await
+    }
+
+    async fn copy(
+        &self,
+        name: &str,
+        size_gib: u32,
+        source: CopySource<'_>,
+        key: Option<&str>,
+    ) -> CoreResult<()> {
+        let volume = source.pool.volume(source.name);
+        let Some(snapshot) = source.snapshot else {
+            return self
+                .fill(name, size_gib, &volume.whole("source")?, &[], key)
+                .await;
+        };
+        let tag = snapshot_tag(snapshot);
+        if source.pool.keeps_snapshots_in_images() {
+            // A snapshot does not change, also while QEMU writes to the rest of the image.
+            let options = ["-U", "-l", &format!("snapshot.name={tag}")];
+            let node = volume.whole("source")?;
+            return self.fill(name, size_gib, &node, &options, key).await;
+        }
+        // Belongs to the new volume by its name, so that it goes together with it.
+        let view = format!("{name}{VIEW_SUFFIX}");
+        let backend = source.pool.backend();
+        backend.delete(&view).await?;
+        let copied = async {
+            let opened = backend.open_snapshot(source.name, &tag, &view).await?;
+            self.fill(name, size_gib, &opened.whole("source")?, &[], key)
+                .await
+        }
+        .await;
+        copied.and(backend.delete(&view).await)
+    }
+
+    /// Makes a volume at least as large as it is described. Whoever has it open does not notice
+    /// by itself, and images must not be open at all.
+    pub async fn grow(&self, volume: VolumeAccess<'_>) -> CoreResult<()> {
+        let mut bytes = u64::from(volume.size_gib) * GIB;
+        if self.keeps_snapshots_in_images() {
+            if self.image_size(volume).await? >= bytes {
+                return Ok(());
+            }
+            let size = bytes.to_string();
+            return self.resize_image(volume, &size).await;
+        }
+        if volume.key.is_some() {
+            bytes += LUKS_HEADER_BYTES;
+        }
+        self.backend.grow(volume.name, bytes).await
     }
 
     /// Creates a volume sharing all blocks with the sealed volume `base` of this pool.
@@ -355,6 +445,7 @@ impl Pool {
         name: &str,
         size_gib: u32,
         source: &Value,
+        source_options: &[&str],
         key: Option<&str>,
     ) -> CoreResult<()> {
         let volume = self.volume(name);
@@ -369,6 +460,7 @@ impl Pool {
         if key.is_some() {
             args.extend(["--object", &secret]);
         }
+        args.extend(source_options);
         args.extend([source.as_str(), &target]);
         match run(&self.qemu_img, &args, key).await {
             // Part of "Output file is smaller than input file".
@@ -396,7 +488,9 @@ fn storage_uri(volume: &Volume) -> CoreResult<String> {
     match volume {
         Volume::File(path) | Volume::Block(path) => Ok(path_text(path)?.to_owned()),
         // Names contain neither colons nor slashes.
-        Volume::Rbd { user, pool, image } => Ok(format!("rbd:{pool}/{image}:id={user}")),
+        Volume::Rbd {
+            user, pool, image, ..
+        } => Ok(format!("rbd:{pool}/{image}:id={user}")),
     }
 }
 

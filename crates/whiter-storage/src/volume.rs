@@ -27,6 +27,8 @@ pub enum Volume {
         user: String,
         pool: String,
         image: String,
+        /// Shows the content at a snapshot, which cannot be written to.
+        snapshot: Option<String>,
     },
 }
 
@@ -34,18 +36,39 @@ impl Volume {
     /// Node description for `-blockdev`, `blockdev-add`, and [`image_options`], showing the guest
     /// exactly `size_gib`.
     pub fn blockdev(&self, node: &str, size_gib: u32, encrypted: bool) -> CoreResult<Value> {
+        // The device can be larger, for the LUKS header or because of rounding.
+        self.node(node, Some(u64::from(size_gib) * GIB), encrypted)
+    }
+
+    /// The same for an unencrypted volume, however large it is.
+    pub fn whole(&self, node: &str) -> CoreResult<Value> {
+        self.node(node, None, false)
+    }
+
+    fn node(&self, node: &str, size: Option<u64>, encrypted: bool) -> CoreResult<Value> {
         let storage = match self {
             Self::File(path) => {
                 return Ok(qcow2_node(node, file_node("file", path)?, encrypted));
             }
             Self::Block(path) => file_node("host_device", path)?,
-            Self::Rbd { user, pool, image } => object([
-                ("driver", Value::from("rbd")),
-                ("discard", Value::from("unmap")),
-                ("user", Value::from(user.as_str())),
-                ("pool", Value::from(pool.as_str())),
-                ("image", Value::from(image.as_str())),
-            ]),
+            Self::Rbd {
+                user,
+                pool,
+                image,
+                snapshot,
+            } => {
+                let mut storage = object([
+                    ("driver", Value::from("rbd")),
+                    ("discard", Value::from("unmap")),
+                    ("user", Value::from(user.as_str())),
+                    ("pool", Value::from(pool.as_str())),
+                    ("image", Value::from(image.as_str())),
+                ]);
+                if let (Some(snapshot), Some(entries)) = (snapshot, storage.as_object_mut()) {
+                    entries.insert("snapshot".to_owned(), Value::from(snapshot.as_str()));
+                }
+                storage
+            }
         };
         let content = if encrypted {
             object([
@@ -57,14 +80,16 @@ impl Volume {
         } else {
             storage
         };
-        Ok(object([
+        let mut description = object([
             ("driver", Value::from("raw")),
             ("node-name", Value::from(node)),
             ("discard", Value::from("unmap")),
-            // The device can be larger, for the LUKS header or because of rounding.
-            ("size", Value::from(u64::from(size_gib) * GIB)),
             ("file", content),
-        ]))
+        ]);
+        if let (Some(size), Some(entries)) = (size, description.as_object_mut()) {
+            entries.insert("size".to_owned(), Value::from(size));
+        }
+        Ok(description)
     }
 }
 
@@ -153,8 +178,14 @@ mod tests {
             user: "admin".to_owned(),
             pool: "vms".to_owned(),
             image: "100-disk0".to_owned(),
+            snapshot: None,
         };
         assert!(image_options(&rbd.blockdev("n", 1, false)?).contains("file.image=100-disk0"));
+        let whole = image_options(&rbd.whole("n")?);
+        assert!(
+            !whole.contains("size=") && !whole.contains("snapshot"),
+            "{whole}"
+        );
         Ok(())
     }
 }

@@ -59,6 +59,11 @@ impl Podman {
         self.storage.with_file_name("downloads")
     }
 
+    /// One directory per volume, by name.
+    pub(crate) fn volumes(&self) -> PathBuf {
+        self.storage.join("volumes")
+    }
+
     /// Podman leaves its temporary files behind when it is interrupted.
     pub(crate) fn clear_downloads(&self) -> CoreResult<()> {
         remove_dir(&self.downloads())?;

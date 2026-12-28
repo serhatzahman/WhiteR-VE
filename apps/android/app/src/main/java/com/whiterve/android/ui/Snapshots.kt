@@ -45,6 +45,7 @@ fun SnapshotsCard(model: AppModel, session: Session, workload: WorkloadItem, det
 private fun SnapshotEntry(model: AppModel, session: Session, workload: WorkloadItem, snapshot: SnapshotItem) {
     var isRestoring by rememberSaveable(snapshot.name) { mutableStateOf(false) }
     var isDeleting by rememberSaveable(snapshot.name) { mutableStateOf(false) }
+    var isCloning by rememberSaveable(snapshot.name) { mutableStateOf(false) }
     val confirm = rememberConfirmation()
     val isReady = snapshot.phase == SnapshotPhase.READY
     val quality = when {
@@ -57,10 +58,15 @@ private fun SnapshotEntry(model: AppModel, session: Session, workload: WorkloadI
     val about = listOf(snapshot.description, facts.joinToString(" \u00B7 ")).filter { it.isNotBlank() }
     Entry(snapshot.name, detail = about.joinToString("\n")) {
         if (session.canOperate) {
-            if (isReady) Tool(R.drawable.ic_rotate_ccw, "${stringResource(R.string.snapshot_restore)}: ${snapshot.name}") { isRestoring = true }
-            Tool(R.drawable.ic_trash_2, "${stringResource(R.string.delete)}: ${snapshot.name}") { isDeleting = true }
+            val use = listOf(
+                Choice(stringResource(R.string.snapshot_restore), R.drawable.ic_rotate_ccw) { isRestoring = true },
+                Choice(stringResource(R.string.snapshot_clone), R.drawable.ic_copy) { isCloning = true },
+            )
+            val delete = Choice(stringResource(R.string.delete), R.drawable.ic_trash_2, isDangerous = true) { isDeleting = true }
+            More("${stringResource(R.string.more)}: ${snapshot.name}", listOf(use.takeIf { isReady }.orEmpty(), listOf(delete)))
         }
     }
+    if (isCloning) CloneQuestion(model, session, workload, snapshot.name) { isCloning = false }
     if (isRestoring) {
         val title = stringResource(R.string.job_restore_snapshot, workload.name, snapshot.name)
         val isStopped = workload.status == Status.STOPPED

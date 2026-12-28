@@ -40,30 +40,39 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import com.whiterve.android.AppModel
 import com.whiterve.android.BuildConfig
 import com.whiterve.android.R
 import com.whiterve.android.bridge.Action
 import com.whiterve.android.bridge.AlertItem
+import com.whiterve.android.bridge.BrowserLogin
 import com.whiterve.android.bridge.Metric
+import com.whiterve.android.bridge.Upkeep
 import com.whiterve.android.data.Accent
 import com.whiterve.android.data.Session
 import com.whiterve.android.data.ThemeMode
 import com.whiterve.android.data.Topic
 import com.whiterve.android.ui.theme.WhiteR
 import com.whiterve.android.ui.theme.accentColor
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val topics = setOf(Topic.ALERTS, Topic.WORKLOADS)
+private val topics = setOf(Topic.ALERTS, Topic.WORKLOADS, Topic.PROVIDER, Topic.CONNECTED)
 
 @Composable
-fun SettingsPage(model: AppModel, session: Session, onBack: () -> Unit) = Refreshed(session, topics) {
+fun SettingsPage(model: AppModel, session: Session, onBack: () -> Unit) = Refreshed(
+    session,
+    if (session.isAdmin) topics + Topic.MAIL else topics,
+) {
     item(key = "head") { SubpageHead(stringResource(R.string.tab_settings), null, onBack) }
     item(key = "account") { AccountCard(model, session) }
     item(key = "appearance") { AppearanceCard(model) }
     item(key = "security") { SecurityCard(model, session) }
     item(key = "notices") { NoticesCard(model, session) }
+    if (session.isAdmin) item(key = "mail") { MailCard(model, session) }
     item(key = "keyboard") { KeyboardCard(model) }
     item(key = "alerts") { AlertsCard(model, session) }
     if (session.isAdmin) item(key = "config") { ConfigCard(model, session) }
@@ -97,6 +106,7 @@ private fun AccountCard(model: AppModel, session: Session) = Card(title = string
     Entry(session.saved.name, detail = session.cluster.address(), left = { Symbol(R.drawable.ic_server) })
     Secondary(stringResource(R.string.change_password), icon = R.drawable.ic_key_round) { isChanging = !isChanging }
     if (isChanging) Box(Modifier.padding(top = 12.dp)) { PasswordForm(model, session) }
+    ConnectionEntry(model, session)
     val others = preferences.clusters.filter { it.name != session.saved.name }
     Text(stringResource(R.string.clusters), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
     others.forEach { other ->
@@ -106,6 +116,54 @@ private fun AccountCard(model: AppModel, session: Session) = Card(title = string
         }
     }
     Secondary(stringResource(R.string.cluster_new), icon = R.drawable.ic_plus, onClick = model::addCluster)
+}
+
+/** Account of somebody else, such as Google, that lets this user in as well. */
+@Composable
+private fun ConnectionEntry(model: AppModel, session: Session) {
+    val provider = session.provider.value?.ifEmpty { null } ?: return
+    val connected = session.connected.value?.filter { it.username == session.saved.username } ?: return
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var attempt by remember { mutableStateOf<BrowserLogin?>(null) }
+    var waiting by remember { mutableStateOf<Job?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val job = "${stringResource(R.string.sso_disconnect)}: $provider"
+    val stop = {
+        waiting?.cancel()
+        attempt = null
+    }
+    if (connected.isEmpty()) {
+        Entry(provider, detail = stringResource(R.string.sso_connect_note), left = { Symbol(R.drawable.ic_link) }) {
+            Secondary(stringResource(R.string.sso_connect)) {
+                problem = null
+                waiting = scope.launch {
+                    session.ask({
+                        val begun = session.cluster.beginConnection()
+                        attempt = begun
+                        begun.finish()
+                    }) { problem = it }
+                    attempt = null
+                    lifecycle.withResumed {}
+                    session.refresh(setOf(Topic.CONNECTED))
+                }
+            }
+        }
+    }
+    var leaving by remember { mutableStateOf<String?>(null) }
+    connected.forEach { account ->
+        Entry(provider, detail = account.email ?: stringResource(R.string.sso_connected), left = { Symbol(R.drawable.ic_link) }) {
+            Tool(R.drawable.ic_trash_2, job) { leaving = account.id }
+        }
+    }
+    leaving?.let { id ->
+        Question(job, stringResource(R.string.sso_disconnect), { leaving = null }, isDangerous = true, onConfirm = {
+            model.run(session, job, Action.Upkeep(Upkeep.Disconnect(id)), setOf(Topic.CONNECTED))
+            leaving = null
+        }) { Text(stringResource(R.string.sso_disconnect_note)) }
+    }
+    Trouble(problem)
+    attempt?.let { BrowserQuestion(it.url(), it.code(), stop) }
 }
 
 @Composable
@@ -133,8 +191,6 @@ private fun AppearanceCard(model: AppModel) = Card(title = stringResource(R.stri
     }
 }
 
-@Composable
-private fun Label(text: String) = Text(text, color = WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 private fun name(accent: Accent) = stringResource(
@@ -316,7 +372,7 @@ private fun ConfigCard(model: AppModel, session: Session) = Card(title = stringR
         }
         Trouble(problem)
         if (isDone) {
-            Condition(stringResource(R.string.config_backup_done), WhiteR.colors.ok)
+            Remark(stringResource(R.string.config_backup_done), WhiteR.colors.ok)
         }
         Secondary(stringResource(R.string.save), icon = R.drawable.ic_download, enabled = !isBusy && passphrase.length >= 12) {
             confirm(title) { choose.launch("${session.hosts.firstOrNull()?.name ?: "whiter"}-config.wrc") }

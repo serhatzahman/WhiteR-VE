@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use whiter_core::{CoreError, CoreResult};
+use whiter_core::{CoreError, CoreResult, Share, UpsSource, UpsStatus, validate_folder};
 use whiter_ha::{Bmc, WakeOnLan};
 
 use crate::benchmark::NetworkBenchmark;
@@ -14,6 +14,7 @@ use crate::boot::{BootEnvironment, validate_boot_environment_name};
 use crate::control::{HostControl, HostHealth, PowerAction, PowerState};
 use crate::media::validate_disk_id;
 use crate::profile::{Deviation, HostProfile};
+use crate::update::Installation;
 
 struct Inner {
     environments: Vec<BootEnvironment>,
@@ -22,6 +23,7 @@ struct Inner {
     controller_power: PowerState,
     plugged_in: HashSet<String>,
     connected: HashMap<PathBuf, String>,
+    ups: Option<UpsStatus>,
 }
 
 pub struct SimulatedHost(Mutex<Inner>);
@@ -42,6 +44,7 @@ impl Default for SimulatedHost {
             controller_power: PowerState::On,
             plugged_in: HashSet::new(),
             connected: HashMap::new(),
+            ups: None,
         }))
     }
 }
@@ -53,6 +56,11 @@ impl SimulatedHost {
 
     fn note(&self, action: String) {
         self.inner().actions.push(action);
+    }
+
+    /// Connects a battery, or changes how it is.
+    pub fn set_ups(&self, status: UpsStatus) {
+        self.inner().ups = Some(status);
     }
 
     /// Plugs in a disk with a file system that has the given id.
@@ -199,6 +207,90 @@ impl HostControl for SimulatedHost {
 
     async fn eject_disk(&self, path: &Path) -> CoreResult<()> {
         self.inner().connected.remove(path);
+        Ok(())
+    }
+
+    async fn folders(&self, path: Option<&Path>) -> CoreResult<Vec<PathBuf>> {
+        let names: &[&str] = match path.map(Path::to_str) {
+            None => &["/mnt", "/srv"],
+            Some(Some("/mnt")) => &["/mnt/films", "/mnt/music"],
+            Some(_) => &[],
+        };
+        Ok(names.iter().map(PathBuf::from).collect())
+    }
+
+    async fn shared_folder(
+        &self,
+        share: &str,
+        path: Option<&Path>,
+        open: bool,
+    ) -> CoreResult<PathBuf> {
+        let Some(path) = path else {
+            return Ok(PathBuf::from(format!("/srv/whiter/{share}")));
+        };
+        validate_folder(path)?;
+        if !path.starts_with("/mnt") {
+            return Err(CoreError::Validation(
+                "folders have to be below /mnt".to_owned(),
+            ));
+        }
+        if open {
+            self.note(format!("open {}", path.display()));
+        }
+        Ok(path.to_owned())
+    }
+
+    async fn serve_shares(&self, shares: &[Share]) -> CoreResult<()> {
+        let shares = shares.iter().filter(|share| !share.accounts.is_empty());
+        let names: Vec<String> = shares
+            .map(|share| format!("{} to {}", share.name, share.accounts.join(" ")))
+            .collect();
+        self.note(format!("serve {}", names.join(", ")));
+        Ok(())
+    }
+
+    async fn set_share_account(
+        &self,
+        name: &str,
+        _password: &str,
+        all: &[String],
+    ) -> CoreResult<()> {
+        self.note(format!("account {name} of {}", all.join(" ")));
+        Ok(())
+    }
+
+    async fn delete_share_account(&self, name: &str, _left: &[String]) -> CoreResult<()> {
+        self.note(format!("delete account {name}"));
+        Ok(())
+    }
+
+    async fn is_packaged(&self) -> bool {
+        true
+    }
+
+    async fn install_package(&self, package: &Path) -> CoreResult<()> {
+        let content = std::fs::read_to_string(package);
+        let content = content.map_err(|err| CoreError::Storage(err.to_string()))?;
+        self.note(format!("install {content}"));
+        Ok(())
+    }
+
+    async fn installation(&self) -> CoreResult<Installation> {
+        Ok(Installation::Idle)
+    }
+
+    async fn ups_status(&self, _source: &UpsSource) -> CoreResult<UpsStatus> {
+        let missing = || CoreError::Unavailable("the UPS does not answer".to_owned());
+        self.inner().ups.clone().ok_or_else(missing)
+    }
+
+    async fn cut_ups_outlets(&self, _source: &UpsSource) -> CoreResult<()> {
+        self.note("cut outlets".to_owned());
+        Ok(())
+    }
+
+    async fn forget_ups(&self) -> CoreResult<()> {
+        self.note("forget the UPS".to_owned());
         Ok(())
     }
 

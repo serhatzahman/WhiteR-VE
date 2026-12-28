@@ -1,6 +1,7 @@
 //! Applications that are installed with a few answers. They become ordinary stacks.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::Arc;
 
 use axum::Json;
@@ -35,6 +36,8 @@ use crate::runtime::run_blocking;
 use crate::tasks::Task;
 
 const GENERATED_LENGTH: usize = 32;
+/// The ones below belong to well-known services.
+const FIRST_PORT: u16 = 1024;
 const DEFAULT_TIMEZONE: &str = "Etc/UTC";
 
 /// The time zone of this host.
@@ -42,6 +45,17 @@ fn local_timezone() -> Option<String> {
     let target = std::fs::read_link("/etc/localtime").ok()?;
     let (_, zone) = target.to_str()?.split_once("zoneinfo/")?;
     Some(zone.to_owned())
+}
+
+/// The address with which this host reaches others.
+fn host_address() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // Only chooses a way there. Nothing is sent, and nobody has this address.
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(address) => Some(address),
+        IpAddr::V6(_) => None,
+    }
 }
 
 fn ports_of(workload: &Workload) -> Vec<u16> {
@@ -98,6 +112,9 @@ impl AppState {
                     let zone = local_timezone();
                     setting.default = Some(zone.unwrap_or_else(|| DEFAULT_TIMEZONE.to_owned()));
                 }
+                AppSettingKind::HostAddress => {
+                    setting.default = host_address().map(|address| address.to_string());
+                }
                 AppSettingKind::Port => {
                     let wanted = setting
                         .default
@@ -114,6 +131,29 @@ impl AppState {
             }
         }
         app
+    }
+
+    /// Gives the copy of an application ports that nothing uses yet. Those of other stacks are
+    /// part of their Compose file, which only people can change.
+    pub(crate) fn choose_ports(&self, config: &mut StackConfig) -> CoreResult<()> {
+        let app = origin(&config.compose).and_then(|id| self.apps.as_ref()?.app(id));
+        let Some(app) = app else {
+            return Ok(());
+        };
+        let workloads = self.store.list_workloads()?;
+        let mut used: BTreeSet<u16> = workloads.iter().flat_map(ports_of).collect();
+        let ports = app.settings.iter();
+        for setting in ports.filter(|setting| setting.kind == AppSettingKind::Port) {
+            let Some(value) = config.variables.get_mut(&setting.name) else {
+                continue;
+            };
+            let first = value.parse().unwrap_or(FIRST_PORT).max(FIRST_PORT);
+            if let Some(free) = (first..=u16::MAX).find(|port| !used.contains(port)) {
+                used.insert(free);
+                *value = free.to_string();
+            }
+        }
+        Ok(())
     }
 
     fn suggested(&self, app: &App) -> CoreResult<App> {
@@ -328,6 +368,10 @@ pub(crate) async fn install(
         &target,
         permission,
     )?;
+    let folders = match &workload.stack {
+        Some(config) => state.stack_folders(&workload.project_id, config)?,
+        None => BTreeMap::new(),
+    };
     let scope = AuditScope::begin(&state, &auth, &workload.project_id, ACTION_CREATE, &target)?;
     let tasks = Arc::clone(&state.runtime.tasks);
     let secrets = prepared.secrets;
@@ -351,11 +395,12 @@ pub(crate) async fn install(
             })
             .await?;
             let setup = Setup {
-                provisioning: None,
                 stack_secrets: StackSecrets {
+                    folders,
                     secrets,
                     ..StackSecrets::default()
                 },
+                ..Setup::default()
             };
             create_and_define(&state, &workload, &setup, true).await
         };

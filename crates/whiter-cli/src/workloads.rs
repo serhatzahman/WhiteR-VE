@@ -1,7 +1,7 @@
 //! Virtual machines, containers, and stacks.
 
-use anyhow::Result;
-use clap::Subcommand;
+use anyhow::{Context as _, Result};
+use clap::{Args, Subcommand};
 use serde_json::Value;
 use whiter_client::{ApiRequest, Guarded, Method};
 
@@ -49,6 +49,18 @@ pub enum WorkloadsCommand {
         #[arg(long)]
         allow_restart: bool,
     },
+    /// Make a copy, of a stopped workload or of a snapshot.
+    Clone(CloneArgs),
+    /// Make a disk larger. That of a container or stack, for which it has to be stopped, needs no
+    /// name. Disks never become smaller.
+    Grow {
+        vmid: u32,
+        /// New size.
+        #[arg(long, value_name = "GIB")]
+        size: u32,
+        #[arg(long)]
+        disk: Option<String>,
+    },
     /// Show what a container or a service of a stack has written.
     Logs {
         vmid: u32,
@@ -57,6 +69,30 @@ pub enum WorkloadsCommand {
         #[arg(long, default_value_t = 200)]
         lines: u32,
     },
+}
+
+#[derive(Args)]
+pub struct CloneArgs {
+    vmid: u32,
+    /// Number of the copy.
+    new_vmid: u32,
+    /// Name of the copy.
+    name: String,
+    /// Copy this snapshot instead of the present, also while the workload runs.
+    #[arg(long)]
+    snapshot: Option<String>,
+    /// Project of the copy, if not the same.
+    #[arg(long)]
+    project: Option<String>,
+    /// Storage pool of the copy, if not the same.
+    #[arg(long)]
+    pool: Option<String>,
+    /// Encrypt the disks of the copy.
+    #[arg(long)]
+    encrypt: bool,
+    /// Start the copy right away.
+    #[arg(long)]
+    start: bool,
 }
 
 fn on(vmid: u32, method: Method, rest: &[&str]) -> ApiRequest {
@@ -134,6 +170,36 @@ pub async fn run(session: &Session, command: WorkloadsCommand) -> Result<()> {
             let request = on(vmid, Method::POST, &["migrate"]).body(body);
             let answer = session.run(&request).await?;
             format.done(&format!("Workload {vmid} is on {node}."), &answer)
+        }
+        WorkloadsCommand::Clone(args) => {
+            let (vmid, copy) = (args.vmid, args.new_vmid);
+            let body = [
+                ("vmid", Value::from(copy)),
+                ("name", Value::from(args.name)),
+                ("snapshot", Value::from(args.snapshot)),
+                ("project_id", Value::from(args.project)),
+                ("pool", Value::from(args.pool)),
+                ("encrypt_disks", Value::from(args.encrypt)),
+                ("auto_start", Value::from(args.start)),
+            ];
+            let request = on(vmid, Method::POST, &["clone"]).body(Value::from_iter(body));
+            let answer = session.run(&request).await?;
+            format.done(&format!("Workload {copy} is a copy of {vmid}."), &answer)
+        }
+        WorkloadsCommand::Grow { vmid, size, disk } => {
+            let disk = match disk {
+                Some(disk) => disk,
+                None => {
+                    let workload = session.client.workload(vmid).await?;
+                    let disk = workload.sole_disk();
+                    disk.context("say which disk with --disk, see `whiterctl workloads show`")?
+                        .to_owned()
+                }
+            };
+            let body = Value::from_iter([("size_gib", size)]);
+            let request = on(vmid, Method::PUT, &["disks", &disk, "size"]).body(body);
+            let answer = session.run(&request).await?;
+            format.done(&format!("{disk} of {vmid} has {size} GiB."), &answer)
         }
         WorkloadsCommand::Logs {
             vmid,

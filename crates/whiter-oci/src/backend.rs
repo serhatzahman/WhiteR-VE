@@ -6,7 +6,7 @@
 //! As the trait implies, callers must not run two mutating operations on one `vmid` at a time.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -21,11 +21,11 @@ use whiter_container::disk::{Disks, RuntimeDir, create_passage, remove_dir};
 use whiter_container::user_ids::{self, RANGE, Slot, UserIds};
 use whiter_container::{log_tail, terminal};
 use whiter_core::{
-    BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, GuestProvisioning, HostFile,
-    HypervisorBackend, HypervisorCapabilities, MemorySpec, MemoryUnit, MigrationOffer, Progress,
-    RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode, TakenSnapshot,
-    TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus, validate_registry,
-    validate_workload,
+    BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, GuestProvisioning,
+    HostFile, HypervisorBackend, HypervisorCapabilities, MemorySpec, MemoryUnit, MigrationOffer,
+    Progress, RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode,
+    TakenSnapshot, TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus,
+    validate_registry, validate_workload,
 };
 use whiter_net::bridge;
 use whiter_storage::arrival::{
@@ -34,7 +34,7 @@ use whiter_storage::arrival::{
 use whiter_storage::process::{create_private_dir, io_error, remove_file, run, write_private};
 use whiter_storage::{image, path_text};
 
-use crate::compose::{HealthCheck, Port, PullPolicy, Service, Stack};
+use crate::compose::{FIRST_FREE_PORT, HealthCheck, Port, PullPolicy, Service, Stack};
 use crate::firewall;
 use crate::podman::{ImageInfo, Podman};
 use crate::podman_args::{
@@ -45,6 +45,8 @@ use crate::supervisor::{EXEC, Environment, Health, HealthTest, Phase, Supervisor
 
 /// Prefix length of the address range for networks of stacks, which has room for all slots.
 const RANGE_PREFIX: u32 = 12;
+/// Directory of a volume of Podman with its content.
+const DATA: &str = "_data";
 /// Podman allows 50 for its own directory below.
 const MAX_RUNTIME_DIR: usize = 33;
 const APPARMOR_RULES: &str = include_str!("apparmor.profile");
@@ -75,6 +77,8 @@ pub struct OciConfig {
     pub network_range: Ipv4Addr,
     /// Ports of the host that stacks cannot publish.
     pub reserved_ports: Vec<u16>,
+    /// Ports below 1024 that stacks can publish anyway.
+    pub service_ports: Vec<u16>,
 }
 
 /// What the containers of a stack were created from.
@@ -188,6 +192,11 @@ impl Container {
         lock(&self.current).clone().ok_or_else(|| {
             CoreError::Conflict("no services have been deployed to this stack yet".to_owned())
         })
+    }
+
+    /// Where the disk of a clone keeps the volumes of the original until it has its own.
+    fn inherited_volumes(&self) -> PathBuf {
+        self.runtime.mount_point().join("inherited")
     }
 
     /// Where the disk has its copy of the files in [`DEPLOYED`].
@@ -342,6 +351,7 @@ struct Prepared {
     images: BTreeMap<String, ImageInfo>,
     networks: Vec<BridgeNetwork>,
     secrets: BTreeMap<String, String>,
+    folders: BTreeMap<String, PathBuf>,
 }
 
 impl OciBackend {
@@ -432,6 +442,19 @@ impl OciBackend {
                     port.host
                 )));
             }
+            if port.host < FIRST_FREE_PORT && !self.config.service_ports.contains(&port.host) {
+                return Err(CoreError::Validation(format!(
+                    "port {} is not allowed for stacks on this host, use {FIRST_FREE_PORT} or more",
+                    port.host
+                )));
+            }
+            if let Some(address) = port.host_ip
+                && UdpSocket::bind((address, 0)).is_err()
+            {
+                return Err(CoreError::Validation(format!(
+                    "{address} is not an address of this host"
+                )));
+            }
         }
         self.disks.pool(&config.disk.pool).map(|_| ())
     }
@@ -499,6 +522,7 @@ impl OciBackend {
                 &stack.networks,
             ),
             secrets: names,
+            folders: secrets.folders.clone(),
         })
     }
 
@@ -580,6 +604,7 @@ impl OciBackend {
                     image_volumes: &image.volumes,
                     secrets: &prepared.secrets,
                     networks: &prepared.networks,
+                    folders: &prepared.folders,
                     has_apparmor: self.has_apparmor,
                 },
             )?;
@@ -745,6 +770,7 @@ impl OciBackend {
         let changed = self
             .create_containers(container, &stack, &prepared, slot)
             .await?;
+        inherit_volumes(container)?;
         self.switch_over(container, &stack, &changed, &mut interrupted)
             .await?;
         let health = prepared.images.into_iter();
@@ -832,6 +858,45 @@ impl OciBackend {
         container.clean_up_runtime(&self.disks).await?;
         firewall::forget(container.spec().vmid).await
     }
+}
+
+/// Gives the new volumes of a clone, which nothing uses yet, the content of the original ones.
+/// Those that no service has any more are dropped.
+fn inherit_volumes(container: &Container) -> CoreResult<()> {
+    let inherited = container.inherited_volumes();
+    if !inherited.exists() {
+        return Ok(());
+    }
+    let volumes = container.podman().volumes();
+    for entry in std::fs::read_dir(&inherited).map_err(io_error("list", &inherited))? {
+        let volume = entry.map_err(io_error("list", &inherited))?;
+        let (from, to) = (volume.path().join(DATA), volumes.join(volume.file_name()));
+        if from.is_dir() && to.is_dir() {
+            let to = to.join(DATA);
+            remove_dir(&to)?;
+            std::fs::rename(&from, &to).map_err(io_error("move", &from))?;
+        }
+    }
+    remove_dir(&inherited)
+}
+
+/// Reduces the mounted disk of a clone to its volumes. Everything else that Podman stores
+/// belongs to the original: paths, networks, and user ids.
+fn keep_only_volumes(container: &Container, from: Slot, to: Slot) -> CoreResult<()> {
+    let root = container.runtime.mount_point();
+    let (volumes, inherited) = (container.podman().volumes(), container.inherited_volumes());
+    remove_dir(&inherited)?;
+    if volumes.is_dir() {
+        std::fs::rename(&volumes, &inherited).map_err(io_error("move", &volumes))?;
+        user_ids::hand_over(&inherited, from, to)?;
+    }
+    for entry in std::fs::read_dir(&root).map_err(io_error("list", &root))? {
+        let path = entry.map_err(io_error("list", &root))?.path();
+        if path != inherited && path.is_dir() && !path.ends_with("lost+found") {
+            remove_dir(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Returns whether the host uses AppArmor. If it does, containers never run without the profile.
@@ -1012,6 +1077,87 @@ impl HypervisorBackend for OciBackend {
         self.check_host_support(&stack, &config)?;
         self.disks.create(&spec, &container.runtime, None).await?;
         self.disks.unmount(&container.runtime).await
+    }
+
+    /// Copies the disk and keeps the volumes on it. The services follow with
+    /// [`HypervisorBackend::deploy_stack`].
+    async fn clone_workload(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        source: &CloneSource,
+        provisioning: Option<&GuestProvisioning>,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        let original = self.container(source.vmid, source.workload_id)?;
+        if provisioning.is_some() {
+            return Err(CoreError::Validation(
+                "stacks are described completely by their Compose file".to_owned(),
+            ));
+        }
+        let spec = container.spec();
+        let config = settings(&spec)?;
+        let stack = Stack::parse(&config.compose, &config.variables)?;
+        self.check_host_support(&stack, &config)?;
+        // Found out now rather than after everything has been copied.
+        self.reserve_ports(&container, &stack)?;
+        let copied = async {
+            if source.snapshot.is_none() {
+                if original.is_up() || original.is_isolated() {
+                    return conflict(format!(
+                        "workload {} has to be stopped, or cloned from a snapshot",
+                        source.vmid
+                    ));
+                }
+                self.release_disk(&original).await?;
+            }
+            let from = Slot::read(&original.state)?.ok_or_else(|| {
+                CoreError::Conflict("no services have been deployed to this stack yet".to_owned())
+            })?;
+            let to = self.user_ids.assign(&container.state, vmid)?;
+            let (runtime, snapshot) = (&container.runtime, source.snapshot.as_deref());
+            self.disks
+                .create_copy(&spec, runtime, None, &original.spec(), snapshot)
+                .await?;
+            let reduced = tokio::task::spawn_blocking({
+                let container = Arc::clone(&container);
+                move || keep_only_volumes(&container, from, to)
+            });
+            reduced
+                .await
+                .map_err(|err| CoreError::Hypervisor(format!("a task failed: {err}")))??;
+            self.disks.unmount(runtime).await
+        }
+        .await;
+        lock(&container.planned_ports).clear();
+        copied
+    }
+
+    async fn grow_disk(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        disk_id: &str,
+        size_gib: u32,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if container.is_isolated() {
+            return conflict("the workload is isolated");
+        }
+        if container.is_up() {
+            return conflict("the workload has to be stopped");
+        }
+        self.release_disk(&container).await?;
+        let mut spec = container.spec();
+        let Some(size) = spec.disk_size_mut(disk_id) else {
+            return Err(CoreError::NotFound(format!(
+                "workload {vmid} has no disk {disk_id}"
+            )));
+        };
+        *size = size_gib.max(*size);
+        self.disks.grow(&spec, &container.runtime).await?;
+        *lock(&container.spec) = spec;
+        Ok(())
     }
 
     async fn deploy_stack(

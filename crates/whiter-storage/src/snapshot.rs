@@ -65,6 +65,32 @@ impl Pool {
         run(self.qemu_img(), &args, volume.key).await
     }
 
+    /// Size of an image as its user sees it.
+    pub(crate) async fn image_size(&self, volume: VolumeAccess<'_>) -> CoreResult<u64> {
+        let info = self
+            .on_image(volume, &["info"], &["--output", "json"])
+            .await?;
+        virtual_size(&info)
+    }
+
+    pub(crate) async fn resize_image(
+        &self,
+        volume: VolumeAccess<'_>,
+        size: &str,
+    ) -> CoreResult<()> {
+        let secret = format!("secret,id={KEY_SECRET},file=/dev/stdin");
+        let node =
+            self.volume(volume.name)
+                .blockdev("volume", volume.size_gib, volume.key.is_some())?;
+        let node = image_options(&node);
+        let mut args = vec!["resize", "-q"];
+        if volume.key.is_some() {
+            args.extend(["--object", &secret]);
+        }
+        args.extend(["--image-opts", &node, size]);
+        run(self.qemu_img(), &args, volume.key).await.map(|_| ())
+    }
+
     /// Names of the snapshots of a volume, oldest first.
     pub async fn snapshots(&self, volume: VolumeAccess<'_>) -> CoreResult<Vec<String>> {
         let tags = if self.keeps_snapshots_in_images() {
@@ -125,8 +151,8 @@ impl Pool {
         Ok(())
     }
 
-    /// Gives a volume the content it had. The snapshot stays. Can be repeated if it was
-    /// interrupted.
+    /// Gives a volume the content it had, but not a smaller size. The snapshot stays. Can be
+    /// repeated if it was interrupted.
     pub async fn restore_snapshot(
         &self,
         volume: VolumeAccess<'_>,
@@ -134,9 +160,12 @@ impl Pool {
     ) -> CoreResult<()> {
         let tag = snapshot_tag(snapshot);
         if self.keeps_snapshots_in_images() {
-            return self.image_snapshot(volume, "-a", &tag).await;
+            self.image_snapshot(volume, "-a", &tag).await?;
+        } else {
+            self.backend().restore_snapshot(volume.name, &tag).await?;
         }
-        self.backend().restore_snapshot(volume.name, &tag).await
+        // The snapshot can be from before the volume has grown.
+        self.grow(volume).await
     }
 
     /// Succeeds if there is no such snapshot.
@@ -159,6 +188,13 @@ impl Pool {
         }
         Ok(())
     }
+}
+
+fn virtual_size(info: &str) -> CoreResult<u64> {
+    serde_json::from_str::<Value>(info)
+        .ok()
+        .and_then(|info| info.get("virtual-size")?.as_u64())
+        .ok_or_else(|| CoreError::Hypervisor("unexpected output of qemu-img".to_owned()))
 }
 
 /// Reads the answer of `qemu-img info`, which lists them in the order they were taken in.
@@ -185,6 +221,8 @@ mod tests {
         assert_eq!(image_tags(info)?, ["snap-first", "golden"]);
         assert!(image_tags(r#"{"format": "qcow2"}"#)?.is_empty());
         assert!(image_tags("x").is_err());
+        assert_eq!(virtual_size(r#"{"virtual-size": 1073741824}"#)?, 1 << 30);
+        assert!(virtual_size(info).is_err());
         Ok(())
     }
 }

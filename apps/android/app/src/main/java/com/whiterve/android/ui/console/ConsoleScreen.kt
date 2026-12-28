@@ -102,9 +102,14 @@ private fun Bar(session: ConsoleSession, isTouchpad: Boolean, onTouchpad: (Boole
             overflow = TextOverflow.Ellipsis,
         )
         val copy = stringResource(R.string.console_copy)
-        if (session is ShellSession) {
+        val text = when (session) {
+            is ShellSession -> session::text
+            is PictureSession -> session.copied?.let { { it } }
+            else -> null
+        }
+        if (text != null) {
             Tool(R.drawable.ic_copy, copy) {
-                scope.launch { clipboard.setClipEntry(ClipData.newPlainText(session.title, session.text()).toClipEntry()) }
+                scope.launch { clipboard.setClipEntry(ClipData.newPlainText(session.title, text()).toClipEntry()) }
             }
         }
         Tool(R.drawable.ic_clipboard_paste, stringResource(R.string.console_paste)) {
@@ -114,6 +119,10 @@ private fun Bar(session: ConsoleSession, isTouchpad: Boolean, onTouchpad: (Boole
             }
         }
         if (session is PictureSession) {
+            val sound = if (session.hasSound) R.string.screen_sound_off else R.string.screen_sound_on
+            Tool(if (session.hasSound) R.drawable.ic_volume_2 else R.drawable.ic_volume_x, stringResource(sound)) {
+                session.turnSound(!session.hasSound)
+            }
             val about = if (isTouchpad) R.string.console_pointer_touch else R.string.console_pointer_pad
             val color = if (isTouchpad) WhiteR.colors.accent else WhiteR.colors.secondary
             Tool(R.drawable.ic_mouse_pointer_2, stringResource(about), color = color) { onTouchpad(!isTouchpad) }
@@ -159,7 +168,7 @@ private fun Screen(session: PictureSession, isTouchpad: Boolean, onReady: (Conso
         }
         Text(
             stringResource(R.string.console_missing_keys, missing),
-            Modifier.fillMaxWidth().background(WhiteR.colors.elevated).padding(8.dp),
+            Modifier.fillMaxWidth().background(WhiteR.colors.pressed).padding(8.dp),
             color = WhiteR.colors.warn,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall,
@@ -266,7 +275,7 @@ private fun Key(label: String, isHeld: Boolean = false, onPress: () -> Unit) {
         Modifier
             .height(38.dp)
             .clip(shape)
-            .background(if (isHeld) colors.accent else colors.elevated)
+            .background(if (isHeld) colors.accent else colors.pressed)
             .border(1.dp, if (isHeld) colors.accent else colors.border, shape)
             .semantics { selected = isHeld }
             .clickable(onClick = onPress)
@@ -281,7 +290,7 @@ private fun Key(label: String, isHeld: Boolean = false, onPress: () -> Unit) {
 private fun Arrow(icon: Int, about: String, onPress: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Box(
-        Modifier.size(38.dp).clip(shape).background(WhiteR.colors.elevated).border(1.dp, WhiteR.colors.border, shape)
+        Modifier.size(38.dp).clip(shape).background(WhiteR.colors.pressed).border(1.dp, WhiteR.colors.border, shape)
             .clickable(onClick = onPress),
         contentAlignment = Alignment.Center,
     ) { com.whiterve.android.ui.Picture(icon, tint = WhiteR.colors.text, about = about) }

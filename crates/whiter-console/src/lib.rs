@@ -3,10 +3,12 @@
 
 #![forbid(unsafe_code)]
 
+mod clipboard;
 mod layout;
 mod rdp;
 mod rfb;
 mod screen;
+mod sound;
 mod terminal;
 
 use thiserror::Error;
@@ -17,6 +19,7 @@ pub use crate::rfb::open_rfb;
 pub use crate::screen::{
     Area, Buttons, Picture, Scancode, Screen, ScreenInput, ScreenPhase, ScreenSession, ScreenState,
 };
+pub use crate::sound::{Sample, Sound};
 pub use crate::terminal::{Modifiers, Terminal, TerminalKey};
 pub use vt100::{Cell, Color};
 
