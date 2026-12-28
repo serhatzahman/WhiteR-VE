@@ -216,6 +216,7 @@ impl Pool {
             online: usage.is_some(),
             total_bytes,
             available_bytes,
+            forecast: None,
         }
     }
 

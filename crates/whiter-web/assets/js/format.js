@@ -2,6 +2,9 @@
 
 import { language, t, has } from './i18n.js';
 
+/** Days ahead at which the server tells people about a pool. */
+export const SOON = 14;
+
 const locale = () => (language === 'tr' ? 'tr-TR' : 'en-GB');
 
 export function number(value, digits = 0) {
@@ -20,6 +23,17 @@ export function bytes(value) {
     at += 1;
   }
   return `${number(value, value < 10 && at > 1 ? 1 : 0)} ${units[at]}`;
+}
+
+/** When a storage pool will be full, as words and their tone. */
+export function forecast(pool) {
+  const known = pool.forecast;
+  if (!known) return [t('forecast-unknown'), 'quiet'];
+  const { full_in_days: days, bytes_per_day: change } = known;
+  if (Number.isFinite(days)) return [days < 1 ? t('forecast-today') : t('forecast-full', { days }), days <= SOON ? 'warn-text' : ''];
+  // Less than that is only noise.
+  if (Math.abs(change) < pool.total_bytes / 1e5) return [t('forecast-steady'), 'quiet'];
+  return [t(change > 0 ? 'forecast-growing' : 'forecast-shrinking', { size: bytes(Math.abs(change)) }), 'quiet'];
 }
 
 export const mebibytes = (value) => bytes(value * 1024 * 1024);
@@ -96,6 +110,9 @@ export function noticeText(notice) {
     case 'power_back': return [t('notice-power-back', { host })];
     case 'powering_off': return [t('notice-powering-off', { host })];
     case 'update_available': return [t('update-available', { version: notice.version })];
+    case 'storage_filling': return [t('notice-storage-filling', { host, name: pool, days: notice.days })];
+    case 'app_update': return [t('notice-app-update', { name })];
+    case 'update_undone': return [t('notice-update-undone', { name }), reason];
     case 'attention': return [notice.problem];
     default: return [kind];
   }

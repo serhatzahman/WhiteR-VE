@@ -9,7 +9,7 @@ use whiter_client::{ApiRequest, AppOffer, AppSettingKind, InstalledApp, Method};
 
 use crate::Session;
 use crate::connect::read_password;
-use crate::output::{confirm, note, say};
+use crate::output::{Format, confirm, note, say};
 
 #[derive(Subcommand)]
 pub enum AppsCommand {
@@ -21,8 +21,18 @@ pub enum AppsCommand {
     Installed,
     /// Install an application. Passwords are asked for.
     Install(InstallArgs),
-    /// Get the newest version of an installed application, or of any other stack.
-    Update { vmid: u32 },
+    /// Show for which applications and other stacks there are newer images.
+    Updates,
+    /// Ask now whether there are newer images for a stack, instead of once a day.
+    Check { vmid: u32 },
+    /// Get the newest version of an installed application, or of any other stack. If it does not
+    /// run afterwards, it goes back to a snapshot from before the update.
+    Update {
+        vmid: u32,
+        /// Do without the snapshot, which also means that nothing is taken back.
+        #[arg(long)]
+        no_snapshot: bool,
+    },
 }
 
 #[derive(Args)]
@@ -147,6 +157,13 @@ async fn install(session: &Session, args: InstallArgs) -> Result<()> {
     Ok(())
 }
 
+fn newer_images(updates: &Value) -> Vec<String> {
+    let images = updates.get("images").and_then(Value::as_array);
+    let images = images.into_iter().flatten();
+    let images = images.filter_map(|update| update.get("image")?.as_str());
+    images.map(str::to_owned).collect()
+}
+
 pub async fn run(session: &Session, command: AppsCommand) -> Result<()> {
     let (client, format) = (&session.client, session.format);
     match command {
@@ -209,9 +226,49 @@ pub async fn run(session: &Session, command: AppsCommand) -> Result<()> {
             format.list(&columns, &rows)
         }
         AppsCommand::Install(args) => install(session, args).await,
-        AppsCommand::Update { vmid } => {
+        AppsCommand::Updates => {
+            let columns = [
+                ("VMID", "/vmid"),
+                ("NAME", "/name"),
+                ("NEWER IMAGES", "/newer"),
+                ("CHECKED (UTC)", "/checked_utc"),
+                ("PROBLEM", "/problem"),
+            ];
+            let mut rows = client.call(&ApiRequest::get(&["apps", "updates"])).await?;
+            if format == Format::Text {
+                for row in rows.as_array_mut().into_iter().flatten() {
+                    let newer = newer_images(row);
+                    if let Some(row) = row.as_object_mut() {
+                        row.insert("newer".to_owned(), Value::from(newer));
+                    }
+                }
+            }
+            format.list(&columns, &rows)
+        }
+        AppsCommand::Check { vmid } => {
+            let path = ["workloads", &vmid.to_string(), "update", "check"];
+            let answer = client.call(&ApiRequest::new(Method::POST, &path)).await?;
+            if let Some(problem) = answer.get("problem").and_then(Value::as_str) {
+                bail!("{problem}");
+            }
+            let newer = newer_images(&answer);
+            let sentence = if newer.is_empty() {
+                format!("Workload {vmid} is up to date.")
+            } else {
+                format!("There are newer images: {}", newer.join(", "))
+            };
+            format.done(&sentence, &answer)
+        }
+        AppsCommand::Update { vmid, no_snapshot } => {
             let path = ["workloads", &vmid.to_string(), "update"];
-            let answer = session.run(&ApiRequest::new(Method::POST, &path)).await?;
+            let body = Value::from_iter([("safe", !no_snapshot)]);
+            let request = ApiRequest::new(Method::POST, &path).body(body);
+            let answer = session.run(&request).await?;
+            if let Some(name) = answer.get("kept_snapshot").and_then(Value::as_str) {
+                note(&format!(
+                    "The snapshot {name} could not be deleted while the stack runs."
+                ));
+            }
             format.done(&format!("Workload {vmid} is up to date."), &answer)
         }
     }

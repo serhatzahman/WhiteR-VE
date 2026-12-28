@@ -201,6 +201,7 @@ pub(crate) mod tests {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         }
     }

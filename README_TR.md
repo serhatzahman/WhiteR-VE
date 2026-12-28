@@ -47,15 +47,15 @@ Resimlerde örnek veriler vardır. Daha fazlası [belgelerde](docs/wiki/Ana-Sayf
 ## Özellikler
 
 - **Kurulum**: boş bir bilgisayarı, bir veya birkaç diskte ZFS kullanan bir sunucuya dönüştüren ISO; sorarak veya sormadan kurar. Yeni sürüm tek tıkla kurulur, bu sırada bütün iş yükleri çalışmaya devam eder.
-- **İş yükleri**: UEFI, vTPM, cloud-init ve PCI aktarımı olan KVM makineleri; yetkisiz LXC konteynerleri; Podman ile Compose stack'leri.
-- **Uygulama mağazası**: Nextcloud, Jellyfin, Home Assistant, Immich, Pi-hole ve 14 uygulama daha birkaç soruyla kurulur.
-- **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler büyütülür, makine çalışırken aralarında taşınır.
+- **İş yükleri**: UEFI, vTPM, cloud-init ve PCI aktarımı olan KVM makineleri; yetkisiz LXC konteynerleri; Podman ile Compose stack'leri. Etiket ve notlarla düzenlenir, birkaçına birden iş yaptırılır.
+- **Uygulama mağazası**: Nextcloud, Jellyfin, Home Assistant, Immich, Pi-hole ve 14 uygulama daha birkaç soruyla kurulur. Yeni sürüm çıkınca haber verir, çalışmayan güncellemeyi kendiliğinden geri alır.
+- **Depolama**: klasör, ZFS, LVM-thin ve Ceph RBD. Diskler büyütülür, makine çalışırken aralarında taşınır. Havuzun ne zaman dolacağı tahmin edilir.
 - **Paylaşılan klasörler**: Windows, macOS ve telefonlar için ağ sürücüsü; içindeki film ve fotoğrafları uygulamalar da kullanır.
 - **Geçiş**: VMware, Proxmox VE ve Hyper-V'den içe aktarma.
 - **Ağ**: VLAN, VXLAN, otomatik adres ve adlar, canlı trafik gösteren güvenlik duvarı, WireGuard, Tailscale ve Headscale, Let's Encrypt kullanan ters proxy.
 - **Küme**: canlı taşıma, yüksek erişilebilirlik, yük dengeleme ve gereksiz sunucuları kapatma.
 - **Anlık görüntü ve grafikler**: birkaç saniyede eski bir ana dönme, o andan yeni iş yükü oluşturma ve bir yıla kadar kullanım geçmişi.
-- **Yedekleme**: şifreli, yalnızca yeni olanı saklar; anında geri yükleme, kendiliğinden deneme, tek dosya alma, başka yere veya Amazon S3, Backblaze B2 gibi bir buluta kopya.
+- **Yedekleme**: şifreli, yalnızca yeni olanı saklar, çalışan makinede yalnızca değişeni okur; anında geri yükleme, kendiliğinden deneme, tek dosya alma, başka yere veya Amazon S3, Backblaze B2 gibi bir buluta kopya.
 - **Bildirimler**: Google hizmeti olmadan telefona; ayrıca masaüstü uygulamasına, e-postaya, Telegram, Discord, Slack, ntfy veya Gotify'a.
 - **Elektrik kesintisi**: UPS'in aküsü bitmeden düzgünce kapanma.
 - **Güvenlik**: ikinci adımla veya Google, Microsoft ya da şirket hesabıyla giriş; yok edici işlemleri ikinci bir yönetici onaylar, her değişiklik imzalı denetim kaydına geçer, gizli bilgiler şifreli kasada durur, projeler birbirinden ayrıdır.

@@ -1,6 +1,7 @@
 //! End-to-end integration tests for `whiter-api`, driven through the public router.
 
 mod accounts;
+mod app_updates;
 mod automation;
 mod backup;
 mod bucket;

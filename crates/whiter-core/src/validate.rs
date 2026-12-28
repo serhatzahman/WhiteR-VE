@@ -92,6 +92,7 @@ pub fn validate_workload(workload: &Workload) -> CoreResult<()> {
     }
     validate_vm(workload)?;
     validate_container(workload)?;
+    workload.labels.validate()?;
     validate_network_policy(workload)
 }
 
@@ -146,6 +147,7 @@ mod tests {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         }
     }

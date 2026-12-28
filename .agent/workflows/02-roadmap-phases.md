@@ -52,3 +52,9 @@
 - One-click updates of hosts from signed releases (Ed25519), disk growth of VMs, containers, and stacks, clones of containers, stacks, and snapshots, Pi-hole and AdGuard Home on port 53.
 - Shared folders as SMB network drives and as volumes of stacks, UPS support through Network UPS Tools with a clean shutdown, notices as e-mails, user management in all clients, and OpenID Connect sign-in (browser and native clients with a compared code).
 - Storage, firewall, alerts, users, and vault in the web interface. Sound and shared clipboard for VM screens (RFB audio, `qemu-vdagent`) and RDP. Ready packages of the desktop app (`.msi`, `.deb`, `.AppImage`) and the Android app (`.apk`).
+
+## Phase 15: Fast Backups, Safe App Updates, Storage Forecasts & Tags
+- Backups of running VMs read only what QEMU has marked in persistent dirty bitmaps, exported over NBD, with a full read at least every 30 days and whenever the marks cannot be trusted.
+- The registries are asked once a day for newer images. An update takes a snapshot, watches the services, and goes back by itself if they do not run.
+- Estimates of when a storage pool will be full (median of slopes over the recorded history), with a notice 14 days ahead.
+- Tags and notes on every workload, filters, actions on several at once, and backup plans by tag, in all clients, `whiterctl`, descriptions, Terraform, and MCP.

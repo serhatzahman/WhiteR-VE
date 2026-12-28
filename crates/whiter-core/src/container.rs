@@ -126,6 +126,13 @@ pub struct ServiceStatus {
     pub ports: Vec<String>,
 }
 
+/// A service of a stack whose image has a newer version under the same name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageUpdate {
+    pub service: String,
+    pub image: String,
+}
+
 /// What a container or stack is using.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ContainerUsage {
@@ -228,6 +235,7 @@ pub enum WorkloadChange {
     },
     TailscaleDns(String),
     NetworkPolicy(crate::NetworkPolicy),
+    Labels(crate::Labels),
     /// The workload is about to move.
     MigrationBegun(crate::Migration),
     /// It stays where it is.
@@ -312,6 +320,7 @@ impl Workload {
                 }
             }
             WorkloadChange::NetworkPolicy(policy) => self.network_policy = policy,
+            WorkloadChange::Labels(labels) => self.labels = labels,
             WorkloadChange::TailscaleDns(name) => self.tailscale_dns = Some(name),
             WorkloadChange::MigrationBegun(migration) => {
                 self.status = WorkloadStatus::Migrating;
@@ -566,6 +575,7 @@ mod tests {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         })
     }

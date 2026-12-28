@@ -52,6 +52,7 @@ impl Maker<'_> {
                 fields.push(Field::new("compose", "Compose".to_owned(), compose));
             }
         }
+        fields.push(self.tag_field(say!(ui, "tags"), String::new()));
         fields.extend(self.size_fields(new));
         fields.extend(self.access_fields(new));
         let steps = [
@@ -360,6 +361,16 @@ fn build(form: &Form, new: New, texts: &Messages, job: &str, unreachable: &str) 
             ("oci_compose", "stack", stack, Value::Null)
         }
     };
+    let tags = super::labels::tags(form, texts)?;
+    let labels = whiter_core::Labels {
+        tags,
+        ..Default::default()
+    };
+    let labels = if labels.is_empty() {
+        Value::Null
+    } else {
+        super::labels::as_json(&labels)
+    };
     let body = object([
         ("vmid", vmid.into()),
         ("project_id", form.required("project", texts)?.into()),
@@ -372,6 +383,7 @@ fn build(form: &Form, new: New, texts: &Messages, job: &str, unreachable: &str) 
         ("auto_start", form.is_on("start").into()),
         (part, content),
         ("provisioning", setup),
+        ("labels", labels),
     ]);
     let request = ApiRequest::new(Method::POST, &["workloads"]).body(body);
     let mut operation = Operation::new(format!("{job}: {name}"), Call::Plain(request));

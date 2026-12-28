@@ -655,10 +655,7 @@ fn fullest_pct(pools: &[StoragePoolStatus]) -> f32 {
         .iter()
         .filter(|pool| pool.online && pool.total_bytes > 0);
     online
-        .map(|pool| {
-            let used = pool.total_bytes.saturating_sub(pool.available_bytes);
-            (used as f64 / pool.total_bytes as f64 * 100.0) as f32
-        })
+        .map(|pool| (pool.used_bytes() as f64 / pool.total_bytes as f64 * 100.0) as f32)
         .fold(0.0, f32::max)
 }
 
@@ -757,6 +754,7 @@ mod tests {
             online,
             total_bytes,
             available_bytes,
+            forecast: None,
         };
         let pools = [
             pool(true, 100, 60),

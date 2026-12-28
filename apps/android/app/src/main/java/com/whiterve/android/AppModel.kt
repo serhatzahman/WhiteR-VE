@@ -282,6 +282,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun run(session: Session, title: String, action: Action, topics: Set<Topic> = Topic.OVERVIEW) =
         launchJob(session, title, topics) { session.cluster.run(action, it) }
 
+    /** One after the other. What does not work for one of them does not keep the others from it. */
+    fun runEach(session: Session, title: String, actions: List<Pair<String, Action>>, topics: Set<Topic> = Topic.OVERVIEW) =
+        launchJob(session, title, topics) { watcher ->
+            val problems = actions.mapNotNull { (name, action) ->
+                var problem: String? = null
+                session.ask({ session.cluster.run(action, watcher) }) { problem = "$name: $it" }
+                problem
+            }
+            if (problems.isNotEmpty()) throw BridgeException.Failed(problems.joinToString("\n"))
+            null
+        }
+
     /** From then on, the cluster can be reached through the tunnel wherever the phone is. */
     fun joinTunnel(session: Session, title: String, tunnel: String, device: String, publicAddress: String) =
         launchJob(session, title, setOf(Topic.TUNNELS)) {

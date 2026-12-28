@@ -19,7 +19,7 @@ use crate::AppState;
 use crate::audit::AuditScope;
 use crate::auth::AuthContext;
 use crate::cluster::done;
-use crate::copies::blocking;
+use crate::copies::{Captured, blocking};
 use crate::error::ApiError;
 use crate::handlers::cluster::administer;
 use crate::handlers::workloads::{audit_target, load_operable};
@@ -40,6 +40,9 @@ struct Selection {
     projects: BTreeSet<String>,
     #[serde(default)]
     vmids: BTreeSet<u32>,
+    /// Everything with one of these tags.
+    #[serde(default)]
+    tags: BTreeSet<String>,
     #[serde(default)]
     except_vmids: BTreeSet<u32>,
 }
@@ -47,6 +50,7 @@ struct Selection {
 impl Selection {
     fn has(&self, workload: &Workload) -> bool {
         let is_chosen = self.all
+            || !self.tags.is_disjoint(&workload.labels.tags)
             || self.projects.contains(&workload.project_id)
             || self.vmids.contains(&workload.vmid);
         is_chosen && !self.except_vmids.contains(&workload.vmid)
@@ -301,6 +305,8 @@ struct BackedUp {
     repository: String,
     point: Uuid,
     taken_utc: String,
+    /// Less than the size of the disks if only the changes since an earlier backup were read.
+    read_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     copy_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -472,15 +478,22 @@ impl AppState {
         let opened = self.open_repository(&job.repository).await?;
         let result = async {
             let shelf = opened.shelf();
-            let point = self.capture((vmid, id), 1, &shelf, progress).await?;
+            let captured = self.capture((vmid, id), 1, &shelf, Some(&shelf), progress);
+            let Captured {
+                point,
+                read_bytes,
+                marks,
+            } = captured.await?;
             let (stored, retention) = (point.clone(), opened.record.retention);
             let protection = opened.record.protection();
             let target = shelf.clone();
-            blocking(move || {
+            let added = blocking(move || {
                 let store = &target.store;
                 store.add_point(&target.source, &stored, &retention, protection)
             })
-            .await?;
+            .await;
+            self.settle_capture((vmid, id), &marks, added.is_ok()).await;
+            added?;
             let copy_error = match &job.copy_to {
                 Some(other) => self
                     .copy_further(&shelf, &point, other, progress)
@@ -503,6 +516,7 @@ impl AppState {
                 repository: job.repository.clone(),
                 point: point.id,
                 taken_utc: point.taken_utc,
+                read_bytes,
                 copy_error,
                 test,
             })

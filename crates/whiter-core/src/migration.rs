@@ -154,6 +154,15 @@ pub trait BlockAccess: Send {
 
 pub type BoxedDisk = Box<dyn BlockAccess>;
 
+/// Moments that an export refers to. Each one is called like the copy that is made then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExportMarks {
+    /// Tell what has changed since then.
+    pub since: Option<Uuid>,
+    /// Remember the moment of this export.
+    pub mark: Option<Uuid>,
+}
+
 pub trait DataStream: AsyncRead + AsyncWrite + Send + Unpin {}
 
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> DataStream for T {}

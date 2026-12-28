@@ -5,14 +5,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use chrono::{SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use tracing::{debug, warn};
 use uuid::Uuid;
-use whiter_backup::{ChunkSink, Point, Shelf, fill_disk, send_disk};
+use whiter_backup::{ChunkSink, Earlier, Point, Shelf, fill_disk, send_disk};
 use whiter_core::vm::generate_mac;
 use whiter_core::{
-    CoreError, CoreResult, HostFile, MigrationDisk, MigrationOffer, NicNetwork, Progress, Workload,
-    WorkloadStatus, validate_workload,
+    CoreError, CoreResult, ExportMarks, HostFile, MigrationDisk, MigrationOffer, NicNetwork,
+    Progress, Workload, WorkloadStatus, validate_workload,
 };
 
 use crate::AppState;
@@ -184,15 +184,55 @@ impl Placement {
     }
 }
 
+/// A copy whose content is at its destination, but which is not stored yet.
+pub(crate) struct Captured {
+    pub(crate) point: Point,
+    /// How much of the disks had to be read.
+    pub(crate) read_bytes: u64,
+    pub(crate) marks: ExportMarks,
+}
+
+/// Now and then everything is read again, so that no mistake lasts forever.
+fn is_recently_complete(point: &Point, now: DateTime<Utc>) -> bool {
+    const TRUSTED: TimeDelta = TimeDelta::days(30);
+    let complete = point.complete_utc.as_deref();
+    let complete = complete.and_then(|time| DateTime::parse_from_rfc3339(time).ok());
+    complete.is_some_and(|time| now.signed_duration_since(time) < TRUSTED)
+}
+
 impl AppState {
-    /// Copies a workload to `sink` as it is at one moment. The result still has to be stored.
+    /// The latest copy in `shelf` since when the hypervisor knows what has changed.
+    async fn earlier_copy(&self, (vmid, id): (u32, Uuid), shelf: &Shelf) -> Option<Point> {
+        let marks = match self.hypervisor.export_marks(vmid, id).await {
+            Ok(marks) => marks,
+            Err(err) => {
+                debug!(vmid, error = %err, "nobody knows what has changed");
+                return None;
+            }
+        };
+        if marks.is_empty() {
+            return None;
+        }
+        let shelf = shelf.clone();
+        let find = move || {
+            let point = |mark| shelf.store.point(&shelf.source, id, Some(mark)).ok();
+            let mut points = marks.into_iter().filter_map(point);
+            points.find(|point| is_recently_complete(point, Utc::now()))
+        };
+        tokio::task::spawn_blocking(find).await.ok().flatten()
+    }
+
+    /// Copies a workload to `sink` as it is at one moment. The result still has to be stored, and
+    /// then [`Self::settle_capture`] called. With `earlier`, where the copies before this one
+    /// are, only what has changed since then is read if possible.
     pub(crate) async fn capture(
         &self,
         (vmid, id): (u32, Uuid),
         keep: u16,
         sink: &dyn ChunkSink,
+        earlier: Option<&Shelf>,
         progress: &Progress,
-    ) -> Result<Point, ApiError> {
+    ) -> Result<Captured, ApiError> {
         let guard = self.runtime.lock_workload(vmid).await;
         let workload = self.store.get_workload(vmid)?;
         let workload = workload
@@ -204,24 +244,46 @@ impl AppState {
                 "a disk of the workload is being moved to another pool".to_owned(),
             ));
         }
+        let point_id = Uuid::new_v4();
+        let before = match earlier {
+            Some(shelf) => self.earlier_copy((vmid, id), shelf).await,
+            None => None,
+        };
+        let marks = ExportMarks {
+            since: before.as_ref().map(|point| point.id),
+            mark: earlier.map(|_| point_id),
+        };
         let taken_utc = now_text();
-        let offer = self.hypervisor.begin_export(vmid, id).await?;
+        let hypervisor = &self.hypervisor;
+        let offer = hypervisor.begin_marked_export(vmid, id, &marks).await?;
         // A running guest keeps its old content aside. Others must not change meanwhile.
         let guard = (workload.status != WorkloadStatus::Running).then_some(guard);
         let copied = async {
             let mut images = Vec::new();
+            let (mut read, mut is_complete) = (0, true);
             for disk in &offer.disks {
+                let image = before.iter().flat_map(|point| &point.disks);
+                let image = image.into_iter().find(|image| image.id == disk.id);
+                let changed = match image {
+                    Some(_) => hypervisor.export_changes(vmid, id, &disk.id).await?,
+                    None => None,
+                };
+                let known = image.zip(changed.as_deref());
+                is_complete &= known.is_none();
                 let mut content = self.hypervisor.open_export(vmid, id, &disk.id).await?;
                 progress.expect_more(content.size());
-                let image = send_disk(
+                let sent = send_disk(
                     &mut content,
                     (&disk.id, disk.size_gib),
                     (sink, id),
+                    known.map(|(image, changed)| Earlier { image, changed }),
                     progress,
                 );
-                images.push(image.await?);
+                let (image, bytes) = sent.await?;
+                images.push(image);
+                read += bytes;
             }
-            Ok::<_, ApiError>(images)
+            Ok::<_, ApiError>((images, read, is_complete))
         };
         let copied = copied.await;
         let guard = match guard {
@@ -231,16 +293,30 @@ impl AppState {
         // Only now is it certain that everything was from the same moment.
         let held = self.hypervisor.end_export(vmid, id).await;
         drop(guard);
-        let disks = copied?;
-        held?;
         let key = match self.store.workload_key(id) {
-            Ok(key) => Some(key),
-            Err(CoreError::NotFound(_)) => None,
-            Err(err) => return Err(err.into()),
+            Ok(key) => Ok(Some(key)),
+            Err(CoreError::NotFound(_)) => Ok(None),
+            Err(err) => Err(ApiError::from(err)),
         };
-        Ok(Point {
-            id: Uuid::new_v4(),
+        let copied = copied.and_then(|copied| {
+            held?;
+            Ok((copied, key?))
+        });
+        let ((disks, read_bytes, is_complete), key) = match copied {
+            Ok(copied) => copied,
+            Err(err) => {
+                self.settle_capture((vmid, id), &marks, false).await;
+                return Err(err);
+            }
+        };
+        let complete_utc = match is_complete {
+            true => Some(taken_utc.clone()),
+            false => before.and_then(|point| point.complete_utc),
+        };
+        let point = Point {
+            id: point_id,
             taken_utc,
+            complete_utc,
             keep,
             workload: Workload {
                 migration: None,
@@ -249,7 +325,31 @@ impl AppState {
             files: offer.files,
             key,
             disks,
+        };
+        Ok(Captured {
+            point,
+            read_bytes,
+            marks,
         })
+    }
+
+    /// Forgets the moments that no later copy will refer to. After a failure these are all of
+    /// them, so that the next copy reads everything and does not depend on what went wrong.
+    pub(crate) async fn settle_capture(
+        &self,
+        (vmid, id): (u32, Uuid),
+        marks: &ExportMarks,
+        is_stored: bool,
+    ) {
+        let failed = marks.mark.filter(|_| !is_stored);
+        let unneeded: Vec<Uuid> = marks.since.into_iter().chain(failed).collect();
+        if unneeded.is_empty() {
+            return;
+        }
+        let dropped = self.hypervisor.drop_export_marks(vmid, id, &unneeded).await;
+        if let Err(err) = dropped {
+            debug!(vmid, error = %err, "failed to forget an earlier copy");
+        }
     }
 
     /// Creates a stopped workload from a copy. It is only stored after its content is complete,

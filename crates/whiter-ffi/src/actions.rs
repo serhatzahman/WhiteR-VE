@@ -190,6 +190,14 @@ pub enum Action {
     /// Starts the services of a stack again with the newest images.
     UpdateStack {
         vmid: u32,
+        /// Goes back to the state before if the services do not run afterwards.
+        safe: bool,
+    },
+    /// Replaces the tags and notes of a workload.
+    SetLabels {
+        vmid: u32,
+        tags: Vec<String>,
+        notes: String,
     },
     /// Makes another workload with the same content.
     Clone {
@@ -519,7 +527,14 @@ impl Cluster {
                 ]);
                 Call::Plain(ApiRequest::new(Method::POST, &["apps", &app, "install"]).body(body))
             }
-            Action::UpdateStack { vmid } => Call::Plain(on_workload(vmid, Method::POST, "update")),
+            Action::UpdateStack { vmid, safe } => {
+                let body = object([("safe", safe.into())]);
+                Call::Plain(on_workload(vmid, Method::POST, "update").body(body))
+            }
+            Action::SetLabels { vmid, tags, notes } => {
+                let body = object([("tags", tags.into()), ("notes", notes.into())]);
+                Call::Plain(on_workload(vmid, Method::PUT, "labels").body(body))
+            }
             Action::Clone {
                 vmid,
                 snapshot,

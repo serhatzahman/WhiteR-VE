@@ -142,6 +142,12 @@ pub(super) const WORKLOAD: &[Field] = &[
     ),
     field("firewall", Kind::Text, Use::Optional, "Firewall as JSON."),
     field(
+        "labels",
+        Kind::Text,
+        Use::Optional,
+        "Tags and notes as JSON.",
+    ),
+    field(
         "provisioning",
         Kind::Text,
         Use::Optional,

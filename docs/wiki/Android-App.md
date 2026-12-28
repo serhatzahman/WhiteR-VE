@@ -12,7 +12,8 @@
 The app in `apps/android` manages a cluster from a phone or tablet with Android 8 or newer. It is written with Jetpack Compose and draws everything itself, so there is no web view. Everything that talks to `whiterd` is the same Rust code as in the desktop client: `whiter-ffi` makes `whiter-client` and `whiter-console` available to Kotlin.
 
 - **Overview**: open approvals, load of the cluster, hosts, and all workloads with their consoles. The menu beside a workload starts, stops, and backs it up. **Isolate** cuts a guest off from every network at once, after a slider so that it does not happen by accident.
-- A workload has a page of its own with graphs, [snapshots](Snapshots-and-Graphs.md), backups, and the audit log. New machines and containers are created with **+** at the top.
+- Tap a [tag](Containers-and-Stacks.md#tags-and-notes) to see only the workloads that have it. The menu beside it starts, stops, or backs up all of them.
+- A workload has a page of its own with its tags and notes, graphs, [snapshots](Snapshots-and-Graphs.md), backups, and the audit log. New machines and containers are created with **+** at the top.
 - **Apps**: the [app store](Apps.md), and the pages of what is installed.
 - **Backup**: repositories, restore points, and instant recovery.
 - **Network**: networks with the addresses they have given out, WireGuard, Tailscale and Headscale, and published services.

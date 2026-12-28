@@ -39,7 +39,7 @@ mod zfs;
 
 use serde::{Deserialize, Serialize};
 
-pub use nbd::NbdClient;
+pub use nbd::{NbdClient, marked_ranges};
 #[cfg(target_os = "linux")]
 pub use pool::{CopySource, Pool, StorageBackend, VolumeState};
 #[cfg(target_os = "linux")]

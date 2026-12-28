@@ -1,7 +1,7 @@
 //! In-process state that never reaches the store: login throttling, per-workload locks, bounded
 //! Argon2 work, pending TOTP enrollments, WebSocket tickets, and counters.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -11,7 +11,8 @@ use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, Semaphore};
 use uuid::Uuid;
 use whiter_core::{
-    ContainerUsage, CoreResult, NodeStatus, TerminalRequest, Traffic, hash_password_argon2id,
+    ContainerUsage, CoreResult, NodeStatus, StorageForecast, TerminalRequest, Traffic,
+    hash_password_argon2id,
 };
 use zeroize::Zeroizing;
 
@@ -72,6 +73,8 @@ pub(crate) struct RuntimeState {
     last_traffic: Mutex<Option<(Instant, Traffic)>>,
     /// When the history was last tidied up, in seconds since 1970.
     history_tidied: AtomicU64,
+    /// By storage pool.
+    forecasts: Mutex<BTreeMap<String, StorageForecast>>,
     workload_locks: WorkloadLocks,
 }
 
@@ -105,6 +108,7 @@ impl RuntimeState {
             last_usages: Mutex::default(),
             last_traffic: Mutex::default(),
             history_tidied: AtomicU64::default(),
+            forecasts: Mutex::default(),
             workload_locks: WorkloadLocks::default(),
         })
     }
@@ -155,6 +159,14 @@ impl RuntimeState {
             self.history_tidied.store(now, Ordering::Relaxed);
         }
         is_due
+    }
+
+    pub(crate) fn note_forecasts(&self, forecasts: BTreeMap<String, StorageForecast>) {
+        *lock(&self.forecasts) = forecasts;
+    }
+
+    pub(crate) fn forecast(&self, pool: &str) -> Option<StorageForecast> {
+        lock(&self.forecasts).get(pool).copied()
     }
 
     /// Whether a lifecycle operation is running.

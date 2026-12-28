@@ -57,7 +57,7 @@ impl AppState {
     }
 }
 
-fn disks_of(workload: &Workload) -> Vec<String> {
+pub(crate) fn disks_of(workload: &Workload) -> Vec<String> {
     match &workload.vm {
         Some(vm) => vm.disks.iter().map(|disk| disk.id.clone()).collect(),
         None => vec!["rootfs".to_owned()],
@@ -126,7 +126,7 @@ pub(crate) async fn take(
     .await
 }
 
-async fn take_locked(
+pub(crate) async fn take_locked(
     state: &AppState,
     workload: &Workload,
     snapshot: Snapshot,
@@ -163,7 +163,11 @@ async fn take_locked(
     }
 }
 
-async fn drop_locked(state: &AppState, workload: &Workload, name: &str) -> CoreResult<()> {
+pub(crate) async fn drop_locked(
+    state: &AppState,
+    workload: &Workload,
+    name: &str,
+) -> CoreResult<()> {
     let hypervisor = &state.hypervisor;
     hypervisor
         .delete_snapshot(workload.vmid, workload.id, name)
@@ -273,7 +277,7 @@ pub(crate) async fn restore(
     }))
 }
 
-async fn restore_locked(
+pub(crate) async fn restore_locked(
     state: &AppState,
     workload: Workload,
     snapshot: &Snapshot,

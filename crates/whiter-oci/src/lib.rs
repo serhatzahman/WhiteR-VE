@@ -6,6 +6,7 @@ pub mod apps;
 pub mod compose;
 pub mod image;
 mod interpolate;
+pub mod registry;
 
 #[cfg(target_os = "linux")]
 mod backend;

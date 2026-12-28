@@ -58,6 +58,12 @@ pub enum NoticeKind {
         node: String,
         pool: String,
     },
+    /// It will be full in so many days if it goes on like this.
+    StorageFilling {
+        node: String,
+        pool: String,
+        days: u32,
+    },
     /// A host lives on its battery.
     PowerLost {
         node: String,
@@ -74,6 +80,17 @@ pub enum NoticeKind {
     /// There is a new version of the server.
     UpdateAvailable {
         version: String,
+    },
+    /// There are newer images for the services of a stack.
+    AppUpdate {
+        vmid: u32,
+        name: String,
+    },
+    /// It did not run after an update, so it is again as it was before.
+    UpdateUndone {
+        vmid: u32,
+        name: String,
+        reason: String,
     },
     /// It should run, but it does not.
     WorkloadDown {
@@ -123,6 +140,7 @@ impl NoticeKind {
             | Self::HostBack { .. }
             | Self::StorageBack { .. }
             | Self::PowerBack { .. }
+            | Self::AppUpdate { .. }
             | Self::UpdateAvailable { .. } => Severity::Good,
             Self::HostLost { .. }
             | Self::DiskFailing { .. }
@@ -185,6 +203,9 @@ impl fmt::Display for NoticeKind {
             Self::StorageBack { node, pool } => {
                 write!(f, "{node}: storage pool {pool} is available again")
             }
+            Self::StorageFilling { node, pool, days } => {
+                write!(f, "{node}: storage pool {pool} will be full in {days} days")
+            }
             Self::PowerLost { node, charge_pct } => {
                 write!(f, "host {node} runs on its battery")?;
                 charge_pct.map_or(Ok(()), |charge| write!(f, ", {charge}% left"))
@@ -197,6 +218,13 @@ impl fmt::Display for NoticeKind {
                 })
             }
             Self::UpdateAvailable { version } => write!(f, "version {version} is available"),
+            Self::AppUpdate { vmid, name } => {
+                write!(f, "there is an update for {name} ({vmid})")
+            }
+            Self::UpdateUndone { vmid, name, reason } => write!(
+                f,
+                "{name} ({vmid}) did not run after its update and is as before again: {reason}"
+            ),
             Self::WorkloadDown { vmid, name } => {
                 write!(f, "{name} ({vmid}) should run, but has stopped")
             }

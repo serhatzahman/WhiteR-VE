@@ -79,7 +79,7 @@ fn fill(app: &mut App) {
         Tailnet = "tailnet", Routes = "routes", Tokens = "tokens",
         Repositories = "repositories", Plans = "plans", Recoveries = "recoveries",
         Schedules = "schedules", Environments = "environments", Library = "library",
-        Catalog = "catalog", Apps = "apps", Installed = "installed", Shares = "shares",
+        Catalog = "catalog", Apps = "apps", Installed = "installed", AppUpdates = "app_updates", Shares = "shares",
         ShareAccounts = "share_accounts", Users = "users", SsoOffer = "sso_offer", Sso = "sso",
         SsoLinks = "sso_links", Mail = "mail", Update = "update", Ups = "ups",
     );

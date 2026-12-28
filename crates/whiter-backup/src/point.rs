@@ -25,6 +25,9 @@ pub struct DiskImage {
 pub struct Point {
     pub id: Uuid,
     pub taken_utc: String,
+    /// When all of the content was read for the last time. Since then, only what had changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub complete_utc: Option<String>,
     /// How many points to keep, including this one.
     pub keep: u16,
     pub workload: Workload,

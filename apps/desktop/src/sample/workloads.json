@@ -42,6 +42,13 @@
     }
    ],
    "template": false
+  },
+  "labels": {
+   "tags": [
+    "iş",
+    "web"
+   ],
+   "notes": "Müşteri sitesi. Yalnızca pazar gecesi yeniden başlat.\nSorumlu: Elif (dahili 214)"
   }
  },
  {
@@ -87,6 +94,12 @@
     }
    ],
    "template": false
+  },
+  "labels": {
+   "tags": [
+    "iş",
+    "veritabanı"
+   ]
   }
  },
  {
@@ -127,6 +140,11 @@
     }
    ],
    "template": false
+  },
+  "labels": {
+   "tags": [
+    "iş"
+   ]
   }
  },
  {
@@ -158,6 +176,12 @@
      "mac": "52:54:00:00:02:67",
      "bridge": "vmbr0"
     }
+   ]
+  },
+  "labels": {
+   "tags": [
+    "ağ",
+    "ev"
    ]
   }
  },
@@ -296,6 +320,13 @@
     "size_gib": 40,
     "pool": "rpool"
    }
+  },
+  "labels": {
+   "tags": [
+    "ev",
+    "medya",
+    "yedekli"
+   ]
   }
  }
 ]

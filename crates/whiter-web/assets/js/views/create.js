@@ -6,6 +6,7 @@ import { amount, facts, h, pageHead, sync, values } from '../dom.js';
 import { Form, optional } from '../form.js';
 import { bytes, mebibytes, mib } from '../format.js';
 import { t } from '../i18n.js';
+import { readTags, tagField } from '../many.js';
 import { data, finished, load, need, nodes, scope } from '../store.js';
 import { announce, explain, operate } from '../work.js';
 import { disksOf, freeNumber } from '../workload.js';
@@ -71,6 +72,7 @@ function fields() {
     { name: 'vtpm', type: 'toggle', label: t('vtpm'), when: is('kvm_vm') },
     { name: 'nesting', type: 'toggle', label: t('nesting'), value: true, when: is('lxc_ct') },
     { name: 'encrypt', type: 'toggle', label: t('encrypt-disks') },
+    tagField(),
     { name: 'start', type: 'toggle', label: t('start-now'), value: true },
   ];
 }
@@ -100,6 +102,7 @@ async function description(values) {
     vcpus: values.vcpus,
     memory: { value: values.memory, unit: 'MB' },
     auto_start: values.start,
+    labels: { tags: readTags(values.tags) },
   };
   if (values.kind === 'oci_compose') return { ...body, stack: { compose: `${values.compose}\n`, disk: root } };
   const keys = values.keys.split('\n').map((key) => key.trim()).filter(Boolean);

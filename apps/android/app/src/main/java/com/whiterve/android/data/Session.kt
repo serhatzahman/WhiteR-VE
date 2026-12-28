@@ -32,6 +32,7 @@ import com.whiterve.android.bridge.SharedFolder
 import com.whiterve.android.bridge.Status
 import com.whiterve.android.bridge.StoreApp
 import com.whiterve.android.bridge.StoreInstallation
+import com.whiterve.android.bridge.StoreUpdate
 import com.whiterve.android.bridge.Summary
 import com.whiterve.android.bridge.Tailnet
 import com.whiterve.android.bridge.TaskItem
@@ -80,7 +81,7 @@ class Part<T : Any> {
 
 enum class Topic {
     STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, PUBLICATIONS, TOKENS, REPOSITORIES,
-    RECOVERIES, ALERTS, APPS, INSTALLED, USERS, PROVIDER, CONNECTED, FOLDERS, DRIVE_ACCOUNTS, MAIL, BATTERY, VERSION;
+    RECOVERIES, ALERTS, APPS, INSTALLED, APP_UPDATES, USERS, PROVIDER, CONNECTED, FOLDERS, DRIVE_ACCOUNTS, MAIL, BATTERY, VERSION;
 
     companion object {
         val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS)
@@ -122,6 +123,7 @@ class Session(
     val alerts = Part<List<AlertItem>>()
     val apps = Part<List<StoreApp>>()
     val installed = Part<List<StoreInstallation>>()
+    val appUpdates = Part<List<StoreUpdate>>()
     val users = Part<List<User>>()
 
     /** Who else can let people in, or nothing. */
@@ -179,6 +181,10 @@ class Session(
     val shown: List<WorkloadItem>
         get() = workloads.value.orEmpty().filter { project == null || it.project == project }
 
+    /** Every tag that something has. */
+    val tags: List<String>
+        get() = workloads.value.orEmpty().flatMap { it.tags }.distinct().sorted()
+
     fun workload(vmid: UInt) = workloads.value?.find { it.vmid == vmid }
 
     /** For the widget, `null` as long as it would not be the truth. */
@@ -219,6 +225,7 @@ class Session(
         Topic.ALERTS -> alerts.load { alerts() }
         Topic.APPS -> apps.load { apps() }
         Topic.INSTALLED -> installed.load { installedApps() }
+        Topic.APP_UPDATES -> appUpdates.load { appUpdates() }
         Topic.USERS -> users.load { users() }
         Topic.PROVIDER -> provider.load { signInProvider().orEmpty() }
         Topic.CONNECTED -> connected.load { connectedAccounts() }

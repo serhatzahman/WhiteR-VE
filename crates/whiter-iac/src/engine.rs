@@ -435,6 +435,10 @@ impl Context<'_> {
                 let body = serde_json::to_value(firewall).map_err(invalid)?;
                 on(vmid, Method::PUT, &["firewall"]).body(body)
             }
+            Change::Labels(labels) => {
+                let body = serde_json::to_value(labels).map_err(invalid)?;
+                on(vmid, Method::PUT, &["labels"]).body(body)
+            }
             Change::Stack(stack) => {
                 let mut body = serde_json::to_value(stack).map_err(invalid)?;
                 if let Value::Object(fields) = &mut body {

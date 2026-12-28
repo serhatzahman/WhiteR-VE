@@ -28,6 +28,7 @@ whiterctl apps list
 whiterctl apps show nextcloud                                    # its settings
 whiterctl apps install nextcloud --project web --pool tank --set PORT=9000
 whiterctl apps installed                                         # and the addresses
+whiterctl apps updates                                           # which ones have a newer version
 whiterctl apps update 301
 ```
 
@@ -47,7 +48,17 @@ Both answer questions about names at port 53 and block advertisements for the wh
 
 ## Updating
 
-**Update** loads the newest image of the same main version and replaces only what has changed. The data stays. If an image cannot be loaded, everything goes on as before. Make a [backup](Backups.md) first: many applications change their database during an update and cannot go back.
+Once a day the cluster asks the registries whether there are newer images for the stacks that run. If so, **New version** is shown at the application, and a [notice](Notifications.md) tells you. **Look for updates** asks at once.
+
+**Update** does this:
+
+1. A [snapshot](Snapshots-and-Graphs.md) of the disk of the stack is taken. In directory pools the stack stops for a moment for it.
+2. The newest images of the same main version are loaded, and only the services that have changed are replaced. The data stays.
+3. If the services do not run within three minutes, everything goes back by itself to how it was, and you are told why. If they run, the snapshot is deleted.
+
+To update without the snapshot, switch off **Go back by itself if it does not work**, or use `whiterctl apps update 301 --no-snapshot`. Only you can see whether an application that starts also does what it should. Make a [backup](Backups.md) first if the data matters: many applications change their database during an update and cannot go back later.
+
+For programs: `GET /apps/updates`, `POST /workloads/{vmid}/update/check`, and `POST /workloads/{vmid}/update` with `{"safe": true}`.
 
 ## Own applications
 
@@ -55,6 +66,9 @@ Both answer questions about names at port 53 and block advertisements for the wh
 
 ## Limits to know
 
+- Only newer images under the same tag are found. For `nextcloud:33` these are the corrections of 33, but not 34. Images that are pinned by their digest (`@sha256:…`) are not checked.
+- If an update is taken back, what was written during those minutes is lost.
+- In directory pools a snapshot cannot be deleted while the stack runs. It then stays as `before-update`, and can be deleted after the stack has been stopped.
 - The disk can be [enlarged](Containers-and-Stacks.md#operating-both) later, but never gets smaller.
 - The folder of an application is chosen during the installation. To change it later, edit the Compose file.
 - If the host with Pi-hole or AdGuard Home is off, names are no longer found in the whole house. Enter a second DNS server in the router if that matters.

@@ -165,6 +165,7 @@ impl Resource {
             "container",
             "stack",
             "firewall",
+            "labels",
             "provisioning",
             "settings",
         ] {
@@ -366,6 +367,7 @@ fn read_spec(attrs: &Attrs) -> Outcome<WorkloadSpec> {
         container: from_json(attrs, "container")?,
         stack: from_json(attrs, "stack")?,
         firewall: from_json(attrs, "firewall")?,
+        labels: from_json(attrs, "labels")?,
         provisioning: from_json(attrs, "provisioning")?,
     };
     spec.validate().map_err(Problem::new)?;
@@ -448,6 +450,11 @@ fn describe(current: &Workload, state: &Attrs, everything: bool) -> Attrs {
             "firewall",
             as_written(&|spec| from_json(state, "firewall").map(|f| spec.firewall = f)),
             now.firewall.as_ref().map(to_json),
+        ),
+        (
+            "labels",
+            as_written(&|spec| from_json(state, "labels").map(|l| spec.labels = l)),
+            now.labels.as_ref().map(to_json),
         ),
     ];
     for (name, is_as_written, value) in sections {

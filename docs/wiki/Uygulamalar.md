@@ -28,6 +28,7 @@ whiterctl apps list
 whiterctl apps show nextcloud                                    # ayarları
 whiterctl apps install nextcloud --project web --pool tank --set PORT=9000
 whiterctl apps installed                                         # adresleriyle birlikte
+whiterctl apps updates                                           # hangilerinin yeni sürümü var
 whiterctl apps update 301
 ```
 
@@ -47,7 +48,15 @@ Kurulumda bir [paylaşılan klasör](Paylasilan-Klasorler.md) seçerseniz uygula
 
 ## Güncelleme
 
-**Güncelle**, aynı ana sürümün en yeni imajını indirir ve yalnızca değişenleri yeniler. Veriler kalır. İmaj indirilemezse her şey eskisi gibi çalışmayı sürdürür. Önce [yedek](Yedekleme.md) alın: birçok uygulama güncellenirken veritabanını değiştirir ve geri dönemez.
+Küme günde bir kez, çalışan stack'lerin imajlarının yenisi çıkmış mı diye bakar. Çıkmışsa uygulamanın yanında **Yeni sürüm var** yazar ve [bildirim](Bildirimler.md) gelir. **Güncellemeleri denetle** hemen bakar.
+
+**Güncelle** şunları yapar:
+
+1. Stack'in diskinin [anlık görüntüsü](Anlik-Goruntu-ve-Grafikler.md) alınır. Klasör havuzlarında stack bunun için kısa süre durup yeniden açılır.
+2. Aynı ana sürümün en yeni imajları indirilir, yalnızca değişen servisler yenilenir. Veriler kalır.
+3. Servisler üç dakika içinde ayağa kalkmazsa her şey kendiliğinden eski hâline döner ve nedeni bildirilir. Çalışırsa anlık görüntü silinir.
+
+Anlık görüntü olmadan güncellemek için **Çalışmazsa kendiliğinden geri dön** seçeneğini kapatın veya `whiterctl apps update 301 --no-snapshot` yazın. Uygulama açılıyor ama yanlış çalışıyorsa bunu yalnızca siz görebilirsiniz. Önemli veriler için önce [yedek](Yedekleme.md) alın: birçok uygulama güncellenirken veritabanını değiştirir ve sonradan geri dönemez.
 
 ## Kendi uygulamalarınız
 
@@ -55,6 +64,9 @@ Kurulumda bir [paylaşılan klasör](Paylasilan-Klasorler.md) seçerseniz uygula
 
 ## Bilinmesi gereken sınırlar
 
+- Yalnızca aynı etiketin altındaki yeni imaj bulunur. Örneğin `nextcloud:33` için 33'ün düzeltmeleri görünür, 34 görünmez. Özetiyle (`@sha256:…`) sabitlenmiş imajlar denetlenmez.
+- Güncelleme geri alınırsa o birkaç dakikada yazılanlar kaybolur.
+- Klasör havuzlarında anlık görüntü, stack çalışırken silinemez. O zaman `before-update` adıyla kalır; stack'i durdurunca silebilirsiniz.
 - Disk sonradan [büyütülebilir](Konteynerler-ve-Stackler.md#yönetim) ama küçültülemez.
 - Uygulamanın klasörü kurulumda seçilir. Sonradan değiştirmek için Compose dosyasını düzenleyin.
 - Pi-hole veya AdGuard Home'un sunucusu kapalıysa evde hiçbir ad çözülmez. Bu önemliyse modeme ikinci bir DNS sunucusu yazın.

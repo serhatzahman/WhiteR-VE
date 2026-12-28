@@ -253,11 +253,16 @@ impl Maker<'_> {
         let ui = self.ui;
         let mut second = vec![choice("", say!(ui, "none"))];
         second.extend(self.repositories());
-        let which = vec![
+        let mut which = vec![
             choice("all", say!(ui, "plan-all")),
             choice("projects", say!(ui, "plan-projects")),
             choice("vmids", say!(ui, "plan-workloads")),
         ];
+        let tags = self.app.data.tags().into_iter();
+        let tags: Vec<_> = tags.map(|tag| choice(tag.clone(), tag)).collect();
+        if !tags.is_empty() {
+            which.insert(2, choice("tags", say!(ui, "tags")));
+        }
         let workloads = self.app.data.workloads.all().iter().map(|workload| {
             choice(
                 workload.vmid.to_string(),
@@ -277,6 +282,8 @@ impl Maker<'_> {
                 Input::Many(self.projects(), BTreeSet::new()),
             )
             .when("which", &["projects"]),
+            Field::new("tags", say!(ui, "tags"), Input::Many(tags, BTreeSet::new()))
+                .when("which", &["tags"]),
             Field::new(
                 "vmids",
                 say!(ui, "plan-workloads"),
@@ -294,6 +301,7 @@ impl Maker<'_> {
             let which = form.get("which");
             let select = match which.as_str() {
                 "projects" => object([("projects", form.many("projects").into())]),
+                "tags" => object([("tags", form.many("tags").into())]),
                 "vmids" => {
                     let vmids = form.many("vmids").into_iter();
                     let vmids: Vec<u32> = vmids.filter_map(|vmid| vmid.parse().ok()).collect();

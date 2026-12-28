@@ -52,7 +52,9 @@ pub(crate) async fn storage_pools(
     State(state): State<AppState>,
     _auth: AuthContext,
 ) -> Result<Json<Vec<StoragePoolStatus>>, ApiError> {
-    Ok(Json(state.hypervisor.storage_pools().await?))
+    let mut pools = state.hypervisor.storage_pools().await?;
+    state.add_forecasts(&mut pools);
+    Ok(Json(pools))
 }
 
 #[derive(Serialize)]

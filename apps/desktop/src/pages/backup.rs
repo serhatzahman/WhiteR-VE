@@ -3,7 +3,7 @@
 use iced::widget::{column, container, responsive, row, space};
 use iced::{Alignment, Length, Padding};
 use serde_json::Value;
-use whiter_client::{ApiRequest, BackupPoint, BackupRef, Method, StoredBackups};
+use whiter_client::{ApiRequest, BackupPoint, BackupRef, Method, PlanSelection, StoredBackups};
 
 use crate::app::{App, Message};
 use crate::data::{Repository, Topic};
@@ -12,7 +12,7 @@ use crate::form::object;
 use crate::i18n::Translator;
 use crate::icons::Icon;
 use crate::shell::page_head;
-use crate::ui::{GAP, Kind, Tone, View, local_time, share};
+use crate::ui::{GAP, Kind, Tone, View, joined, local_time, share};
 use crate::work::{Call, Operation};
 use crate::{key, say};
 
@@ -210,6 +210,19 @@ fn view_repository<'a>(app: &'a App, known: &'a Repository) -> View<'a> {
     actions.into()
 }
 
+/// What a plan is about. Workloads that are gone keep their number.
+fn describe_selection(app: &App, select: &PlanSelection) -> String {
+    if select.all {
+        return say!(app.ui(), "plan-all");
+    }
+    let vmids = select.vmids.iter().map(|vmid| {
+        let known = app.data.workload(*vmid);
+        known.map_or_else(|| vmid.to_string(), |known| known.name.clone())
+    });
+    let named = select.projects.iter().chain(&select.tags).cloned();
+    named.chain(vmids).collect::<Vec<_>>().join(", ")
+}
+
 fn view_plans(app: &App) -> View<'_> {
     let ui = app.ui();
     let entries: Vec<_> = app
@@ -218,7 +231,9 @@ fn view_plans(app: &App) -> View<'_> {
         .all()
         .iter()
         .map(|plan| {
-            let mut detail = format!("{} · {} {}", plan.repository, plan.calendar, plan.timezone);
+            let time = format!("{} {}", plan.calendar, plan.timezone);
+            let mut detail = joined([&describe_selection(app, &plan.select), &time]);
+            detail = joined([&detail, &plan.repository]);
             if let Some(copy) = &plan.copy_to {
                 detail = format!("{detail} → {copy}");
             }

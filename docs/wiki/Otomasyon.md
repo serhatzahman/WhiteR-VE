@@ -22,7 +22,10 @@ whiterctl shares list               # save, set-account da var: ağ sürücüler
 whiterctl users list                # add, set, reset de var
 whiterctl ups show                  # sunucunun aküsü
 whiterctl update --install          # yeni sürüm
-whiterctl api GET storage/pools     # kendi komutu olmayan her şey
+whiterctl workloads stop --tag test # etiketi taşıyan her şey
+whiterctl storage                   # havuzlar ve ne zaman dolacakları
+whiterctl apps updates              # hangi uygulamaların yeni sürümü var
+whiterctl api GET cluster/energy    # kendi komutu olmayan her şey
 ```
 
 Birden çok adres verilirse ilk yanıt veren kullanılır. `whiterctl login ev --browser` [başka bir hesapla](Kullanicilar.md) giriş yapar. `-o json` programlar içindir. Betikler, `whiterctl tokens create` ile alınan anahtarı `WHITER_TOKEN` değişkeninde kullanır.

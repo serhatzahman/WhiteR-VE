@@ -1,6 +1,6 @@
 //! Turkish and English texts.
 
-use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -97,7 +97,10 @@ impl Translator {
         let Some(pattern) = pattern else {
             return key.to_owned();
         };
-        let args: FluentArgs = values.iter().copied().collect();
+        let args: FluentArgs = values
+            .iter()
+            .map(|&(name, value)| (name, counted(value)))
+            .collect();
         let mut errors = Vec::new();
         self.bundle
             .format_pattern(pattern, Some(&args), &mut errors)
@@ -113,6 +116,15 @@ impl Translator {
             _ => None,
         });
         entries.collect()
+    }
+}
+
+/// Whole numbers choose between singular and plural. Everything else, such as the name "007",
+/// stays as it is.
+fn counted(value: &str) -> FluentValue<'_> {
+    match value.parse::<u32>() {
+        Ok(number) if number.to_string() == value => FluentValue::from(number),
+        _ => FluentValue::from(value),
     }
 }
 
@@ -180,6 +192,16 @@ mod tests {
         let text = translator.with(crate::key!("tasks-running"), &[("count", "3")]);
         assert!(text.contains('3'), "{text}");
         assert_eq!(translator.get("no-such-key"), "no-such-key");
+        for (days, expected) in [
+            ("1", "Full in about 1 day at this rate"),
+            ("12", "Full in about 12 days at this rate"),
+            ("007", "Full in about 007 days at this rate"),
+        ] {
+            assert_eq!(
+                translator.with(crate::key!("forecast-full"), &[("days", days)]),
+                expected
+            );
+        }
     }
 
     #[test]

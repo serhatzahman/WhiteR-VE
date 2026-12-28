@@ -213,6 +213,16 @@ impl<'a> Ui<'a> {
             .into()
     }
 
+    /// Something that people have called it, in contrast to what the program says.
+    pub fn tag(&self, name: impl text::IntoFragment<'a>) -> View<'a> {
+        let line = self.tokens.platinum;
+        let name = self.label(name, 12.0, theme::TEXT, self.tokens.secondary);
+        container(name.wrapping(text::Wrapping::None))
+            .padding(Padding::from([0, 6]))
+            .style(move |_| framed(Color::TRANSPARENT, line, 6.0))
+            .into()
+    }
+
     /// Without a message it cannot be pressed.
     pub fn button(
         &self,

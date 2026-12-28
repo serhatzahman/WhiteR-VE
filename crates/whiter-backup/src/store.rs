@@ -794,6 +794,7 @@ pub(crate) mod tests {
         Ok(Point {
             id: Uuid::new_v4(),
             taken_utc: format!("2027-01-01T00:{minute:02}:00Z"),
+            complete_utc: None,
             keep: 1,
             workload: Workload {
                 id,
@@ -813,6 +814,7 @@ pub(crate) mod tests {
                 stack: None,
                 network_policy: Default::default(),
                 migration: None,
+                labels: Default::default(),
                 revision: 1,
             },
             files: Vec::new(),

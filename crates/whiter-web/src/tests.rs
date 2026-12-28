@@ -225,7 +225,9 @@ fn both_languages_have_all_texts() -> TestResult {
         let text = text.as_str().unwrap_or_default().to_owned();
         let parts = text.split('{').skip(1);
         parts
-            .filter_map(|part| part.split_once('}').map(|(name, _)| name.to_owned()))
+            .filter_map(|part| part.split_once('}'))
+            // A name can be followed by its singular and plural.
+            .filter_map(|(part, _)| part.split('|').next().map(str::to_owned))
             .collect::<BTreeSet<_>>()
     };
     for (key, text) in tr {

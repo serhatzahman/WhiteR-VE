@@ -139,7 +139,7 @@ pub(super) fn ensure_has_settings(workload: &Workload) -> Result<(), ApiError> {
 }
 
 /// Reads the vault entries a stack names, which must belong to the same project.
-pub(super) async fn read_stack_secrets(
+pub(crate) async fn read_stack_secrets(
     state: &AppState,
     project_id: &str,
     stack: &StackConfig,
@@ -178,18 +178,46 @@ pub(crate) async fn deploy(
     redeploy(&state, &auth, workload, stack, false, ACTION)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateRequest {
+    /// Go back to how it was if it does not work afterwards.
+    #[serde(default = "yes")]
+    safe: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// Gets the newest images of a stack in the background, and replaces the services that have one.
 pub(crate) async fn update(
     State(state): State<AppState>,
     auth: AuthContext,
     Path(vmid): Path<u32>,
+    body: Option<Json<UpdateRequest>>,
 ) -> Result<(StatusCode, Json<Task>), ApiError> {
     const ACTION: &str = "workload.update";
+    let is_safe = body.is_none_or(|Json(body)| body.safe);
     let workload = load_operable(&state, &auth, vmid, ACTION)?;
     let Some(stack) = workload.stack.clone() else {
         return Err(not_a_stack(vmid));
     };
-    redeploy(&state, &auth, workload, stack, true, ACTION)
+    if !is_safe {
+        return redeploy(&state, &auth, workload, stack, true, ACTION);
+    }
+    let target = audit_target(&workload);
+    let scope = AuditScope::begin(&state, &auth, &workload.project_id, ACTION, &target)?;
+    let tasks = state.runtime.tasks.clone();
+    Ok(tasks.spawn(scope, |_| async move {
+        let _guard = state.runtime.lock_workload(vmid).await;
+        let current = state.store.get_workload(vmid)?;
+        let current = current
+            .filter(|current| current.id == workload.id)
+            .ok_or_else(|| not_found(vmid))?;
+        ensure_changeable(&current)?;
+        state.update_safely(current, stack, &auth.username).await
+    }))
 }
 
 fn not_a_stack(vmid: u32) -> ApiError {

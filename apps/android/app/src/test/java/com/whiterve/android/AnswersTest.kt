@@ -39,7 +39,7 @@ class AnswersTest {
         app,
         CreateOptions(
             freeVmid = 100u, projects = projects.toList(), hosts = listOf("a"),
-            pools = listOf(Pool("local", "dir", true, 100u, 50u)),
+            pools = listOf(Pool("local", "dir", true, 100u, 50u, trend = null)),
             bridges = emptyList(), sshKeys = emptyList(), passwords = emptyList(), tailscaleKeys = emptyList(),
             images = emptyList(), isos = emptyList(), templates = emptyList(),
         ),

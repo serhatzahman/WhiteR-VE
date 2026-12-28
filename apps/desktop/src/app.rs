@@ -79,7 +79,7 @@ impl Page {
                 Topic::Audit,
                 Topic::Approvals,
             ],
-            Self::Apps => &[Topic::Apps, Topic::Installed],
+            Self::Apps => &[Topic::Apps, Topic::Installed, Topic::AppUpdates],
             Self::Settings => &[
                 Topic::Secrets,
                 Topic::Alerts,
@@ -1070,7 +1070,8 @@ impl App {
             },
         );
         self.jobs.truncate(50);
-        work::run(session.client.clone(), operation.calls, move |progress| {
+        let (client, each) = (session.client.clone(), operation.each);
+        work::run(client, operation.calls, each, move |progress| {
             Message::Progress(id, progress)
         })
     }

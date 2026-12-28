@@ -409,7 +409,7 @@
     <string name="apps_size">%1$s memory, %2$d GB disk</string>
     <string name="apps_install">Install</string>
     <string name="apps_update">Update</string>
-    <string name="apps_update_hint">The newest images are downloaded and the services start again with them. Their data stays. Make a backup first: applications change their data when they are updated.</string>
+    <string name="apps_update_hint">The newest images are downloaded and the services start again with them. Their data stays.</string>
     <string name="apps_disk_hint">It can be made larger later, but never smaller.</string>
     <string name="apps_password_hint">Choose it yourself. It is kept in the vault.</string>
     <string name="apps_must_accept">This has to be accepted first</string>
@@ -618,4 +618,36 @@
     <string name="job_mail">E-mail settings</string>
     <string name="job_ups">UPS settings</string>
     <string name="notice_charge">Battery %1$s</string>
+    <plurals name="notice_storage_filling">
+        <item quantity="one">%1$s: storage pool %2$s will be full in about %3$d day</item>
+        <item quantity="other">%1$s: storage pool %2$s will be full in about %3$d days</item>
+    </plurals>
+    <string name="notice_app_update">There is an update for %1$s</string>
+    <string name="notice_update_undone">The update of %1$s did not work and was taken back</string>
+    <string name="forecast_today">Full within a day at this rate</string>
+    <plurals name="forecast_full">
+        <item quantity="one">Full in about %1$d day at this rate</item>
+        <item quantity="other">Full in about %1$d days at this rate</item>
+    </plurals>
+    <string name="forecast_growing">Grows by about %1$s a day and will not be full within a year</string>
+    <string name="labels">Tags and notes</string>
+    <string name="labels_empty">Nothing noted yet</string>
+    <string name="job_labels">%1$s: tags and notes</string>
+    <string name="tags">Tags</string>
+    <string name="tags_hint">Separate them with commas, such as: home, work</string>
+    <string name="tags_known">Separate them with commas. In use: %1$s</string>
+    <string name="tags_wrong">At most 16 tags, each with up to 32 letters, digits, spaces, dots, hyphens, or underscores. They begin and end with a letter or digit.</string>
+    <string name="notes">Notes</string>
+    <string name="notes_hint">Such as what it is for and who uses it. No passwords.</string>
+    <string name="many_with">Everything tagged %1$s</string>
+    <string name="many_start">Start everything tagged %1$s</string>
+    <string name="many_stop">Stop everything tagged %1$s</string>
+    <string name="many_stop_note">%1$s will be shut down properly. If approvals are needed, there is a request for each of them.</string>
+    <string name="many_snapshot">Take snapshots of everything tagged %1$s</string>
+    <string name="many_back_up">Back up everything tagged %1$s</string>
+    <string name="many_one_by_one">This happens one after the other. Keep the app open until it is done.</string>
+    <string name="apps_new_version">New version</string>
+    <string name="apps_newer">New version of: %1$s</string>
+    <string name="apps_update_safe">Go back by itself if it does not work</string>
+    <string name="apps_update_safe_hint">A snapshot is taken before the update. If the services do not run within three minutes, everything is as before again, without what was written in those minutes.</string>
 </resources>

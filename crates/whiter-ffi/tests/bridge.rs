@@ -405,7 +405,22 @@ fn applications_are_installed() -> TestResult {
         let known = installed.first().ok_or("nothing is installed")?;
         assert_eq!(known.app, "jellyfin");
         assert!(known.links.iter().all(|link| link.is_page));
-        let update = Action::UpdateStack { vmid: known.vmid };
+        let labels = Action::SetLabels {
+            vmid: known.vmid,
+            tags: vec!["home".to_owned()],
+            notes: "Films of the family".to_owned(),
+        };
+        cluster.run(labels, Arc::new(Watcher::default())).await?;
+        let labelled = cluster.workloads().await?;
+        let found = labelled.iter().find(|one| one.vmid == known.vmid);
+        let found = found.ok_or("the application is gone")?;
+        assert_eq!(found.tags, ["home"]);
+        assert_eq!(found.notes, "Films of the family");
+        assert!(cluster.app_updates().await?.is_empty());
+        let update = Action::UpdateStack {
+            vmid: known.vmid,
+            safe: false,
+        };
         cluster.run(update, Arc::new(Watcher::default())).await?;
         Ok(())
     })

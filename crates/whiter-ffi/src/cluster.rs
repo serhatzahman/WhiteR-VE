@@ -6,10 +6,10 @@ use std::sync::{Arc, PoisonError, RwLock};
 use futures_util::future::{join, join3, join4};
 use serde_json::Value;
 use whiter_client::{
-    ApiRequest, AppOffer, CatalogItem, ClientError, ClusterOverview, ClusterProfile, Details,
-    Energy, HostHealth, InstalledApp, LibraryItem, Method, NetworkState, Recovery, Repository,
-    RouteState, ServerTask, TokenState, Tunnel, TunnelConfig, TunnelState, WhiteRClient,
-    fingerprint,
+    ApiRequest, AppOffer, AppUpdates, CatalogItem, ClientError, ClusterOverview, ClusterProfile,
+    Details, Energy, HostHealth, InstalledApp, LibraryItem, Method, NetworkState, Recovery,
+    Repository, RouteState, ServerTask, TokenState, Tunnel, TunnelConfig, TunnelState,
+    WhiteRClient, fingerprint,
 };
 use whiter_core::{
     AlertRule, JitApproval, JitApprovalStatus, ProjectQuota, SecretEntry, SecretKind,
@@ -271,6 +271,14 @@ impl Cluster {
             .into_iter()
             .map(|app| StoreInstallation::new(app, &endpoint))
             .collect())
+    }
+
+    /// Stacks with newer images, as far as the cluster has asked for them.
+    pub async fn app_updates(&self) -> Result<Vec<StoreUpdate>, BridgeError> {
+        let known: Vec<AppUpdates> = self.read(&["apps", "updates"]).await?;
+        let mut updates: Vec<StoreUpdate> = all(known);
+        updates.retain(|update| !update.services.is_empty());
+        Ok(updates)
     }
 
     pub async fn tasks(&self) -> Result<Vec<TaskItem>, BridgeError> {

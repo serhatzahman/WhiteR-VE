@@ -39,6 +39,8 @@ pub(crate) struct ImageInfo {
     pub(crate) id: String,
     pub(crate) volumes: BTreeSet<String>,
     pub(crate) health: Option<HealthOptions>,
+    /// Names in registries, each with the digest it had there.
+    pub(crate) origins: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,12 +201,16 @@ fn image_info(output: &Value) -> Option<ImageInfo> {
     let health = ["Healthcheck", "HealthCheck"]
         .iter()
         .find_map(|name| image.get(name).filter(|health| health.is_object()));
+    let origins = image.get("RepoDigests").and_then(Value::as_array);
+    let origins = origins.into_iter();
+    let text = |origin: &Value| origin.as_str().map(str::to_owned);
     Some(ImageInfo {
         id: image.get("Id")?.as_str()?.to_owned(),
         volumes: volumes
             .map(|volumes| volumes.keys().cloned().collect())
             .unwrap_or_default(),
         health: health.and_then(health_options),
+        origins: origins.flatten().filter_map(text).collect(),
     })
 }
 
@@ -253,12 +259,14 @@ mod tests {
     fn images_describe_their_volumes_and_health() -> Result<(), serde_json::Error> {
         let output = serde_json::from_str(
             r#"[{"Id": "abc", "Config": {"Volumes": {"/data": {}}},
+                "RepoDigests": ["docker.io/library/redis@sha256:12"],
                 "HealthCheck": {"Test": ["CMD-SHELL", "ping || exit 1"],
                                 "Interval": 5000000000, "Retries": 2}}]"#,
         )?;
         let expected = ImageInfo {
             id: "abc".to_owned(),
             volumes: BTreeSet::from(["/data".to_owned()]),
+            origins: BTreeSet::from(["docker.io/library/redis@sha256:12".to_owned()]),
             health: Some(HealthOptions {
                 test: Some(
                     ["/bin/sh", "-c", "ping || exit 1"]

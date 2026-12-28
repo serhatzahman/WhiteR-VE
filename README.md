@@ -47,15 +47,15 @@ The pictures show sample data. More are in the [documentation](docs/wiki/Home.md
 ## Features
 
 - **Installation**: an ISO that turns an empty computer into a host with ZFS on one or several disks, with or without questions. New versions are installed with one click, while all workloads keep running.
-- **Workloads**: KVM machines with UEFI, vTPM, cloud-init, and PCI passthrough; unprivileged LXC containers; Compose stacks with Podman.
-- **App store**: Nextcloud, Jellyfin, Home Assistant, Immich, Pi-hole, and 14 more with a few answers.
-- **Storage**: directories, ZFS, LVM-thin, and Ceph RBD. Disks grow, and move between them while a VM runs.
+- **Workloads**: KVM machines with UEFI, vTPM, cloud-init, and PCI passthrough; unprivileged LXC containers; Compose stacks with Podman. Tags and notes keep them in order, and one action can cover several.
+- **App store**: Nextcloud, Jellyfin, Home Assistant, Immich, Pi-hole, and 14 more with a few answers. It tells you about newer versions, and an update that does not work is taken back by itself.
+- **Storage**: directories, ZFS, LVM-thin, and Ceph RBD. Disks grow, and move between them while a VM runs. An estimate says when a pool will be full.
 - **Shared folders**: network drives for Windows, macOS, and phones, whose films and photos the applications use as well.
 - **Moving in**: imports from VMware, Proxmox VE, and Hyper-V.
 - **Networks**: VLAN, VXLAN, automatic addresses and names, firewall with live traffic, WireGuard, Tailscale and Headscale, reverse proxy with Let's Encrypt.
 - **Cluster**: live migration, high availability, balancing, and switching off hosts that are not needed.
 - **Snapshots and graphs**: back to an earlier state within seconds, a new workload from it, and the load of up to a year.
-- **Backups**: encrypted, storing only what is new, with instant restores, automatic test restores, single files, and copies at another site or in a cloud such as Amazon S3 or Backblaze B2.
+- **Backups**: encrypted, storing only what is new and reading only what has changed in running VMs, with instant restores, automatic test restores, single files, and copies at another site or in a cloud such as Amazon S3 or Backblaze B2.
 - **Notifications**: on the phone without any service of Google, in the desktop app, by e-mail, and through Telegram, Discord, Slack, ntfy, or Gotify.
 - **Power failures**: a clean shutdown before the battery of the UPS is empty.
 - **Security**: signing in with a second factor or an account of Google, Microsoft, or your company, a second administrator approves whatever destroys something, every change is in a signed audit log, secrets are in an encrypted vault, and projects are separated.

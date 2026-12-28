@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod app_updates;
 mod audit;
 pub mod auth;
 mod backup;
@@ -383,6 +384,7 @@ pub fn seed_dev_sample_workload(store: &dyn StateStore) -> Result<(), ApiError> 
         stack: None,
         network_policy: Default::default(),
         migration: None,
+        labels: Default::default(),
         revision: 0,
     })?;
     Ok(())
@@ -508,8 +510,16 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/workloads/{vmid}/guest/interfaces",
             get(guest::interfaces),
         )
+        .route(
+            "/api/v1/workloads/{vmid}/labels",
+            put(workloads::put_labels),
+        )
         .route("/api/v1/workloads/{vmid}/stack", put(containers::deploy))
         .route("/api/v1/workloads/{vmid}/update", post(containers::update))
+        .route(
+            "/api/v1/workloads/{vmid}/update/check",
+            post(app_updates::check),
+        )
         .route(
             "/api/v1/workloads/{vmid}/limits",
             put(containers::set_limits),
@@ -560,6 +570,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/tasks", get(task_handlers::list))
         .route("/api/v1/tasks/{id}", get(task_handlers::get))
         .route("/api/v1/storage/pools", get(library::storage_pools))
+        .route(
+            "/api/v1/storage/pools/{name}/history",
+            get(history::of_pool),
+        )
         .route("/api/v1/library", get(library::list))
         .route(
             "/api/v1/library/{kind}/{*name}",
@@ -567,6 +581,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/apps", get(apps::list))
         .route("/api/v1/apps/installed", get(apps::list_installed))
+        .route("/api/v1/apps/updates", get(app_updates::list))
         .route("/api/v1/apps/{id}/install", post(apps::install))
         .route("/api/v1/catalog", get(library::list_catalog))
         .route("/api/v1/catalog/{id}/download", post(library::download))

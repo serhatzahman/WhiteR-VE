@@ -526,6 +526,7 @@ mod tests {
                 traffic: None,
             },
             migration: None,
+            labels: Default::default(),
             revision: 1,
         }
     }

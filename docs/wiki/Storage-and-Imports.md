@@ -18,6 +18,12 @@
 
 Pools must already exist, and all but directories need root privileges and the tools of the storage system. Disks move between pools of any kind while the VM runs (`POST /workloads/{vmid}/disks/{disk}/move`). `GET /storage/pools` shows the capacity, and alert rules on `zfs_capacity_pct` use the fullest pool of any kind.
 
+### When will it be full?
+
+Once there are records of at least three days, every pool has an estimate such as **Full in about 12 days at this rate**. A [notice](Notifications.md) tells you when 14 days or less are left. `whiterctl storage` shows the same on the command line, and the page **Storage** of the web interface also has a graph of the past (`GET /storage/pools/{name}/history?range=month`).
+
+The estimate follows the growth of the last days. A single large copy or deletion hardly changes it, but it cannot know what you will do tomorrow.
+
 ## Templates and clones
 
 - `POST /workloads/{vmid}/template` turns a stopped VM into a golden image. This cannot be undone, and a template can only be cloned or deleted. Generalize the guest first (`cloud-init clean`, `sysprep`): clones otherwise share its machine id and SSH host keys.

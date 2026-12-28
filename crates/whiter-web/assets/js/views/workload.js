@@ -6,6 +6,7 @@ import { amount, button, dot, facts, h, list, menu, pageHead, row, segments, sho
 import { KINDS, mebibytes, mib, percent, status, time } from '../format.js';
 import { chart } from '../chart.js';
 import { t } from '../i18n.js';
+import { editLabels, tagsOf } from '../many.js';
 import { data, liveOf, need, usage, workload } from '../store.js';
 import { askGuarded } from '../work.js';
 import { addressesOf, canStart, clone, cpuShare, disksOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, start, stop } from '../workload.js';
@@ -126,7 +127,12 @@ function buildSummary() {
           policy && [t('priority'), t(`priority-${policy.priority}`)],
           one.vm && [t('vtpm'), yes(one.shielded_vtpm)],
           [t('web-last-backup'), backups ? (backup ? `${time(backup.point.taken_utc)}, ${backup.repository}` : t('none')) : t('loading')],
-        ]));
+        ]),
+        h('h3', null, t('labels')),
+        tagsOf(one).length > 0 && h('div', { class: 'tags' }, tagsOf(one).map((name) => h('span', { class: 'tag' }, name))),
+        one.labels?.notes && h('p', { class: 'notes' }, one.labels.notes),
+        !tagsOf(one).length && !one.labels?.notes && h('p', { class: 'quiet' }, t('none')),
+        session.canOperate && h('div', { class: 'actions' }, button(t('edit'), () => editLabels(current()))));
     },
   };
 }
@@ -177,7 +183,7 @@ function audit() {
 }
 
 function headOf(one) {
-  const further = () => furtherActions(one, reload);
+  const further = () => furtherActions(one, editLabels, reload);
   const actions = session.canOperate && [
     isTemplate(one) && button(t('clone'), () => clone(one), { kind: 'btn btn-main', symbol: 'copy' }),
     isRunning(one) && button(t('console'), () => go(['workload', one.vmid, 'console'], { connect: true }), { kind: 'btn btn-main', symbol: 'terminal' }),

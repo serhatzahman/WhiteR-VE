@@ -37,7 +37,10 @@ fun subject(notice: NoticeItem): String = when (val what = notice.what) {
     is Happening.UpdateAvailable -> "version"
     is Happening.StorageLost -> "pool/${what.host}/${what.pool}"
     is Happening.StorageBack -> "pool/${what.host}/${what.pool}"
+    is Happening.StorageFilling -> "filling/${what.host}/${what.pool}"
     is Happening.WorkloadDown -> "workload/${what.vmid}"
+    is Happening.AppUpdate -> "app/${what.vmid}"
+    is Happening.UpdateUndone -> "app/${what.vmid}"
     is Happening.ApprovalWaiting -> "approval/${what.ticket}"
     else -> "notice/${notice.id}"
 }
@@ -175,7 +178,10 @@ class Messages(context: Context) {
         is Happening.DiskFailing -> context.getString(R.string.notice_disk_failing, what.host) to "${what.device} (${what.model})"
         is Happening.StorageLost -> context.getString(R.string.notice_storage_lost, what.host, what.pool) to null
         is Happening.StorageBack -> context.getString(R.string.notice_storage_back, what.host, what.pool) to null
+        is Happening.StorageFilling -> context.resources.getQuantityString(R.plurals.notice_storage_filling, what.days.toInt(), what.host, what.pool, what.days.toInt()) to null
         is Happening.WorkloadDown -> context.getString(R.string.notice_workload_down, what.name) to null
+        is Happening.AppUpdate -> context.getString(R.string.notice_app_update, what.name) to null
+        is Happening.UpdateUndone -> context.getString(R.string.notice_update_undone, what.name) to what.reason
         is Happening.BackupFailed -> context.getString(R.string.notice_backup_failed, what.name) to what.reason
         is Happening.CopyFailed -> context.getString(R.string.notice_copy_failed, what.name) to what.reason
         is Happening.TestFailed -> context.getString(R.string.notice_test_failed, what.name) to what.reason

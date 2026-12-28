@@ -305,6 +305,7 @@ fn clone_of(
         stack: stack.map(|config| req.stack(state, config)).transpose()?,
         network_policy: source.network_policy.for_clone(),
         migration: None,
+        labels: source.labels.clone(),
         revision: 0,
     };
     validate_workload(&clone)?;

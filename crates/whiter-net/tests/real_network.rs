@@ -198,6 +198,7 @@ fn vm(vmid: u32, bridge: &str) -> Workload {
         stack: None,
         network_policy: Default::default(),
         migration: None,
+        labels: Default::default(),
         revision: 1,
     }
 }

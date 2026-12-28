@@ -38,6 +38,18 @@ Stack, bir Compose dosyasını Podman ile çalıştırır.
 - Günlükler, kullanım ve kabuk uygulamalardan açılır. Kabuk açmak onay ister. Denetim kaydı ne zaman açılıp kapandığını yazar, yazılanları yazmaz.
 - **Yalıt** ağı anında keser, süreçler inceleme için çalışmaya devam eder.
 
+## Etiketler ve notlar
+
+Her iş yükü, sanal makineler de, `ev`, `iş` veya `test` gibi etiketler ve serbest bir not taşıyabilir. Etiketler listeyi süzer, [yedek planlarında](Yedekleme.md) kullanılır ve birkaç iş yüküne birden iş yaptırır:
+
+```bash
+whiterctl workloads label 120 --add ev --notes "Ailenin fotoğrafları"
+whiterctl workloads list --tag ev
+whiterctl workloads stop --tag ev
+```
+
+En çok 16 etiket olabilir. Notlar şifrelenmez, projeyi görebilen herkes okur; parolaları kasada saklayın.
+
 ## Bilinmesi gereken sınırlar
 
 - `/proc` yerine çekirdeğe soran programlar sunucunun bütün işlemcilerini ve belleğini görür. Sınırlar yine de geçerlidir.

@@ -716,6 +716,7 @@ pub fn tick<'a>(
 pub struct Messages {
     pub required: String,
     pub number: String,
+    pub tags: String,
 }
 
 impl Messages {
@@ -723,6 +724,7 @@ impl Messages {
         Self {
             required: say!(ui, "field-required"),
             number: say!(ui, "field-number"),
+            tags: say!(ui, "tags-wrong"),
         }
     }
 }

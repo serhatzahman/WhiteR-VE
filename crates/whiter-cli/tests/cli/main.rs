@@ -130,6 +130,41 @@ fn text_at<'a>(value: &'a Value, pointer: &str) -> &'a str {
 }
 
 #[test]
+fn workloads_are_found_and_used_by_their_tags() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        tokio::fs::write(desk.path("shop.yaml"), SHOP).await?;
+        desk.run(&["apply", "-f", "shop.yaml", "--yes"]).await?;
+        let label = ["vm", "label", "211", "--add", "home", "--add", "x"];
+        desk.run(&label).await?;
+        let label = ["vm", "label", "211", "--remove", "x", "--notes", "Mine"];
+        desk.run(&label).await?;
+        let shown = desk.json(&["vm", "show", "211"]).await?;
+        assert_eq!(text_at(&shown, "/labels/tags/0"), "home");
+        assert_eq!(shown.pointer("/labels/tags/1"), None);
+        assert_eq!(text_at(&shown, "/labels/notes"), "Mine");
+        let of_home = desk.json(&["vm", "list", "--tag", "home"]).await?;
+        assert_eq!(of_home.as_array().map(Vec::len), Some(1));
+        let of_x = desk.json(&["vm", "list", "--tag", "x"]).await?;
+        assert_eq!(of_x.as_array().map(Vec::len), Some(0));
+
+        let started = desk.run(&["vm", "start", "--tag", "home"]).await?;
+        assert_eq!(started.trim(), "1 workload started.");
+        let started = desk.run(&["vm", "start", "--tag", "home"]).await?;
+        assert_eq!(started.trim(), "0 workloads started.");
+        let stopped = desk.run(&["vm", "stop", "211"]).await?;
+        assert_eq!(stopped.trim(), "1 workload stopped.");
+        let problem = desk.fail(&["vm", "start", "--tag", "x"]).await?;
+        assert!(problem.contains("no workload has the tag x"), "{problem}");
+        let pools = desk.run(&["storage"]).await?;
+        assert!(pools.contains("512.0 GiB"), "{pools}");
+        Ok(())
+    })
+}
+
+#[test]
 fn a_login_is_remembered_until_the_logout() -> TestResult {
     run(async {
         let server = Server::start(false).await?;

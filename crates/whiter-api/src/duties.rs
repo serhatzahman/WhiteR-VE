@@ -72,6 +72,7 @@ impl AppState {
                     log("updates", self.look_for_updates().await);
                     if self.has_contact() {
                         log("files", self.save_host_state().await);
+                        log("app updates", self.look_for_app_updates().await);
                         log("leftovers", self.tidy_up().await);
                         log("copies", self.replicate_due().await);
                         log("recoveries", self.care_for_recoveries().await);

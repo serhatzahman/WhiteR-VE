@@ -7,6 +7,7 @@ description = "Compose stacks of unprivileged application containers, run by Pod
 
 [dependencies]
 whiter-core = { path = "../whiter-core" }
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true

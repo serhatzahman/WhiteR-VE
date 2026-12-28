@@ -1,6 +1,7 @@
 //! Moves the content of disks to where copies are kept, and back.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ops::Range;
 use std::pin::pin;
 use std::sync::Arc;
 
@@ -113,19 +114,56 @@ pub async fn copy_point(
     .await
 }
 
-/// Reads a whole disk and sends what is not there yet.
+/// What is known about a disk from an earlier copy.
+#[derive(Clone, Copy)]
+pub struct Earlier<'a> {
+    pub image: &'a DiskImage,
+    /// Everything else is still the same.
+    pub changed: &'a [Range<u64>],
+}
+
+/// Chunks of the earlier copy that are still right, by their number. Others have to be read.
+fn unchanged(
+    earlier: Option<Earlier<'_>>,
+    id: &str,
+    bytes: u64,
+) -> BTreeMap<usize, Option<Digest>> {
+    let same_disk = |known: &Earlier<'_>| known.image.id == id && known.image.bytes == bytes;
+    let Some(Earlier { image, changed }) = earlier.filter(same_disk) else {
+        return BTreeMap::new();
+    };
+    let chunks = pieces(bytes).zip(&image.chunks).enumerate();
+    chunks
+        .filter(|(_, ((offset, length), _))| {
+            let end = offset + *length as u64;
+            !changed
+                .iter()
+                .any(|part| part.start < end && *offset < part.end)
+        })
+        .map(|(index, (_, chunk))| (index, *chunk))
+        .collect()
+}
+
+/// Reads a disk, except for what is known from an earlier copy at the same place, and sends what
+/// is not there yet. Also returns how many bytes were read.
 pub async fn send_disk(
     disk: &mut BoxedDisk,
     (id, size_gib): (&str, u32),
     (sink, workload): (&dyn ChunkSink, Uuid),
+    earlier: Option<Earlier<'_>>,
     progress: &Progress,
-) -> CoreResult<DiskImage> {
+) -> CoreResult<(DiskImage, u64)> {
     let bytes = disk.size();
-    let all: Vec<_> = pieces(bytes).collect();
-    let mut chunks = Vec::with_capacity(all.len());
-    for batch in all.chunks(BATCH) {
+    let mut chunks = unchanged(earlier, id, bytes);
+    let to_read: Vec<_> = pieces(bytes)
+        .enumerate()
+        .filter(|(index, _)| !chunks.contains_key(index))
+        .collect();
+    let read: u64 = to_read.iter().map(|(_, (_, length))| *length as u64).sum();
+    progress.advance(bytes - read);
+    for batch in to_read.chunks(BATCH) {
         let mut contents = Vec::new();
-        for (offset, length) in batch {
+        for (_, (offset, length)) in batch {
             let mut content = vec![0; *length];
             disk.read(*offset, &mut content).await?;
             contents.push(content);
@@ -138,7 +176,8 @@ pub async fn send_disk(
             Ok(contents.into_iter().map(digest).collect::<Vec<_>>())
         })
         .await?;
-        chunks.extend(contents.iter().map(|(digest, _)| *digest));
+        let digests = contents.iter().map(|(digest, _)| *digest);
+        chunks.extend(batch.iter().map(|(index, _)| *index).zip(digests));
         // The same content often occurs more than once.
         let mut unique = BTreeMap::new();
         for (digest, content) in contents {
@@ -160,15 +199,17 @@ pub async fn send_disk(
                 .try_collect::<Vec<()>>()
                 .await?;
         }
-        progress.advance(batch.iter().map(|(_, length)| *length as u64).sum());
+        let done = batch.iter().map(|(_, (_, length))| *length as u64);
+        progress.advance(done.sum());
     }
     disk.finish().await?;
-    Ok(DiskImage {
+    let image = DiskImage {
         id: id.to_owned(),
         size_gib,
         bytes,
-        chunks,
-    })
+        chunks: chunks.into_values().collect(),
+    };
+    Ok((image, read))
 }
 
 /// Writes a stored disk to a new one.
@@ -209,4 +250,40 @@ pub async fn fill_disk(
         progress.advance(length as u64);
     }
     disk.finish().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_chunks_without_changes_are_known() {
+        const CHUNK: u64 = CHUNK_BYTES as u64;
+        let bytes = 3 * CHUNK + 100;
+        let digest = |number: u8| Some(Digest::of(&[number]));
+        let image = DiskImage {
+            id: "disk0".to_owned(),
+            size_gib: 1,
+            bytes,
+            chunks: vec![digest(0), None, digest(2), digest(3)],
+        };
+        let known = |changed: &[Range<u64>], id, bytes| -> Vec<usize> {
+            let earlier = Earlier {
+                image: &image,
+                changed,
+            };
+            unchanged(Some(earlier), id, bytes).into_keys().collect()
+        };
+        assert_eq!(known(&[], "disk0", bytes), [0, 1, 2, 3]);
+        // Ends right before a chunk, and covers a single byte of the next but one.
+        let (first, third) = (10..CHUNK, 3 * CHUNK - 1..3 * CHUNK);
+        assert_eq!(known(&[first, third], "disk0", bytes), [1, 3]);
+        let border = CHUNK - 1..CHUNK + 1;
+        assert_eq!(known(&[border], "disk0", bytes), [2, 3]);
+        let everything = 0..u64::MAX;
+        assert!(known(&[everything], "disk0", bytes).is_empty());
+        assert!(known(&[], "disk1", bytes).is_empty());
+        assert!(known(&[], "disk0", bytes + 1).is_empty());
+        assert!(unchanged(None, "disk0", bytes).is_empty());
+    }
 }

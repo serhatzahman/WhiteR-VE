@@ -27,6 +27,7 @@ const LOADERS = {
   tasks: () => get(['tasks']),
   apps: () => get(['apps']),
   installed: () => get(['apps', 'installed']),
+  appUpdates: () => get(['apps', 'updates']),
   library: () => get(['library']),
   catalog: () => get(['catalog']),
   secrets: () => get(['vault']),
@@ -174,6 +175,7 @@ function receive(event) {
       break;
     case 'notice_added':
       loadSoon('notices', 'approvals');
+      if (data.appUpdates) loadSoon('appUpdates');
       break;
     case 'audit_appended':
       if (event.action.startsWith('jit.')) loadSoon('approvals');

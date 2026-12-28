@@ -86,7 +86,7 @@ fun AppsTab(model: AppModel, session: Session) {
     val apps = session.apps.value.orEmpty()
     val installed = session.installed.value.orEmpty()
     val shown = apps.filter { category == null || it.kind == category }
-    Refreshed(session, setOf(Topic.APPS, Topic.INSTALLED, Topic.WORKLOADS)) {
+    Refreshed(session, setOf(Topic.APPS, Topic.INSTALLED, Topic.APP_UPDATES, Topic.WORKLOADS)) {
         item(key = "head") { PageHead(stringResource(R.string.tab_apps)) }
         if (installed.isNotEmpty()) {
             item(key = "installed") {
@@ -127,6 +127,9 @@ private fun InstalledEntry(model: AppModel, session: Session, known: StoreInstal
             Text(workload.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             known.links.forEach { Muted(it.address, lines = 1) }
             Condition(name(workload.status), color(workload.status, WhiteR.colors), Modifier.padding(top = 6.dp))
+            if (session.appUpdates.value.orEmpty().any { it.vmid == known.vmid }) {
+                NewVersion(model, session, workload, Modifier.padding(top = 4.dp))
+            }
         }
         val pages = known.links.filter { it.isPage }
         if (!workload.isRunning || pages.isEmpty()) return@Row
@@ -170,14 +173,30 @@ fun Website(app: StoreApp) {
     Tool(R.drawable.ic_external_link, "${app.name}: ${stringResource(R.string.apps_website)}") { open(app.website) }
 }
 
+/** Whoever may do it only has to tap it. */
+@Composable
+private fun NewVersion(model: AppModel, session: Session, workload: WorkloadItem, modifier: Modifier) {
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    if (session.canOperate && workload.isRunning) {
+        Secondary(stringResource(R.string.apps_new_version), modifier, icon = R.drawable.ic_refresh_cw) { isAsking = true }
+    } else {
+        Muted(stringResource(R.string.apps_new_version), modifier)
+    }
+    if (isAsking) UpdateQuestion(model, session, workload) { isAsking = false }
+}
+
 /** The services start again with the newest images. */
 @Composable
 fun UpdateQuestion(model: AppModel, session: Session, workload: WorkloadItem, onClose: () -> Unit) {
     val title = stringResource(R.string.job_update, workload.name)
+    var isSafe by rememberSaveable { mutableStateOf(true) }
+    val update = session.appUpdates.value.orEmpty().find { it.vmid == workload.vmid }
     Question(title, stringResource(R.string.apps_update), onClose, onConfirm = {
-        model.run(session, title, Action.UpdateStack(workload.vmid))
+        model.run(session, title, Action.UpdateStack(workload.vmid, isSafe), Topic.OVERVIEW + Topic.APP_UPDATES)
         onClose()
     }) {
+        update?.let { Text(stringResource(R.string.apps_newer, it.services.joinToString()), style = MaterialTheme.typography.bodyMedium) }
         Muted(stringResource(R.string.apps_update_hint))
+        Toggle(stringResource(R.string.apps_update_safe), isSafe, hint = stringResource(R.string.apps_update_safe_hint)) { isSafe = it }
     }
 }

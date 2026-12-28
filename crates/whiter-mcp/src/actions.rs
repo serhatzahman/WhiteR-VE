@@ -5,7 +5,7 @@ use whiter_client::{
     ApiRequest, ClientError, ConnectionOptions, Consent, Guarded, Method, OpenRequests,
     WhiteRClient,
 };
-use whiter_core::{HistoryRange, HistoryView, Workload, condense};
+use whiter_core::{HistoryPoint, HistoryRange, HistoryView, Workload, condense};
 use whiter_iac::{Context, Document, IacError, Plan};
 
 use crate::Mode;
@@ -214,6 +214,23 @@ async fn run(
             let created: Workload = serde_json::from_value(context.run(&request).await?)
                 .map_err(|err| Failure(format!("unexpected answer: {err}")))?;
             in_short(&created)
+        }
+        Action::SetLabels => {
+            let vmid = arguments.vmid()?;
+            let mut labels = client.workload(vmid).await?.labels;
+            if let Some(tags) = arguments.get("tags").and_then(Value::as_array) {
+                let tags = tags.iter().filter_map(Value::as_str);
+                labels.tags = tags.map(str::to_owned).collect();
+            }
+            if let Some(notes) = arguments.text("notes") {
+                labels.notes = notes.to_owned();
+            }
+            client.set_labels(vmid, &labels).await?;
+            done(format!("Workload {vmid} has new tags and notes."))
+        }
+        Action::CheckForUpdates => {
+            let request = on(arguments.vmid()?, Method::POST, &["update", "check"]);
+            client.call(&request).await?
         }
         Action::UpdateStack => {
             let vmid = arguments.vmid()?;
@@ -445,24 +462,49 @@ async fn history(client: &WhiteRClient, arguments: Arguments<'_>) -> Result<Valu
     let range = range.ok_or_else(|| format!("there is no range {wanted}"))?;
     let view = match arguments.number("vmid") {
         Some(_) => client.workload_history(arguments.vmid()?, range).await?,
-        None => client.host_history(arguments.text("node"), range).await?,
+        None => {
+            let node = arguments.text("node");
+            if let Some(pool) = arguments.text("pool") {
+                let view = client.pool_history(node, pool, range).await?;
+                return Ok(Value::from(stored_in_lines(view)));
+            }
+            client.host_history(node, range).await?
+        }
     };
     Ok(Value::from(in_lines(view)))
 }
 
-/// One line for about every fiftieth of the time, which is enough to see what has happened.
-fn in_lines(view: HistoryView) -> String {
+/// Points for about every fiftieth of the time, which is enough to see what has happened.
+fn thin_out(view: HistoryView) -> Vec<HistoryPoint> {
     /// Between these, a time is easy to read.
     const STEPS: [u64; 6] = [120, 1800, 14_400, 43_200, 604_800, u64::MAX];
     let least = view.until.saturating_sub(view.since) / 60;
     let mut steps = STEPS.into_iter();
     let step = steps.find(|step| *step >= least).unwrap_or(least);
+    condense(view.points, step.max(view.step_secs))
+}
+
+fn time(point: &HistoryPoint) -> String {
+    let at = i64::try_from(point.at).unwrap_or_default();
+    let at = chrono::DateTime::from_timestamp(at, 0).unwrap_or_default();
+    at.format("%Y-%m-%dT%H:%M").to_string()
+}
+
+fn stored_in_lines(view: HistoryView) -> String {
+    let mut text = "time_utc,used_gib\n".to_owned();
+    for point in thin_out(view) {
+        let used = point.storage_gib;
+        let used = used.map_or_else(String::new, |used| format!("{used:.1}"));
+        text += &format!("{},{used}\n", time(&point));
+    }
+    text
+}
+
+fn in_lines(view: HistoryView) -> String {
     let mut text =
         "time_utc,cpu,cpu_peak,memory_mib,disk_read,disk_written,received,sent,watts\n".to_owned();
-    for point in condense(view.points, step.max(view.step_secs)) {
-        let at = i64::try_from(point.at).unwrap_or_default();
-        let at = chrono::DateTime::from_timestamp(at, 0).unwrap_or_default();
-        text += &at.format("%Y-%m-%dT%H:%M").to_string();
+    for point in thin_out(view) {
+        text += &time(&point);
         for value in [
             point.cpu_pct,
             point.cpu_max_pct,
@@ -521,6 +563,7 @@ fn in_short(workload: &Workload) -> Value {
         "project_id",
         "vcpus",
         "memory",
+        "labels",
     ];
     fields.retain(|name, _| known.contains(&name.as_str()));
     Value::Object(fields)
@@ -529,6 +572,10 @@ fn in_short(workload: &Workload) -> Value {
 async fn list_workloads(client: &WhiteRClient, arguments: Arguments<'_>) -> Result<Value, Failure> {
     let mut found = Vec::new();
     for workload in client.list_workloads().await? {
+        let has = |tag: &str| workload.labels.tags.contains(tag);
+        if !arguments.text("tag").is_none_or(has) {
+            continue;
+        }
         let short = in_short(&workload);
         let fits = |name: &str, wanted: Option<&str>| {
             wanted.is_none_or(|wanted| short.get(name).and_then(Value::as_str) == Some(wanted))
@@ -584,7 +631,6 @@ async fn apply(context: Context<'_>, arguments: Arguments<'_>) -> Result<Value, 
 
 #[cfg(test)]
 mod tests {
-    use whiter_core::HistoryPoint;
 
     use super::*;
 

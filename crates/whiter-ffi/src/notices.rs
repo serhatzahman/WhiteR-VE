@@ -55,9 +55,26 @@ pub enum Happening {
         host: String,
         pool: String,
     },
+    /// It will be full in so many days if it goes on like this.
+    StorageFilling {
+        host: String,
+        pool: String,
+        days: u32,
+    },
     WorkloadDown {
         vmid: u32,
         name: String,
+    },
+    /// There are newer images for the services of a stack.
+    AppUpdate {
+        vmid: u32,
+        name: String,
+    },
+    /// It did not run after an update, so it is again as it was before.
+    UpdateUndone {
+        vmid: u32,
+        name: String,
+        reason: String,
     },
     BackupFailed {
         name: String,
@@ -137,7 +154,16 @@ impl From<NoticeKind> for Happening {
             },
             NoticeKind::StorageLost { node, pool } => Self::StorageLost { host: node, pool },
             NoticeKind::StorageBack { node, pool } => Self::StorageBack { host: node, pool },
+            NoticeKind::StorageFilling { node, pool, days } => Self::StorageFilling {
+                host: node,
+                pool,
+                days,
+            },
             NoticeKind::WorkloadDown { vmid, name } => Self::WorkloadDown { vmid, name },
+            NoticeKind::AppUpdate { vmid, name } => Self::AppUpdate { vmid, name },
+            NoticeKind::UpdateUndone { vmid, name, reason } => {
+                Self::UpdateUndone { vmid, name, reason }
+            }
             NoticeKind::BackupFailed { name, reason, .. } => Self::BackupFailed { name, reason },
             NoticeKind::CopyFailed { name, reason, .. } => Self::CopyFailed { name, reason },
             NoticeKind::TestFailed { name, reason, .. } => Self::TestFailed { name, reason },

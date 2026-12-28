@@ -86,7 +86,11 @@
    "online": true,
    "total_bytes": 4398046511104,
    "available_bytes": 2528876743884,
-   "shared": false
+   "shared": false,
+   "forecast": {
+    "bytes_per_day": 9663676416,
+    "full_in_days": 261
+   }
   },
   {
    "name": "fast",
@@ -94,7 +98,11 @@
    "online": true,
    "total_bytes": 2199023255552,
    "available_bytes": 329853488332,
-   "shared": false
+   "shared": false,
+   "forecast": {
+    "bytes_per_day": 27487790694,
+    "full_in_days": 12
+   }
   },
   {
    "name": "ceph-vm",
@@ -157,7 +165,7 @@
   }
  ],
  "notices": {
-  "last": 6,
+  "last": 7,
   "notices": [
    {
     "id": 2,
@@ -199,6 +207,16 @@
     "node": "pve-01",
     "device": "/dev/sdc",
     "model": "WDC WD40EFRX"
+   },
+   {
+    "id": 7,
+    "time_utc": "2026-12-18T08:00:00Z",
+    "severity": "warning",
+    "project_id": "*",
+    "kind": "storage_filling",
+    "node": "pve-01",
+    "pool": "fast",
+    "days": 12
    }
   ]
  },
@@ -559,7 +577,12 @@
    "calendar": "0 2 * * *",
    "timezone": "Europe/Istanbul",
    "copy_to": "usb-offsite",
-   "enabled": true
+   "enabled": true,
+   "select": {
+    "tags": [
+     "iş"
+    ]
+   }
   }
  ],
  "recoveries": [
@@ -1782,5 +1805,23 @@
    "needs_battery": false
   },
   "problem": null
- }
+ },
+ "app_updates": [
+  {
+   "vmid": 107,
+   "name": "nextcloud",
+   "workload": "00000000-0000-4000-8000-000000000107",
+   "checked_utc": "2026-12-18T05:10:00Z",
+   "images": [
+    {
+     "service": "app",
+     "image": "docker.io/library/nextcloud:31"
+    },
+    {
+     "service": "db",
+     "image": "docker.io/library/mariadb:11"
+    }
+   ]
+  }
+ ]
 }

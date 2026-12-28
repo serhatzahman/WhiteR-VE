@@ -355,6 +355,7 @@ pub(crate) async fn install(
         }),
         network_policy: NetworkPolicy::default(),
         migration: None,
+        labels: Default::default(),
         revision: 0,
     };
     // Validate first so that no unchecked input reaches the audit log.

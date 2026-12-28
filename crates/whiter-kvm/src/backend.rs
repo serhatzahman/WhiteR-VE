@@ -14,6 +14,7 @@ mod snapshot;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -32,12 +33,12 @@ use whiter_core::json::object;
 use whiter_core::vm::PCI_SLOTS;
 use whiter_core::{
     BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, DiskBus, DiskMoveProgress,
-    DiskMoveStart, DiskSource, DiskSpec, Firmware, GuestInterface, GuestProvisioning, HostFile,
-    HostPciDevice, HypervisorBackend, HypervisorCapabilities, ImportedImage, MachineLayout,
-    MigrationOffer, NicNetwork, NicSpec, PoolBenchmark, Progress, RescueBootSpec, SharedLink,
-    StackConfig, StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession,
-    VmConfig, VmDevice, Workload, WorkloadKeys, WorkloadKind, WorkloadStatus, validate_iso_name,
-    validate_pool_name, validate_workload,
+    DiskMoveStart, DiskSource, DiskSpec, ExportMarks, Firmware, GuestInterface, GuestProvisioning,
+    HostFile, HostPciDevice, HypervisorBackend, HypervisorCapabilities, ImportedImage,
+    MachineLayout, MigrationOffer, NicNetwork, NicSpec, PoolBenchmark, Progress, RescueBootSpec,
+    SharedLink, StackConfig, StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest,
+    TerminalSession, VmConfig, VmDevice, Workload, WorkloadKeys, WorkloadKind, WorkloadStatus,
+    validate_iso_name, validate_pool_name, validate_workload,
 };
 use whiter_storage::arrival::state_traces;
 use whiter_storage::process::{
@@ -1719,7 +1720,39 @@ impl HypervisorBackend for KvmBackend {
     }
 
     async fn begin_export(&self, vmid: u32, workload_id: Uuid) -> CoreResult<MigrationOffer> {
-        self.start_export(vmid, workload_id).await
+        self.start_export(vmid, workload_id, &ExportMarks::default())
+            .await
+    }
+
+    async fn export_marks(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Vec<Uuid>> {
+        self.known_marks(vmid, workload_id).await
+    }
+
+    async fn begin_marked_export(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        marks: &ExportMarks,
+    ) -> CoreResult<MigrationOffer> {
+        self.start_export(vmid, workload_id, marks).await
+    }
+
+    async fn export_changes(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        disk_id: &str,
+    ) -> CoreResult<Option<Vec<Range<u64>>>> {
+        self.read_changes(vmid, workload_id, disk_id).await
+    }
+
+    async fn drop_export_marks(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        marks: &[Uuid],
+    ) -> CoreResult<()> {
+        self.forget_marks(vmid, workload_id, marks).await
     }
 
     async fn open_export(

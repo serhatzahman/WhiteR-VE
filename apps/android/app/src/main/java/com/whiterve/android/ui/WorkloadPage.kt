@@ -147,6 +147,7 @@ private fun LazyListScope.summary(model: AppModel, session: Session, workload: W
     item(key = "resources") { ResourcesCard(model, session, workload) }
     val services = details?.services.orEmpty()
     if (services.isNotEmpty()) item(key = "services") { ServicesCard(model, session, workload, services) }
+    item(key = "labels") { LabelsCard(model, session, workload) }
     if (!workload.isTemplate) {
         item(key = "past") {
             PastCard(session, stringResource(R.string.past), PastMetric.entries - PastMetric.POWER, workload.vmid.toInt()) {

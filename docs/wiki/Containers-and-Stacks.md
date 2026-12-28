@@ -68,6 +68,18 @@ A stack takes a Compose file and runs it with Podman. Creating and changing stac
 - `POST /workloads/{vmid}/terminal` opens a shell as the root user of the container, of the stack or of one service of it, and for a VM its serial console. It needs an approved JIT ticket for `workload.exec` and returns a ticket for one connection to `/api/v1/terminal?ticket=...`. Binary frames carry the terminal, and `{"cols": 120, "rows": 40}` as text changes its size. The audit log records when it was opened and closed, but not what was typed.
 - `isolate` disconnects the network at once, even while a deployment is running. The processes keep running for an investigation, and services of an isolated stack are not started again.
 
+## Tags and notes
+
+Every workload, virtual machines too, can have tags such as `home`, `work`, or `test`, and free text. Tags filter the lists, choose what a [backup plan](Backups.md) covers, and let one command act on several workloads:
+
+```bash
+whiterctl workloads label 120 --add home --notes "Photos of the family"
+whiterctl workloads list --tag home
+whiterctl workloads stop --tag home
+```
+
+For programs it is `PUT /workloads/{vmid}/labels` with `{"tags": ["home"], "notes": ""}`, and `labels` in descriptions and in Terraform. There can be 16 tags. Notes are not encrypted, and everybody who can see the project can read them, so keep passwords in the vault.
+
 ## Limits to know
 
 - Programs that ask the kernel instead of `/proc` see all CPUs and the memory of the host. The limits apply nevertheless.

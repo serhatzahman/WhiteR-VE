@@ -18,6 +18,12 @@
 
 Havuzlar önceden var olmalıdır. Klasör dışındakiler root yetkisi ister. Diskler, makine çalışırken bir havuzdan öbürüne taşınabilir.
 
+### Ne zaman dolacak?
+
+En az üç günlük kayıt biriktikten sonra her havuzun altında **Bu hızla yaklaşık 12 gün içinde dolar** gibi bir tahmin görünür. 14 gün veya daha azı kaldığında [bildirim](Bildirimler.md) gelir. `whiterctl storage` aynısını komut satırında gösterir, web arayüzündeki **Depolama** sayfasında geçmişin grafiği de vardır.
+
+Tahmin son günlerdeki artışa dayanır. Bir kerelik büyük kopyalama veya silme onu pek değiştirmez, ama yarın ne yapacağınızı bilemez.
+
 ## Şablonlar ve kopyalar
 
 - Kapalı bir makine şablona dönüştürülebilir. Bu geri alınamaz; şablon yalnızca kopyalanır veya silinir. Önce konuk sistemi genelleştirin (`cloud-init clean`, `sysprep`), yoksa bütün kopyalar aynı makine kimliğini taşır.

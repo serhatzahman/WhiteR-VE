@@ -10,7 +10,8 @@
 cargo run --release -p whiter-desktop
 ```
 
-- **Overview**: load of the cluster, hosts with their memory divided among the workloads, all workloads with search and filters, and the load right now or in the last hour, day, week, month, or year. What happens in the cluster is shown at once, without asking for it again and again.
+- **Overview**: load of the cluster, hosts with their memory divided among the workloads, all workloads with search and filters by kind and [tag](Containers-and-Stacks.md#tags-and-notes), and the load right now or in the last hour, day, week, month, or year. What happens in the cluster is shown at once, without asking for it again and again.
+- **Select** starts, stops, backs up, or tags several workloads at once. This happens one after the other, so the program has to stay open until it is done.
 - A workload has a page of its own with its devices, [graphs, snapshots](Snapshots-and-Graphs.md), backups, and the audit log. The list at the side opens it from anywhere.
 - **Topology**: a map from tunnels and network cards over networks to the workloads of every host. Choose something to see only its path. A running VM that is dropped on another host moves there.
 - **New workload**: machines from images, installation media, or empty, system containers, and Compose stacks. Memory is entered in `GB` or `MB`. Keys and passwords come from the vault. Images of the catalog are loaded and checked if they are missing.

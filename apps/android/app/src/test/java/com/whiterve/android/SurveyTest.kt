@@ -28,6 +28,8 @@ class SurveyTest {
         vcpus = 2u,
         memory = 0u,
         address = null,
+        tags = emptyList(),
+        notes = "",
         tailnetName = null,
         hasVtpm = false,
         isTemplate = false,

@@ -17,6 +17,9 @@ pub struct HistoryArgs {
     /// Name of the host. The one that answers if it is left out.
     #[arg(long, conflicts_with = "vmid")]
     node: Option<String>,
+    /// Show how full this storage pool of the host was.
+    #[arg(long, conflicts_with = "vmid")]
+    pool: Option<String>,
     #[arg(long, value_enum, default_value_t = Range::Day)]
     range: Range,
 }
@@ -63,18 +66,32 @@ fn row(point: &HistoryPoint) -> Value {
         ("received", show(point.net_received, rate)),
         ("sent", show(point.net_sent, rate)),
         ("watts", show(point.watts, |watts| format!("{watts:.0}"))),
+        (
+            "stored",
+            show(point.storage_gib, |gib| {
+                size((f64::from(gib) * f64::from(1u32 << 30)) as u64)
+            }),
+        ),
     ])
 }
 
 pub async fn run(session: &Session, args: HistoryArgs) -> Result<()> {
     let (range, line) = args.range.lines();
     let client = &session.client;
-    let view: HistoryView = match args.vmid {
-        Some(vmid) => client.workload_history(vmid, range).await?,
-        None => client.host_history(args.node.as_deref(), range).await?,
+    let node = args.node.as_deref();
+    let view: HistoryView = match (args.vmid, &args.pool) {
+        (Some(vmid), _) => client.workload_history(vmid, range).await?,
+        (None, Some(pool)) => client.pool_history(node, pool, range).await?,
+        (None, None) => client.host_history(node, range).await?,
     };
     if session.format == Format::Json {
         return session.format.show(&serde_json::to_value(&view)?);
+    }
+    let rows: Vec<Value> = condense(view.points, line).iter().map(row).collect();
+    let rows = Value::from(rows);
+    if args.pool.is_some() {
+        let columns = [("FROM (UTC)", "/at"), ("USED", "/stored")];
+        return session.format.list(&columns, &rows);
     }
     let columns = [
         ("FROM (UTC)", "/at"),
@@ -87,8 +104,7 @@ pub async fn run(session: &Session, args: HistoryArgs) -> Result<()> {
         ("SENT", "/sent"),
         ("WATTS", "/watts"),
     ];
-    let rows: Vec<Value> = condense(view.points, line).iter().map(row).collect();
-    session.format.list(&columns, &Value::from(rows))
+    session.format.list(&columns, &rows)
 }
 
 #[cfg(test)]

@@ -330,3 +330,50 @@ fn nothing_changes_when_the_intent_cannot_be_recorded() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn tags_and_notes_are_kept_with_the_workload() -> TestResult {
+    run_async(async {
+        let app = TestApp::start(&test_config(false)).await?;
+        let uri = "/api/v1/workloads/100/labels";
+        let labels = |tags: &[&str], notes: &str| {
+            let tags: Vec<Value> = tags.iter().map(|tag| Value::from(*tag)).collect();
+            Some(json_obj([
+                ("tags", Value::from(tags)),
+                ("notes", Value::from(notes)),
+            ]))
+        };
+        let body = labels(&["iş ", "ev", "ev"], "Backs up\r\nthe photos");
+        let changed = app.call(Method::PUT, uri, body).await?;
+        assert_eq!(
+            changed.get("labels"),
+            Some(&json_obj([
+                ("tags", Value::from(vec!["ev", "iş"])),
+                ("notes", Value::from("Backs up\nthe photos")),
+            ]))
+        );
+        assert_eq!(app.workload(100)?.labels.tags.len(), 2);
+        let refused = app.call(Method::PUT, uri, labels(&["a,b"], "")).await;
+        assert!(refused.is_err());
+
+        // They do not change what is isolated.
+        app.post("/api/v1/workloads/100/isolate", &app.admin)
+            .await?;
+        app.call(Method::PUT, uri, labels(&[], "")).await?;
+        assert!(app.workload(100)?.labels.is_empty());
+
+        app.add_project("other").await?;
+        for (name, role, project, expected) in [
+            ("eve", "operator", "other", StatusCode::NOT_FOUND),
+            ("rita", "read_only", "prod-core", StatusCode::FORBIDDEN),
+        ] {
+            let token = app.user(name, role, project).await?;
+            let body = labels(&["x"], "");
+            let (status, _) = app.send(Method::PUT, uri, &token, body).await?;
+            assert_eq!(status, expected);
+        }
+        let trail = app.audit_trail().await?;
+        assert!(has_event(&trail, "workload.labels", "succeeded"));
+        Ok(())
+    })
+}

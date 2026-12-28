@@ -5,7 +5,8 @@ import { button, fill, h, heading, list, menu, options, pageHead, row, state } f
 import { optional } from '../form.js';
 import { bytes, time } from '../format.js';
 import { t } from '../i18n.js';
-import { data, errors, scope } from '../store.js';
+import { knownTags } from '../many.js';
+import { data, errors, scope, workload } from '../store.js';
 import { ask, askGuarded, operate, request, reveal } from '../work.js';
 import { freeNumber } from '../workload.js';
 
@@ -110,6 +111,7 @@ function addRepository() {
 function addPlan() {
   const repositories = (data.repositories ?? []).map(({ name }) => [name, name]);
   const projects = (data.quotas ?? []).map((quota) => [quota.project_id, quota.project_id]);
+  const tags = knownTags().map((name) => [name, name]);
   const workloads = (data.workloads ?? []).map((one) => [one.vmid, `${one.name} (${one.vmid})`]);
   ask({
     title: t('plan-add'),
@@ -119,15 +121,16 @@ function addPlan() {
       { name: 'repository', type: 'select', label: t('repository'), options: repositories, empty: t('web-no-repository') },
       { name: 'when', type: 'select', label: t('calendar'), options: [...CALENDARS.map(([cron, key]) => [cron, t(key)]), ['', t('custom')]] , optional: true },
       { name: 'cron', label: t('calendar-cron'), hint: t('calendar-cron-hint'), value: '0 2 * * *', mono: true, when: (values) => values.when === '' },
-      { name: 'which', type: 'pills', label: t('plan-which'), options: [['all', t('plan-all')], ['projects', t('plan-projects')], ['vmids', t('plan-workloads')]] },
+      { name: 'which', type: 'pills', label: t('plan-which'), options: [['all', t('plan-all')], ['projects', t('plan-projects')], ...(tags.length ? [['tags', t('plan-tags')]] : []), ['vmids', t('plan-workloads')]] },
       { name: 'projects', type: 'many', label: t('projects'), options: projects, when: (values) => values.which === 'projects' },
+      { name: 'tags', type: 'many', label: t('tags'), options: tags, when: (values) => values.which === 'tags' },
       { name: 'vmids', type: 'many', label: t('workloads'), options: workloads, when: (values) => values.which === 'vmids' },
       { name: 'copy', type: 'select', label: t('copy-to'), hint: t('plan-copy-hint'), options: [['', t('none')], ...repositories], optional: true, check: (copy, values) => (copy && copy === values.repository ? t('plan-copy-hint') : '') },
       { name: 'test', type: 'toggle', label: t('backup-test'), hint: t('backup-test-hint') },
       { name: 'config', type: 'toggle', label: t('plan-config'), value: true },
     ],
     run(values, dialog) {
-      const select = { all: { all: true }, projects: { projects: values.projects }, vmids: { vmids: values.vmids.map(Number) } }[values.which];
+      const select = { all: { all: true }, projects: { projects: values.projects }, tags: { tags: values.tags }, vmids: { vmids: values.vmids.map(Number) } }[values.which];
       const body = {
         repository: values.repository,
         calendar: values.when || values.cron,
@@ -212,7 +215,9 @@ function repositoryRow(one) {
 
 function planRow(plan) {
   const known = CALENDARS.find(([cron]) => cron === plan.calendar);
-  const about = [known ? t(known[1]) : plan.calendar, plan.timezone, plan.copy_to ? `${plan.repository} → ${plan.copy_to}` : plan.repository, !plan.enabled && t('disabled')].filter(Boolean).join(' · ');
+  const { projects = [], tags = [], vmids = [] } = plan.select ?? {};
+  const what = plan.select?.all ? t('plan-all') : [...projects, ...tags, ...vmids.map((vmid) => workload(vmid)?.name ?? vmid)].join(', ');
+  const about = [what, known ? t(known[1]) : plan.calendar, plan.timezone, plan.copy_to ? `${plan.repository} → ${plan.copy_to}` : plan.repository, !plan.enabled && t('disabled')].filter(Boolean).join(' · ');
   const run = () => request(t('job-run-plan', { name: plan.name }), 'POST', ['backup', 'plans', plan.name, 'run'], undefined, { topics: ['plans'] });
   const drop = () => ask({
     title: t('remove-title', { name: plan.name }),

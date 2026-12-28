@@ -3,10 +3,12 @@
 import { address } from '../app.js';
 import { call, session } from '../api.js';
 import { button, fill, h, heading, list, options, pageHead, row, state } from '../dom.js';
-import { mebibytes, status } from '../format.js';
+import { mebibytes, status, time } from '../format.js';
 import { has, t, words } from '../i18n.js';
-import { data, errors, nodes, scope, workload } from '../store.js';
+import { each } from '../many.js';
+import { data, errors, inScope, need, nodes, scope, workload } from '../store.js';
 import { ask, operate } from '../work.js';
+import { checkUpdate, update } from '../workload.js';
 import { nodeOptions, poolOptions, projectOptions } from './create.js';
 
 let category = '';
@@ -57,15 +59,23 @@ function install(app) {
   });
 }
 
-function update(one, app) {
-  const label = t('app-update-title', { name: app?.name ?? one.name });
-  ask({
-    title: label,
-    note: t('app-update-note'),
-    submit: t('app-update'),
-    run: (_, dialog) => operate(label, () => call('POST', ['workloads', one.vmid, 'update']), { dialog, topics: ['workloads'] }),
-  });
+const updateOf = (vmid) => (data.appUpdates ?? []).find((known) => known.vmid === vmid);
+
+/** The registry says nothing to most people. */
+const shortImage = (image) => image.replace(/^docker\.io\/(library\/)?/, '');
+
+function aboutUpdate(vmid) {
+  const known = updateOf(vmid);
+  if (!known) return null;
+  const images = [...new Set(known.images.map(({ image }) => shortImage(image)))].join(', ');
+  return [
+    images && h('div', { class: 'detail newer' }, t('app-newer', { images })),
+    known.problem ? h('div', { class: 'detail' }, t('app-check-failed', { problem: known.problem })) : !images && h('div', { class: 'detail' }, t('app-checked', { time: time(known.checked_utc) })),
+  ];
 }
+
+const updateButton = (one, name) => session.canOperate && button(t('app-update'), () => update(one, name), { kind: updateOf(one.vmid)?.images.length ? 'btn btn-main' : 'btn', disabled: one.status !== 'running' });
+const runningStacks = () => inScope().filter((one) => one.stack && one.status === 'running');
 
 function build() {
   const installed = h('div');
@@ -74,17 +84,21 @@ function build() {
     category = picker.value;
     view.update();
   } });
-  const element = h('div', { class: 'view' }, pageHead(t('web-tab-apps'), t('web-app-store-hint')), h('section', null, heading(t('apps-installed')), installed), h('section', null, heading(t('web-app-store'), picker), catalog));
+  const check = button(t('app-check'), () => each(t('app-check'), runningStacks(), checkUpdate, ['appUpdates']), { symbol: 'refresh-cw' });
+  const element = h('div', { class: 'view' }, pageHead(t('web-tab-apps'), t('web-app-store-hint')), h('section', null, heading(t('apps-installed'), check), installed), h('section', null, heading(t('web-app-store'), picker), catalog));
   let seen = '';
   const view = {
     element,
     update() {
+      need('appUpdates');
+      check.hidden = !session.canOperate || !runningStacks().length;
       const offers = data.apps ?? [];
       const own = (data.installed ?? []).filter((app) => !scope.project || app.project_id === scope.project);
-      const now = JSON.stringify([category, scope.project, offers.length, own, own.map((app) => workload(app.vmid)?.status), data.apps === undefined, errors.apps?.message]);
+      const now = JSON.stringify([category, scope.project, offers.length, own, inScope().filter((one) => one.stack).map((one) => [one.vmid, one.name, one.status]), data.appUpdates, data.apps === undefined, errors.apps?.message]);
       if (now === seen) return;
       seen = now;
-      fill(installed, list(own.map((app) => {
+      const others = inScope().filter((one) => updateOf(one.vmid)?.images.length && !own.some((app) => app.vmid === one.vmid));
+      const rows = own.map((app) => {
         const one = workload(app.vmid);
         const offer = offers.find((known) => known.id === app.app);
         const condition = one ? status(one) : ['muted', t('status-unknown')];
@@ -93,9 +107,13 @@ function build() {
           const label = link.name ? `${words(link.name)}: ` : '';
           return h('div', { class: 'detail' }, label, isPage ? h('a', { href: place, target: '_blank', rel: 'noopener noreferrer' }, place) : place);
         });
-        return row([one ? h('a', { href: address('workload', app.vmid) }, one.name) : h('span', null, offer?.name ?? app.app), state(condition)], links,
-          one && session.canOperate && button(t('app-update'), () => update(one, offer), { disabled: one.status !== 'running' }));
-      }), t('web-apps-none')));
+        return row([one ? h('a', { href: address('workload', app.vmid) }, one.name) : h('span', null, offer?.name ?? app.app), state(condition)], [...links, aboutUpdate(app.vmid)].flat(),
+          one && updateButton(one, offer?.name));
+      });
+      fill(installed, list(rows, t('web-apps-none')), others.length > 0 && [
+        h('h3', null, t('app-other-stacks')),
+        list(others.map((one) => row([h('a', { href: address('workload', one.vmid) }, one.name), state(status(one))], aboutUpdate(one.vmid), updateButton(one)))),
+      ]);
       const categories = [...new Set(offers.map((app) => app.category))];
       picker.hidden = categories.length < 2;
       fill(picker, options([['', t('filter-all')], ...categories.map((id) => [id, nameOfCategory(id)])], category));
@@ -108,4 +126,4 @@ function build() {
   return view;
 }
 
-export default { build, topics: ['apps', 'installed', 'pools', 'shares'] };
+export default { build, topics: ['apps', 'installed', 'appUpdates', 'pools', 'shares'] };

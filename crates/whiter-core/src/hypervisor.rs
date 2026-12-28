@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use async_trait::async_trait;
@@ -13,11 +14,11 @@ use uuid::Uuid;
 use crate::validate::{validate_node_name, validate_workload};
 use crate::{
     BlockAccess, BoxedDisk, BoxedStream, CloneSource, ClusterNode, ContainerUsage, CoreError,
-    CoreResult, DiskMoveStart, GuestProvisioning, HostOsAdapter, HypervisorBackend,
-    HypervisorCapabilities, MachineLayout, MigrationDisk, MigrationOffer, PoolBenchmark, Progress,
-    ROOT_DISK, RescueBootSpec, ServiceStatus, SharedLink, SnapshotContent, StackConfig,
-    StackSecrets, StopMode, StorageKind, StoragePoolStatus, TakenSnapshot, TerminalInput,
-    TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadStatus,
+    CoreResult, DiskMoveStart, ExportMarks, GuestProvisioning, HostOsAdapter, HypervisorBackend,
+    HypervisorCapabilities, ImageUpdate, MachineLayout, MigrationDisk, MigrationOffer,
+    PoolBenchmark, Progress, ROOT_DISK, RescueBootSpec, ServiceStatus, SharedLink, SnapshotContent,
+    StackConfig, StackSecrets, StopMode, StorageKind, StoragePoolStatus, TakenSnapshot,
+    TerminalInput, TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadStatus,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +33,23 @@ struct StubWorkload {
 type StubDisks = HashMap<(Uuid, String), Vec<u8>>;
 /// Disks of a workload by the name of the snapshot.
 type StubSnapshots = HashMap<(Uuid, String), HashMap<String, Vec<u8>>>;
+
+/// What the services of every stack do.
+#[derive(Debug, Default)]
+struct StubServices {
+    now: Vec<ServiceStatus>,
+    newer: Vec<ImageUpdate>,
+    after_update: Vec<ServiceStatus>,
+    before_update: Option<(Vec<ServiceStatus>, Vec<ImageUpdate>)>,
+}
+
+/// What a workload is copied since.
+#[derive(Debug, Default)]
+struct StubExports {
+    /// Disks by their id, as they were at each mark. The latest one is the last.
+    marks: Vec<(Uuid, HashMap<String, Vec<u8>>)>,
+    since: Option<Uuid>,
+}
 
 /// Much smaller than its settings say.
 struct StubDisk {
@@ -94,6 +112,8 @@ pub struct StubHypervisorBackend {
     shared_pool: Option<String>,
     disks: Arc<Mutex<StubDisks>>,
     snapshots: Mutex<StubSnapshots>,
+    exports: Mutex<HashMap<Uuid, StubExports>>,
+    services: Mutex<StubServices>,
 }
 
 impl StubHypervisorBackend {
@@ -102,6 +122,22 @@ impl StubHypervisorBackend {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Makes up services, and what they do after an update of `newer`.
+    pub fn plan_update(
+        &self,
+        now: Vec<ServiceStatus>,
+        newer: Vec<ImageUpdate>,
+        after_update: Vec<ServiceStatus>,
+    ) -> CoreResult<()> {
+        *self.services()? = StubServices {
+            now,
+            newer,
+            after_update,
+            before_update: None,
+        };
+        Ok(())
     }
 
     /// Gives access to a disk, like the guest has it.
@@ -135,6 +171,14 @@ impl StubHypervisorBackend {
 
     fn snapshots(&self) -> CoreResult<MutexGuard<'_, StubSnapshots>> {
         self.snapshots.lock().map_err(|_| lock_poisoned())
+    }
+
+    fn services(&self) -> CoreResult<MutexGuard<'_, StubServices>> {
+        self.services.lock().map_err(|_| lock_poisoned())
+    }
+
+    fn exports(&self) -> CoreResult<MutexGuard<'_, HashMap<Uuid, StubExports>>> {
+        self.exports.lock().map_err(|_| lock_poisoned())
     }
 
     fn read_states(&self) -> CoreResult<RwLockReadGuard<'_, StubStates>> {
@@ -436,6 +480,10 @@ impl HypervisorBackend for StubHypervisorBackend {
         for (id, content) in snapshot.iter().filter(|(id, _)| disks.contains(id)) {
             current.insert((workload_id, id.clone()), content.clone());
         }
+        let mut services = self.services()?;
+        if let Some((now, newer)) = services.before_update.take() {
+            (services.now, services.newer) = (now, newer);
+        }
         Ok(())
     }
 
@@ -453,6 +501,7 @@ impl HypervisorBackend for StubHypervisorBackend {
             total_bytes: 1 << 40,
             available_bytes: 1 << 39,
             shared,
+            forecast: None,
         };
         let shared = self.shared_pool.iter().map(|name| pool(name, true));
         Ok(std::iter::once(pool("local", false))
@@ -504,14 +553,33 @@ impl HypervisorBackend for StubHypervisorBackend {
         vmid: u32,
         workload_id: Uuid,
         _stack: &StackConfig,
-        _secrets: &StackSecrets,
+        secrets: &StackSecrets,
     ) -> CoreResult<()> {
-        self.expect_defined(vmid, workload_id)
+        self.expect_defined(vmid, workload_id)?;
+        let mut services = self.services()?;
+        if secrets.refresh_images && !services.newer.is_empty() {
+            let after = services.after_update.clone();
+            let before = std::mem::replace(&mut services.now, after);
+            let newer = std::mem::take(&mut services.newer);
+            services.before_update = Some((before, newer));
+        }
+        Ok(())
+    }
+
+    async fn newer_images(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        _stack: &StackConfig,
+        _secrets: &StackSecrets,
+    ) -> CoreResult<Vec<ImageUpdate>> {
+        self.expect_defined(vmid, workload_id)?;
+        Ok(self.services()?.newer.clone())
     }
 
     async fn service_status(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Vec<ServiceStatus>> {
         self.expect_defined(vmid, workload_id)?;
-        Ok(Vec::new())
+        Ok(self.services()?.now.clone())
     }
 
     async fn logs(
@@ -600,6 +668,84 @@ impl HypervisorBackend for StubHypervisorBackend {
             })
             .collect();
         Ok(offer)
+    }
+
+    async fn export_marks(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Vec<Uuid>> {
+        self.expect_defined(vmid, workload_id)?;
+        let exports = self.exports()?;
+        let marks = exports.get(&workload_id).map(|known| known.marks.iter());
+        Ok(marks
+            .into_iter()
+            .flatten()
+            .rev()
+            .map(|(mark, _)| *mark)
+            .collect())
+    }
+
+    /// Only while it runs, like with QEMU.
+    async fn begin_marked_export(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        marks: &ExportMarks,
+    ) -> CoreResult<MigrationOffer> {
+        let offer = self.begin_export(vmid, workload_id).await?;
+        if self.recorded_state(vmid)? != Some(WorkloadStatus::Running) {
+            self.exports()?.remove(&workload_id);
+            return Ok(offer);
+        }
+        let mut content = HashMap::new();
+        for disk in &offer.disks {
+            let mut bytes = vec![0; Self::DISK_BYTES];
+            self.disk(workload_id, &disk.id).read(0, &mut bytes).await?;
+            content.insert(disk.id.clone(), bytes);
+        }
+        let mut exports = self.exports()?;
+        let known = exports.entry(workload_id).or_default();
+        known.since = marks.since;
+        known.marks.extend(marks.mark.map(|mark| (mark, content)));
+        Ok(offer)
+    }
+
+    async fn export_changes(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        disk_id: &str,
+    ) -> CoreResult<Option<Vec<Range<u64>>>> {
+        const STEP: usize = 1024 * 1024;
+        self.expect_defined(vmid, workload_id)?;
+        let mut now = vec![0; Self::DISK_BYTES];
+        self.disk(workload_id, disk_id).read(0, &mut now).await?;
+        let exports = self.exports()?;
+        let then = exports.get(&workload_id).and_then(|known| {
+            let mut marks = known.marks.iter();
+            let (_, disks) = marks.find(|(mark, _)| Some(*mark) == known.since)?;
+            disks.get(disk_id)
+        });
+        let Some(then) = then else {
+            return Ok(None);
+        };
+        let parts = now.chunks(STEP).zip(then.chunks(STEP)).enumerate();
+        let changed = parts.filter(|(_, (now, then))| now != then);
+        let range = |index: usize| {
+            let start = index * STEP;
+            start as u64..(start + STEP).min(Self::DISK_BYTES) as u64
+        };
+        Ok(Some(changed.map(|(index, _)| range(index)).collect()))
+    }
+
+    async fn drop_export_marks(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        marks: &[Uuid],
+    ) -> CoreResult<()> {
+        self.expect_defined(vmid, workload_id)?;
+        if let Some(known) = self.exports()?.get_mut(&workload_id) {
+            known.marks.retain(|(mark, _)| !marks.contains(mark));
+        }
+        Ok(())
     }
 
     async fn open_export(
@@ -858,6 +1004,7 @@ mod tests {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 1,
         }
     }

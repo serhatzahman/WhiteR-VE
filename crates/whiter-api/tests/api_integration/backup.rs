@@ -9,7 +9,9 @@ use tempfile::TempDir;
 use uuid::Uuid;
 use whiter_backup::HostConfig;
 use whiter_core::store::StateDump;
-use whiter_core::{HypervisorBackend, NoticeFeed, NoticeKind, WorkloadStatus};
+use whiter_core::{
+    HypervisorBackend, NoticeFeed, NoticeKind, StubHypervisorBackend, WorkloadStatus,
+};
 use whiter_host::{HostControl, SimulatedHost};
 
 use crate::support::{
@@ -520,6 +522,69 @@ fn a_vm_runs_from_its_backup_until_it_is_settled() -> TestResult {
         assert_eq!(recovering().await?, [0u64; 0]);
         home.call(Method::DELETE, &backup, None).await?;
         assert!(!home.points("main").await?.contains(&point));
+        Ok(())
+    })
+}
+
+/// How much a backup of VM 200 has to read.
+async fn read_bytes(home: &Host, repository: &str) -> Result<(String, u64), TestError> {
+    let body = json_obj([("repository", Value::from(repository))]);
+    let done = home.run("/api/v1/workloads/200/backup", body).await?;
+    let read = done.get("read_bytes").and_then(Value::as_u64);
+    Ok((text(&done, "point"), read.ok_or("unknown")?))
+}
+
+#[test]
+fn only_changes_are_read_while_a_vm_keeps_running() -> TestResult {
+    const CHUNK: u64 = 4 * 1024 * 1024;
+    const ALL: u64 = StubHypervisorBackend::DISK_BYTES as u64;
+    run_async(async {
+        let dir = TempDir::new()?;
+        let home = host(&test_config(false), None).await?;
+        for name in ["main", "other"] {
+            home.add_repository(name, repository(&dir.path().join(name), 9, &[]))
+                .await?;
+        }
+        let id = home.add_vm(200, "web").await?;
+        home.write(id, "disk0", 0, b"system-1").await?;
+        home.write(id, "disk0", CHUNK, b"photos-1").await?;
+        // Nobody watches a stopped VM.
+        assert_eq!(read_bytes(&home, "main").await?.1, ALL);
+        assert_eq!(read_bytes(&home, "main").await?.1, ALL);
+        let start = "/api/v1/workloads/200/start";
+        home.call(Method::POST, start, None).await?;
+        assert_eq!(read_bytes(&home, "main").await?.1, ALL);
+        assert_eq!(read_bytes(&home, "main").await?.1, 0);
+
+        home.write(id, "disk0", CHUNK + 9, b"photos-2").await?;
+        let (point, read) = read_bytes(&home, "main").await?;
+        assert_eq!(read, CHUNK);
+        // Another repository knows nothing yet, and does not disturb the first one.
+        assert_eq!(read_bytes(&home, "other").await?.1, ALL);
+        home.write(id, "disk0", 2 * CHUNK, b"at last.").await?;
+        assert_eq!(read_bytes(&home, "main").await?.1, ALL - 2 * CHUNK);
+        assert_eq!(read_bytes(&home, "other").await?.1, ALL - 2 * CHUNK);
+
+        // What was not read is there nevertheless.
+        let uri = format!("{REPOSITORIES}/main/backups/{id}/{point}");
+        home.run(&format!("{uri}/check"), json_obj([])).await?;
+        let copy = json_obj([("vmid", Value::from(201)), ("as_copy", Value::from(true))]);
+        home.run(&format!("{uri}/restore"), copy).await?;
+        let copy = home.app.workload(201)?.id;
+        for (offset, content) in [
+            (0, b"system-1"),
+            (CHUNK, b"photos-1"),
+            (CHUNK + 9, b"photos-2"),
+            (2 * CHUNK, &[0; 8]),
+        ] {
+            assert_eq!(&home.read(copy, "disk0", offset).await?, content);
+        }
+
+        // Without knowledge, everything is read again.
+        let marks = home.stub.export_marks(200, id).await?;
+        assert_eq!(marks.len(), 2, "one for each repository");
+        home.stub.drop_export_marks(200, id, &marks).await?;
+        assert_eq!(read_bytes(&home, "main").await?.1, ALL);
         Ok(())
     })
 }

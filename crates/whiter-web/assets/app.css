@@ -398,6 +398,22 @@ div.empty { display: grid; justify-items: center; gap: 0.75rem; padding: 2.5rem 
 .cell-actions .only-wide { opacity: 0; transition: opacity var(--ease); }
 :is(.workload:hover, .workload:focus-within) .cell-actions .only-wide { opacity: 1; }
 .table .cell-brief { display: none; }
+.table .cell-pick { inline-size: 1%; padding-inline-end: 0; }
+.table .cell-pick + .cell-name { padding-inline-start: 0.75rem; }
+.workload.chosen { background: var(--press); }
+.choice-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.55rem 0.75rem 0.55rem 1rem; border-block-start: var(--hair); }
+[aria-pressed="true"].btn { border-color: var(--w-accent); background: var(--press); box-shadow: inset 0 0 0 1px var(--w-accent); }
+.choice-bar .actions { margin-inline-start: auto; }
+
+/* What people have noted */
+.tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.35rem; }
+.name-line a { margin-inline-end: 0.15rem; }
+.tag { max-inline-size: 100%; padding: 0 0.4rem; border: 1px solid var(--line-field); border-radius: 6px; color: var(--second-text); font-size: 0.75rem; line-height: 1.35; overflow-wrap: anywhere; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--second-text); }
+.values :is(.tags, .notes) { margin-block-end: 0.6rem; }
+.newer { color: var(--text); }
+.forecast { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.15rem 1rem; margin-block: 0.35rem 1rem; }
 .pool { padding-block: 0.6rem; }
 .pool + .pool { border-block-start: 1px solid var(--line-soft); }
 .pool:last-child { padding-block-end: 0; }
@@ -624,8 +640,10 @@ form.form-stack > .sheet-actions, .sheet-actions { flex-direction: row; justify-
   .figure > dd strong { font-size: 1.5rem; }
   .parts { margin: 0 0.8rem 0.9rem; }
   .filters, .filters .field { inline-size: 100%; }
-  .section-head > .segments { inline-size: 100%; }
-  .segments button { flex: 1; font-size: 0.875rem; }
+  .section-head > .segments, .section-head > .filters > .segments { inline-size: 100%; }
+  .section-head > .filters > .select { flex: 1; }
+  .section-head > .filters > .segments { order: 1; }
+  .segments button { flex: 1 0 auto; font-size: 0.875rem; }
   /* Every row has two lines: what it is, and how it does. */
   .table, .table tbody { display: block; }
   .table thead { display: none; }
@@ -635,6 +653,10 @@ form.form-stack > .sheet-actions, .sheet-actions { flex-direction: row; justify-
   .cell-name .dot { margin-inline-end: 0.55rem; vertical-align: 0.08em; }
   .table tr > .cell-brief { display: grid; padding: 0.55rem 0; font-size: 0.8125rem; text-align: end; }
   .hosts tr > .cell-brief { padding-inline-end: 1rem; }
+  .table tr > .cell-pick { display: block; padding: 0 0 0 0.75rem; }
+  .table tr > .cell-pick + .cell-name { padding-inline-start: 0.75rem; }
+  .choice-bar .actions { inline-size: 100%; margin: 0; }
+  .choice-bar .actions .btn { flex: 1 1 40%; }
   .table tr > .cell-actions { display: block; inline-size: auto; padding-inline-end: 0.35rem; }
   .line-row { flex-wrap: wrap; }
   .line-row > .line-main { flex-basis: 12rem; }

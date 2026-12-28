@@ -1,6 +1,7 @@
 //! Backend that hands every workload to the backend for its kind.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
@@ -8,10 +9,11 @@ use uuid::Uuid;
 
 use crate::{
     BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, DiskMoveProgress,
-    DiskMoveStart, GuestInterface, GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend,
-    HypervisorCapabilities, MigrationOffer, PoolBenchmark, Progress, RescueBootSpec, ServiceStatus,
-    SharedLink, StackConfig, StackSecrets, StopMode, StoragePoolStatus, TakenSnapshot,
-    TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadKind, WorkloadStatus,
+    DiskMoveStart, ExportMarks, GuestInterface, GuestProvisioning, HostFile, HostPciDevice,
+    HypervisorBackend, HypervisorCapabilities, ImageUpdate, MigrationOffer, PoolBenchmark,
+    Progress, RescueBootSpec, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode,
+    StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, VmDevice, Workload,
+    WorkloadKind, WorkloadStatus,
 };
 
 /// Runs virtual machines, system containers, and Compose stacks on one host.
@@ -231,6 +233,7 @@ route! {
     thaw_guest(vmid, id: Uuid) -> u32;
     guest_interfaces(vmid, id: Uuid) -> Vec<GuestInterface>;
     deploy_stack(vmid, id: Uuid, stack: &StackConfig, secrets: &StackSecrets) -> ();
+    newer_images(vmid, id: Uuid, stack: &StackConfig, secrets: &StackSecrets) -> Vec<ImageUpdate>;
     interrupt_deployment(vmid, id: Uuid) -> ();
     service_status(vmid, id: Uuid) -> Vec<ServiceStatus>;
     logs(vmid, id: Uuid, service: Option<&str>, lines: u32) -> String;
@@ -243,6 +246,10 @@ route! {
     open_migration_channel(vmid, id: Uuid, channel: &str) -> BoxedStream;
     resume_workload(vmid, id: Uuid) -> ();
     begin_export(vmid, id: Uuid) -> MigrationOffer;
+    export_marks(vmid, id: Uuid) -> Vec<Uuid>;
+    begin_marked_export(vmid, id: Uuid, marks: &ExportMarks) -> MigrationOffer;
+    export_changes(vmid, id: Uuid, disk_id: &str) -> Option<Vec<Range<u64>>>;
+    drop_export_marks(vmid, id: Uuid, marks: &[Uuid]) -> ();
     open_export(vmid, id: Uuid, disk_id: &str) -> BoxedDisk;
     end_export(vmid, id: Uuid) -> ();
     open_restore(vmid, id: Uuid, disk_id: &str) -> BoxedDisk;
@@ -364,6 +371,7 @@ mod tests {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         })
     }

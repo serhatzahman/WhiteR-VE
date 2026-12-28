@@ -22,11 +22,13 @@ pub enum Action {
     WorkloadUsage,
     History,
     ListSnapshots,
+    SetLabels,
     ReadLogs,
     ListResources,
     ListTasks,
     ListApps,
     InstallApp,
+    CheckForUpdates,
     UpdateStack,
     NetworkFlows,
     ReadAuditLog,
@@ -64,6 +66,7 @@ enum Kind {
     Switch,
     Choice(&'static [&'static str]),
     Numbers,
+    Texts,
     /// From names to names.
     Names,
 }
@@ -121,8 +124,9 @@ const SNAPSHOT: Param = need("snapshot", Kind::Text, "Name of the snapshot");
 const DESCRIPTION: Param = need("description", Kind::Text, "YAML or JSON");
 
 /// Kinds of `list_resources` and where they are.
-pub const RESOURCES: [(&str, &[&str]); 20] = [
+pub const RESOURCES: [(&str, &[&str]); 21] = [
     ("alert_rules", &["alerts"]),
+    ("app_updates", &["apps", "updates"]),
     ("approval_requests", &["jit", "requests"]),
     ("backup_plans", &["backup", "plans"]),
     ("backup_repositories", &["backup", "repositories"]),
@@ -187,6 +191,7 @@ pub const TOOLS: &[Tool] = &[
                 Kind::Text,
                 "Only those in this state, such as running or stopped",
             ),
+            may("tag", Kind::Text, "Only those with this tag"),
         ],
     },
     Tool {
@@ -210,7 +215,9 @@ pub const TOOLS: &[Tool] = &[
         title: "Usage in the past",
         about: "Shows what a workload or a host has used until now, as a table: processor in \
                 percent (average and peak; of one CPU for workloads), memory in MiB, traffic in \
-                bytes per second, and the power of hosts in watts. Empty cells are not known.",
+                bytes per second, and the power of hosts in watts. Empty cells are not known. \
+                With `pool` it shows how many GiB a storage pool contained instead. The pools of \
+                list_resources say when they will be full.",
         effect: Effect::Reads,
         action: Action::History,
         params: &[
@@ -220,6 +227,7 @@ pub const TOOLS: &[Tool] = &[
                 "Number of the workload. A host if it is left out",
             ),
             NODE,
+            may("pool", Kind::Text, "Name of a storage pool of the host"),
             may(
                 "range",
                 Kind::Choice(&["hour", "day", "week", "month", "year"]),
@@ -314,10 +322,34 @@ pub const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "set_labels",
+        title: "Set tags and notes",
+        about: "Replaces the tags of a workload, its notes, or both. What is left out stays. \
+                Look at the present ones with get_workload first to add to them.",
+        effect: Effect::Changes,
+        action: Action::SetLabels,
+        params: &[
+            VMID,
+            may("tags", Kind::Texts, "All tags it will have"),
+            may("notes", Kind::Text, "Plain text, empty to delete the notes"),
+        ],
+    },
+    Tool {
+        name: "check_for_updates",
+        title: "Look for newer images",
+        about: "Asks the registries now whether there are newer images for the services of a \
+                stack. What is known from the daily look is in list_resources as app_updates.",
+        effect: Effect::Changes,
+        action: Action::CheckForUpdates,
+        params: &[VMID],
+    },
+    Tool {
         name: "update_stack",
         title: "Update a stack",
         about: "Gets the newest images of a stack, such as an installed application, and restarts \
-                the services that have a new one. Make a backup first if its data matters.",
+                the services that have a new one. A running stack is kept in a snapshot first and \
+                goes back to it if the services do not run afterwards, which loses what was \
+                written in those minutes. This takes up to a few minutes.",
         effect: Effect::Changes,
         action: Action::UpdateStack,
         params: &[VMID],
@@ -711,7 +743,7 @@ impl Kind {
             Self::Text | Self::Choice(_) => "string",
             Self::Number => "integer",
             Self::Switch => "boolean",
-            Self::Numbers => "array",
+            Self::Numbers | Self::Texts => "array",
             Self::Names => "object",
         };
         let mut schema = Map::from_iter([("type".to_owned(), Value::from(kind))]);
@@ -725,6 +757,10 @@ impl Kind {
             Self::Numbers => {
                 let number = Value::Object(Self::Number.schema());
                 schema.insert("items".to_owned(), number);
+            }
+            Self::Texts => {
+                let text = Value::Object(Self::Text.schema());
+                schema.insert("items".to_owned(), text);
             }
             Self::Names => {
                 let text = Value::Object(Self::Text.schema());
@@ -756,6 +792,12 @@ impl Kind {
                     .as_array()
                     .is_some_and(|list| list.iter().all(is_number)),
                 "a list of whole numbers".to_owned(),
+            ),
+            Self::Texts => (
+                value
+                    .as_array()
+                    .is_some_and(|list| list.iter().all(is_text)),
+                "a list of texts".to_owned(),
             ),
             Self::Names => (
                 value
@@ -929,6 +971,12 @@ mod tests {
                 Some("'kind' has to be one of disk, network"),
             ),
             ("export_description", r#"{"vmids":[1,2]}"#, None),
+            ("set_labels", r#"{"vmid":100,"tags":["home"]}"#, None),
+            (
+                "set_labels",
+                r#"{"vmid":100,"tags":"home"}"#,
+                Some("'tags' has to be a list of texts"),
+            ),
         ] {
             let arguments = arguments(text);
             let problem = find(tool).and_then(|tool| tool.read(&arguments).err());

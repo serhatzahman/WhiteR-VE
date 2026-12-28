@@ -18,9 +18,14 @@ export function has(key) {
   return key in LANGUAGES[language];
 }
 
+/** `{days}` is the value itself, `{days|day|days}` the value with the word that fits it. */
 export function t(key, values = {}) {
   const text = LANGUAGES[language][key] ?? key;
-  return text.replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);
+  return text.replace(/\{(\w+)(?:\|([^|}]+)\|([^}]+))?\}/g, (all, name, one, many) => {
+    const value = values[name];
+    if (value === undefined || value === null) return all;
+    return one ? `${value} ${Number(value) === 1 ? one : many}` : value;
+  });
 }
 
 /** Text that the server has in both languages. */

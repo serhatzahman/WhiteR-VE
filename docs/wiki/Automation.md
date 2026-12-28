@@ -22,7 +22,10 @@ whiterctl shares list               # and save, set-account: network drives
 whiterctl users list                # and add, set, reset
 whiterctl ups show                  # battery of the host
 whiterctl update --install          # a new version
-whiterctl api GET storage/pools     # everything that has no command of its own
+whiterctl workloads stop --tag test # everything with a tag
+whiterctl storage                   # pools, and when they will be full
+whiterctl apps updates              # which applications have a newer version
+whiterctl api GET cluster/energy    # everything that has no command of its own
 ```
 
 The first address that answers is used. If a certificate is not signed by a known authority, its fingerprint is shown once and only this certificate is accepted from then on. `whiterctl login home --browser` signs in with [another account](Users.md). `-o json` is for programs. Scripts use `WHITER_ENDPOINT` and `WHITER_TOKEN` with a token of `whiterctl tokens create`.

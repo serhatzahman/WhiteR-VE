@@ -690,6 +690,7 @@ pub(super) mod tests {
             stack: None,
             network_policy: NetworkPolicy::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         }
     }

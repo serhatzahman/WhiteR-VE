@@ -4,7 +4,7 @@ import { call, get, guardOf, session } from './api.js';
 import { mib } from './format.js';
 import { t } from './i18n.js';
 import { data, nodes, usage } from './store.js';
-import { ask, askGuarded, operate, request } from './work.js';
+import { announce, ask, askGuarded, operate, request } from './work.js';
 
 export const isTemplate = (one) => one.vm?.template === true;
 export const isRunning = (one) => one.status === 'running' || one.status === 'isolated';
@@ -190,21 +190,49 @@ function grow(one) {
   });
 }
 
+/** Gets the newest images of a stack. */
+export function update(one, name = one.name) {
+  const label = t('app-update-title', { name });
+  ask({
+    title: label,
+    note: t('app-update-note'),
+    submit: t('app-update'),
+    fields: [{ name: 'safe', type: 'toggle', label: t('app-update-safe'), hint: t('app-update-safe-hint'), value: true }],
+    run: ({ safe }, dialog) => operate(label, () => call('POST', ['workloads', one.vmid, 'update'], { body: { safe } }), {
+      dialog,
+      topics: ['workloads', 'appUpdates'],
+      done: (task) => task?.result?.kept_snapshot && announce(t('app-snapshot-kept'), { tone: 'warn' }),
+    }),
+  });
+}
+
+/** Asks the registries now. What is wrong with the answer is an error, like everywhere else. */
+export async function checkUpdate(one) {
+  const { problem } = await call('POST', ['workloads', one.vmid, 'update', 'check']);
+  if (problem) throw new Error(t('app-check-failed', { problem }));
+}
+
 export const canStart = (one) => one.status === 'stopped' || one.status === 'error';
 
 /** The file systems of containers and stacks belong to the host, which cannot enlarge them in use. */
 const needsStop = (one) => (one.vm || one.status === 'stopped' ? {} : { disabled: true, title: t('grow-stopped') });
 
-/** Entries of a menu for everything but the most usual. `done` is called when its details have changed. */
-export function furtherActions(one, done) {
+/**
+ * Entries of a menu for everything but the most usual. `done` is called when its details have
+ * changed, and `label` edits its tags and notes.
+ */
+export function furtherActions(one, label, done) {
   if (!session.canOperate) return [];
   const drop = { label: t('delete'), symbol: 'trash-2', danger: true, run: () => remove(one) };
-  if (isTemplate(one)) return [drop];
+  const labels = { label: t('labels'), symbol: 'tag', run: () => label(one) };
+  if (isTemplate(one)) return [labels, drop];
   return [
+    labels,
     { label: t('web-take-snapshot'), symbol: 'camera', run: () => snapshot(one, done) },
     { label: t('back-up'), symbol: 'archive', run: () => backUp(one, done) },
     disksOf(one).length > 0 && { label: t('grow'), symbol: 'hard-drive', ...needsStop(one), run: () => grow(one) },
     one.status === 'stopped' && { label: t('clone'), symbol: 'copy', run: () => clone(one) },
+    one.stack && one.status === 'running' && { label: t('app-update'), symbol: 'refresh-cw', run: () => update(one) },
     nodes().length > 1 && { label: t('migrate'), symbol: 'arrow-right-left', disabled: !otherHosts(one).length, run: () => migrate(one) },
     { label: t('policy'), symbol: 'settings', run: () => editPolicy(one, done) },
     (isRunning(one) || one.status === 'stopped') && '-',

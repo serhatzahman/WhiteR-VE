@@ -7,7 +7,7 @@ use whiter_core::{HistoryRange, ThemeMode};
 use crate::app::{App, Menu, Message, Overlay, Page, Place, Preference};
 use crate::dialogs::{Dialog, New};
 use crate::i18n::Language;
-use crate::pages::{network, settings, topology, workload};
+use crate::pages::{network, overview, settings, topology, workload};
 use crate::{palette, past, sample, theme};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -243,6 +243,13 @@ fn every_dialog_about_hosts_and_people_is_drawn() -> TestResult {
             "dialog-app-share",
             Dialog::InstallApp("jellyfin".to_owned()),
         ),
+        ("dialog-labels", Dialog::Labels(100)),
+        ("dialog-update-stack", Dialog::UpdateStack(107)),
+        ("dialog-many-labels", Dialog::LabelMany(vec![100, 101])),
+        ("dialog-many-backup", Dialog::BackUpMany(vec![100, 103])),
+        ("dialog-many-snapshot", Dialog::SnapshotMany(vec![100, 103])),
+        ("dialog-many-stop", Dialog::StopMany(vec![100, 101, 103])),
+        ("dialog-plan", Dialog::Plan),
     ];
     let mut app = sample::app();
     let _ = app.update(Message::Go(Page::Settings));
@@ -288,6 +295,19 @@ fn every_page_has_enough_room() -> TestResult {
     }
     let _ = app.update(Message::Select(100));
     keep(&app, show_in(&app, least), "small-Workload")
+}
+
+/// Several workloads are picked by their tag, and there is room for it in the smallest window.
+#[test]
+fn several_are_selected_at_once() -> TestResult {
+    let mut app = sample::app();
+    let _ = app.update(Message::Overview(overview::Message::Tag("iş".to_owned())));
+    picture(&app, "dark-many-tag")?;
+    let _ = app.update(Message::Overview(overview::Message::Choosing(true)));
+    let _ = app.update(Message::Overview(overview::Message::Pick(100)));
+    let _ = app.update(Message::Overview(overview::Message::Pick(102)));
+    picture(&app, "dark-many")?;
+    keep(&app, show_in(&app, Size::new(1120.0, 700.0)), "small-many")
 }
 
 #[test]

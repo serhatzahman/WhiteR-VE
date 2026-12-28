@@ -2,14 +2,17 @@
 
 import { address, go } from '../app.js';
 import { get, session } from '../api.js';
-import { amount, button, dot, h, heading, icon, iconButton, menu, meter, segments, state, sync } from '../dom.js';
-import { KINDS, bytes, mebibytes, number, percent, status } from '../format.js';
+import { amount, button, dot, fill, h, heading, icon, iconButton, menu, meter, options, segments, state, sync } from '../dom.js';
+import { KINDS, SOON, bytes, mebibytes, number, percent, status } from '../format.js';
 import { chart, spark } from '../chart.js';
 import { t } from '../i18n.js';
+import { editLabels, knownTags, manyActions, tagsOf } from '../many.js';
 import { changed, data, inScope, link, live, need, nodes, scope, usage } from '../store.js';
 import { addressesOf, canStart, clone, cpuShare, furtherActions, isRunning, isTemplate, memoryShare, start, stop } from '../workload.js';
 
-const filter = { search: '', kind: '' };
+const filter = { search: '', kind: '', tag: '' };
+/** Numbers of the workloads that something will be done with, or `null` while nobody is choosing. */
+let chosen = null;
 const order = { by: 'vmid', isDown: false };
 let range = 'live';
 let past = {};
@@ -107,7 +110,8 @@ const usedBy = (one) => (isRunning(one) ? usage.get(one.vmid)?.memory_mib ?? nul
 function matches(one) {
   const text = filter.search.toLowerCase();
   return (!filter.kind || one.kind === filter.kind)
-    && [one.name, String(one.vmid), one.node, ...addressesOf(one)].some((part) => part.toLowerCase().includes(text));
+    && (!filter.tag || tagsOf(one).includes(filter.tag))
+    && [one.name, String(one.vmid), one.node, ...tagsOf(one), ...addressesOf(one)].some((part) => part.toLowerCase().includes(text));
 }
 
 function sorted(all) {
@@ -119,7 +123,7 @@ function sorted(all) {
 const cellHead = (id, ...content) => h('th', { key: id, scope: 'col', role: 'columnheader', class: `cell-${id}` }, content);
 
 function tableHead() {
-  return h('tr', { role: 'row' }, Object.entries(COLUMNS).map(([id, [text]]) => {
+  return h('tr', { role: 'row' }, chosen && cellHead('pick', h('span', { class: 'sr-only' }, t('select-many'))), Object.entries(COLUMNS).map(([id, [text]]) => {
     const isHere = order.by === id;
     const head = cellHead(id, h('button', { type: 'button', key: 'sort', onclick: () => {
       if (order.by === id) order.isDown = !order.isDown;
@@ -136,6 +140,24 @@ const cell = (kind, ...content) => h('td', { class: `cell-${kind}`, role: 'cell'
 /** A share as a bar, with `text` beside it. */
 const gauge = (taken, text) => (taken === null ? none() : h('div', { class: 'gauge' }, meter(taken, taken > HIGH ? 'warn' : ''), h('span', { class: taken > HIGH ? 'warn-text' : null }, text)));
 
+function pick(vmid, isChosen = !chosen.has(vmid)) {
+  if (isChosen) chosen.add(vmid);
+  else chosen.delete(vmid);
+  view.update();
+}
+
+/** A click anywhere in a row opens it, or chooses it while someone is choosing. */
+function press(event, one) {
+  if (!chosen) {
+    if (!event.target.closest('a, button')) go(['workload', one.vmid]);
+  } else if (!event.target.closest('button, label')) {
+    event.preventDefault();
+    pick(one.vmid);
+  }
+}
+
+const pickBox = (one) => cell('pick', h('label', { class: 'check' }, h('input', { type: 'checkbox', key: 'pick', value: String(one.vmid), 'aria-label': t('select-one', { name: one.name }), onchange: (event) => pick(one.vmid, event.target.checked) })));
+
 function tableRow(one) {
   const [tone, text] = status(one);
   const [cpu, memory, used] = [cpuShare(one), memoryShare(one), usedBy(one)];
@@ -146,10 +168,11 @@ function tableRow(one) {
     session.canOperate && isRunning(one) && { label: t('stop'), symbol: 'power', run: () => stop(one) },
     session.canOperate && !isTemplate(one) && canStart(one) && { label: t('start'), symbol: 'play', run: () => start(one) },
     session.canOperate && '-',
-    ...furtherActions(one),
+    ...furtherActions(one, editLabels),
   ];
-  return h('tr', { key: `${one.vmid} ${one.status}`, class: 'workload', role: 'row', onclick: (event) => !event.target.closest('a, button') && go(['workload', one.vmid]) },
-    cell('name', h('a', { href: address('workload', one.vmid) }, h('span', { class: 'only-phone' }, dot(tone)), one.name), h('span', { class: 'detail' }, [one.vmid, KINDS[one.kind], one.project_id].join(' · '))),
+  return h('tr', { key: `${one.vmid} ${one.status}`, class: `workload${chosen?.has(one.vmid) ? ' chosen' : ''}`, role: 'row', onclick: (event) => press(event, one) },
+    chosen && pickBox(one),
+    cell('name', h('div', { class: 'name-line' }, h('a', { href: address('workload', one.vmid) }, h('span', { class: 'only-phone' }, dot(tone)), one.name), tagsOf(one).map((name) => h('span', { class: 'tag' }, name))), h('span', { class: 'detail' }, [one.vmid, KINDS[one.kind], one.project_id].join(' · '))),
     cell('brief', cpu === null ? h('span', { class: tone === 'muted' ? 'quiet' : `${tone}-text` }, text) : [h('span', { class: cpu > HIGH ? 'warn-text' : null }, `${t('kpi-cpu')} ${percent(cpu)}`), h('span', { class: 'detail' }, tone === 'ok' ? mebibytes(used) : h('span', { class: `${tone}-text` }, text))]),
     cell('status', state([tone, text])),
     cell('node', one.node),
@@ -188,7 +211,7 @@ function poolLines() {
   const pools = data.pools ?? [];
   if (!pools.length) return h('p', { class: 'empty' }, t(data.pools ? 'pools-empty' : 'loading'));
   return h('dl', { class: 'pools' }, pools.map((pool) => (pool.online
-    ? amount(pool.name, `${bytes(pool.total_bytes - pool.available_bytes)} / ${bytes(pool.total_bytes)}`, takenOf(pool), { tone: takenOf(pool) > HIGH ? 'warn' : '' })
+    ? amount(pool.name, [`${bytes(pool.total_bytes - pool.available_bytes)} / ${bytes(pool.total_bytes)}`, pool.forecast?.full_in_days <= 2 * SOON && t('forecast-full-short', { days: Math.max(1, pool.forecast.full_in_days) })].filter(Boolean).join(' · '), takenOf(pool), { tone: takenOf(pool) > HIGH || pool.forecast?.full_in_days <= SOON ? 'warn' : '' })
     : amount(pool.name, null, null, { tone: 'err', text: t('node-offline') }))));
 }
 
@@ -244,6 +267,17 @@ function build() {
     filter.kind = kind;
     view.update();
   });
+  const tags = h('select', { class: 'select', 'aria-label': t('tags'), onchange: () => {
+    filter.tag = tags.value;
+    view.update();
+  } });
+  let tagsSeen = null;
+  let choiceSeen = null;
+  const choose = button(t('select-many'), () => {
+    chosen = chosen ? null : new Set();
+    view.update();
+  }, { symbol: 'list-checks' });
+  const choice = h('div', { class: 'choice-bar', hidden: true });
   const table = h('table', { class: 'table', role: 'table', 'aria-label': t('workloads') });
   const hosts = h('table', { class: 'table hosts', role: 'table', 'aria-label': t('hosts') });
   const pools = h('div');
@@ -262,7 +296,7 @@ function build() {
     element: h('div', { class: 'view tight' },
       h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, h('h1', { tabindex: '-1' }, t('web-tab-overview')), about), h('div', { class: 'filters' }, search, creation)),
       summary,
-      h('section', { class: 'card sheet-of' }, h('div', { class: 'section-head' }, h('h2', null, t('workloads')), kinds), table, empty),
+      h('section', { class: 'card sheet-of' }, h('div', { class: 'section-head' }, h('h2', null, t('workloads')), h('div', { class: 'filters' }, tags, kinds, session.canOperate && choose)), choice, table, empty),
       h('div', { class: 'columns wide-first' },
         h('section', { class: 'card sheet-of' }, heading(t('hosts')), hosts),
         h('section', { class: 'card' }, h('h2', null, t('storage-pools')), pools)),
@@ -284,16 +318,48 @@ function build() {
       ].filter(Boolean).join(' · ');
       sync(summary, figures());
 
-      const rows = sorted(inScope()).filter(matches).map(tableRow);
+      const known = knownTags();
+      if (!known.includes(filter.tag)) filter.tag = '';
+      if (tagsSeen !== known.join()) {
+        tagsSeen = known.join();
+        fill(tags, options([['', t('tags-all')], ...known.map((name) => [name, name])], filter.tag));
+      }
+      tags.value = filter.tag;
+      tags.hidden = !known.length;
+
+      const fitting = sorted(inScope()).filter(matches);
+      // What cannot be seen is not changed either.
+      if (chosen) chosen = new Set(fitting.map((one) => one.vmid).filter((vmid) => chosen.has(vmid)));
+      const rows = fitting.map(tableRow);
       table.hidden = !rows.length;
       empty.hidden = rows.length > 0;
       sync(table, h('thead', { key: 'head', role: 'rowgroup' }, tableHead()), h('tbody', { key: 'body', role: 'rowgroup' }, rows));
+      for (const box of table.querySelectorAll('.cell-pick input')) box.checked = chosen?.has(Number(box.value)) ?? false;
+      choose.setAttribute('aria-pressed', String(chosen !== null));
+      choice.hidden = !chosen || !rows.length;
+      if (chosen) {
+        const isAll = chosen.size === fitting.length;
+        const actions = manyActions(fitting.filter((one) => chosen.has(one.vmid)));
+        // New buttons only when they would do something else, so that a click or the focus is not lost.
+        const now = JSON.stringify([isAll, fitting.map((one) => one.vmid), actions.map(({ of }) => of.map((one) => [one.vmid, one.revision]))]);
+        if (now !== choiceSeen) {
+          choiceSeen = now;
+          const all = h('input', { type: 'checkbox', onchange: () => {
+            chosen = new Set(isAll ? [] : fitting.map((one) => one.vmid));
+            view.update();
+          } });
+          fill(choice, h('label', { class: 'check' }, all, h('span', null, t('select-all'))), h('strong', { role: 'status' }, t('many-selected', { count: chosen.size })),
+            h('div', { class: 'actions' }, actions.map(({ label, symbol, of, run }) => button(of.length && of.length < chosen.size ? `${label} (${of.length})` : label, run, { symbol, disabled: !of.length }))));
+          all.checked = isAll;
+          all.indeterminate = chosen.size > 0 && !isAll;
+        }
+      }
       sync(hosts, h('thead', { key: 'head', role: 'rowgroup' }, hostHead()), h('tbody', { key: 'body', role: 'rowgroup' }, nodes().map(hostRow)));
       sync(pools, poolLines());
       if (!rows.length) {
         const isFiltered = Boolean(data.workloads?.length);
         const clear = () => {
-          Object.assign(filter, { search: '', kind: '' });
+          Object.assign(filter, { search: '', kind: '', tag: '' });
           scope.project = '';
           search.value = '';
           kinds.querySelectorAll('button').forEach((one, at) => one.setAttribute('aria-pressed', String(at === 0)));

@@ -738,8 +738,9 @@ impl AppState {
         client.check().await?;
 
         let point = self
-            .capture((vmid, id), job.keep, &client, progress)
-            .await?;
+            .capture((vmid, id), job.keep, &client, None, progress)
+            .await?
+            .point;
         client.add_point(&point).await?;
         Ok(Replicated {
             point: point.id,

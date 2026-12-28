@@ -76,6 +76,15 @@ impl ImageRef {
     pub fn registry(&self) -> &str {
         &self.registry
     }
+
+    pub fn repository(&self) -> &str {
+        &self.repository
+    }
+
+    /// `None` if the image is chosen by its digest.
+    pub fn tag(&self) -> Option<&str> {
+        self.version.strip_prefix(':')
+    }
 }
 
 impl fmt::Display for ImageRef {

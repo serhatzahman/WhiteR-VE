@@ -167,12 +167,13 @@ impl AppState {
     /// Takes stock of this host.
     pub async fn sample_status(
         &self,
-        pools: Vec<StoragePoolStatus>,
+        mut pools: Vec<StoragePoolStatus>,
         self_fencing: SelfFencing,
     ) -> CoreResult<NodeStatus> {
         let mut node = self.host_os.sample_local_node()?;
         node.name.clone_from(&self.node);
         node.maintenance_mode = self.node_settings(&self.node)?.maintenance.is_some();
+        self.add_forecasts(&mut pools);
         let capabilities = self.hypervisor.capabilities();
         let status = NodeStatus {
             node,

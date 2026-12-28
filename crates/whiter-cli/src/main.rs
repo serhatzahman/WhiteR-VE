@@ -11,6 +11,7 @@ mod manage;
 mod output;
 mod snapshots;
 mod status;
+mod storage;
 mod workloads;
 
 use std::path::PathBuf;
@@ -95,6 +96,11 @@ enum Commands {
     Snapshots(snapshots::SnapshotsCommand),
     /// Show what a workload or a host has used.
     History(history::HistoryArgs),
+    /// Show the storage pools of a host, and when they will be full.
+    Storage {
+        #[arg(long)]
+        node: Option<String>,
+    },
     /// Show the networks, or the addresses they have given to workloads.
     Networks {
         #[arg(long)]
@@ -402,6 +408,7 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
         Commands::Apps(command) => apps::run(session, command).await,
         Commands::Snapshots(command) => snapshots::run(session, command).await,
         Commands::History(args) => history::run(session, args).await,
+        Commands::Storage { node } => storage::run(session, node.as_deref()).await,
         Commands::Networks { addresses } => networks(session, addresses).await,
         Commands::Backup(command) => backup::run(session, command).await,
         Commands::Plan(args) => describe::plan(session, &args).await,
@@ -700,6 +707,9 @@ mod tests {
             &["whiterctl", "ups", "set", "--ups-name", "x"],
             &["whiterctl", "update", "--yes"],
             &["whiterctl", "login", "x"],
+            &["whiterctl", "workloads", "start"],
+            &["whiterctl", "workloads", "stop", "100", "--tag", "home"],
+            &["whiterctl", "history", "100", "--pool", "tank"],
         ] {
             assert!(Cli::try_parse_from(wrong).is_err(), "{wrong:?}");
         }
@@ -720,5 +730,12 @@ mod tests {
             "json",
         ];
         assert!(Cli::try_parse_from(restore).is_ok());
+        for right in [
+            &["whiterctl", "vm", "start", "100", "101"][..],
+            &["whiterctl", "vm", "stop", "--tag", "home", "--force"],
+            &["whiterctl", "vm", "label", "100", "--add", "home"],
+        ] {
+            assert!(Cli::try_parse_from(right).is_ok(), "{right:?}");
+        }
     }
 }

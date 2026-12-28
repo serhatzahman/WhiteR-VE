@@ -27,6 +27,18 @@ impl WhiteRClient {
         self.read(&request.on(node)).await
     }
 
+    /// How full a storage pool of `node`, or of the host that is connected, was.
+    pub async fn pool_history(
+        &self,
+        node: Option<&str>,
+        pool: &str,
+        range: HistoryRange,
+    ) -> Result<HistoryView, ClientError> {
+        let path = ["storage", "pools", pool, "history"];
+        let request = ApiRequest::get(&path).query("range", range.as_str());
+        self.read(&request.on(node)).await
+    }
+
     /// That of several hosts together. Leaves out those that do not answer, unless none does.
     pub async fn cluster_history(
         &self,
@@ -82,6 +94,7 @@ fn combine(views: Vec<HistoryView>) -> Option<HistoryView> {
             net_received: sum(|point| point.net_received),
             net_sent: sum(|point| point.net_sent),
             watts: sum(|point| point.watts),
+            storage_gib: None,
         }
     });
     let points = points.collect();

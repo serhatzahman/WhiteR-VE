@@ -1,6 +1,6 @@
 //! One workload: how it is doing, what it consists of, and everything that can be done with it.
 
-use iced::widget::{column, container, responsive, row};
+use iced::widget::{column, container, responsive, row, space};
 use iced::{Alignment, Color, Length, Padding};
 use whiter_client::{ApiRequest, BackupRef, Guarded, Method};
 use whiter_core::{
@@ -338,10 +338,14 @@ fn view_changes<'a>(app: &'a App, workload: &'a Workload) -> Vec<View<'a>> {
     let update = ask(Dialog::UpdateStack(vmid));
     let has_update = is_running && workload.stack.is_some();
     add(has_update, Icon::RefreshCw, say!(ui, "app-update"), update);
+    let check = super::apps::check(ui, workload);
+    add(has_update, Icon::Search, say!(ui, "app-check-one"), check);
     let can_move = app.data.nodes().len() > 1 && workload.migration.is_none();
     let migrate = ask(Dialog::Migrate(vmid, None));
     let name = say!(ui, "migrate");
     add(can_move, Icon::ArrowRightLeft, name, migrate);
+    let labels = ask(Dialog::Labels(vmid));
+    add(true, Icon::Tag, say!(ui, "labels"), labels);
     let policy = ask(Dialog::Policy(vmid));
     add(true, Icon::Settings, say!(ui, "policy"), policy);
     let rescue = ask(Dialog::Rescue(vmid));
@@ -429,7 +433,35 @@ fn view_values<'a>(app: &'a App, workload: &'a Workload, details: Option<&'a Det
         let facts = column![name, ui.fact_lines(facts)].spacing(4);
         content = content.push(ui.line_of(ui.tokens.hairline)).push(facts);
     }
+    if app.can_operate() || !workload.labels.is_empty() {
+        let labels = view_labels(app, workload);
+        content = content.push(ui.line_of(ui.tokens.hairline)).push(labels);
+    }
     ui.card(content).into()
+}
+
+/// What people have noted about it.
+fn view_labels<'a>(app: &'a App, workload: &'a Workload) -> View<'a> {
+    let ui = app.ui();
+    let labels = &workload.labels;
+    let mut head = row![
+        ui.name(say!(ui, "labels")).font(theme::STRONG),
+        space::horizontal()
+    ]
+    .align_y(Alignment::Center);
+    if app.can_operate() {
+        let edit = Some(app::Message::Ask(Dialog::Labels(workload.vmid)));
+        head = head.push(ui.icon_button(Icon::Pencil, say!(ui, "edit"), edit));
+    }
+    let mut content = column![head].spacing(8);
+    if !labels.tags.is_empty() {
+        let tags = labels.tags.iter().map(|tag| ui.tag(tag.as_str()));
+        content = content.push(row(tags).spacing(5).wrap().vertical_spacing(5));
+    }
+    if !labels.notes.is_empty() {
+        content = content.push(ui.body(labels.notes.as_str()));
+    }
+    content.into()
 }
 
 /// An amount of which nobody knows how much is used.

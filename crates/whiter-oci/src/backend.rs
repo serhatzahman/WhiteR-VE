@@ -22,10 +22,10 @@ use whiter_container::user_ids::{self, RANGE, Slot, UserIds};
 use whiter_container::{log_tail, terminal};
 use whiter_core::{
     BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, GuestProvisioning,
-    HostFile, HypervisorBackend, HypervisorCapabilities, MemorySpec, MemoryUnit, MigrationOffer,
-    Progress, RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode,
-    TakenSnapshot, TerminalRequest, TerminalSession, Workload, WorkloadKind, WorkloadStatus,
-    validate_registry, validate_workload,
+    HostFile, HypervisorBackend, HypervisorCapabilities, ImageUpdate, MemorySpec, MemoryUnit,
+    MigrationOffer, Progress, RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets,
+    StopMode, TakenSnapshot, TerminalRequest, TerminalSession, Workload, WorkloadKind,
+    WorkloadStatus, validate_registry, validate_workload,
 };
 use whiter_net::bridge;
 use whiter_storage::arrival::{
@@ -41,6 +41,7 @@ use crate::podman_args::{
     BridgeNetwork, CURRENT, DIGEST_LABEL, NEXT, Placement, create_arguments, digest, env_file,
     secret_name,
 };
+use crate::registry::{Account, RegistryClient};
 use crate::supervisor::{EXEC, Environment, Health, HealthTest, Phase, Supervisor};
 
 /// Prefix length of the address range for networks of stacks, which has room for all slots.
@@ -1317,6 +1318,63 @@ impl HypervisorBackend for OciBackend {
             .collect();
         vmids.sort_unstable();
         Ok(vmids)
+    }
+
+    async fn newer_images(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        config: &StackConfig,
+        secrets: &StackSecrets,
+    ) -> CoreResult<Vec<ImageUpdate>> {
+        let container = self.container(vmid, workload_id)?;
+        // The images are on the disk of the stack.
+        if self.config.air_gapped || !container.is_up() {
+            return Ok(Vec::new());
+        }
+        let current = container.current()?;
+        let registries = RegistryClient::new()?;
+        let mut newest = BTreeMap::new();
+        let mut updates = Vec::new();
+        for service in &current.stack.services {
+            let registry = service.image.registry();
+            let is_allowed = self.config.registries.iter().any(|known| known == registry);
+            if service.pull == PullPolicy::Never || service.image.tag().is_none() || !is_allowed {
+                continue;
+            }
+            let reference = service.image.to_string();
+            if !newest.contains_key(&reference) {
+                let mut logins = config.registry_logins.iter();
+                let account = logins
+                    .find(|login| login.registry == registry)
+                    .and_then(|login| {
+                        let password = secrets.registry_passwords.get(&login.password_secret_id)?;
+                        Some(Account {
+                            username: &login.username,
+                            password,
+                        })
+                    });
+                let digest = registries.digest(&service.image, account).await?;
+                newest.insert(reference.clone(), digest);
+            }
+            let Some(Some(digest)) = newest.get(&reference) else {
+                continue;
+            };
+            let known = container.podman().image(&reference).await?;
+            let origins = known.map(|image| image.origins).unwrap_or_default();
+            // Images from archives were never in a registry as far as anybody knows.
+            let is_newer = !origins.is_empty()
+                && !origins
+                    .iter()
+                    .any(|origin| origin.ends_with(&format!("@{digest}")));
+            if is_newer {
+                updates.push(ImageUpdate {
+                    service: service.name.clone(),
+                    image: reference,
+                });
+            }
+        }
+        Ok(updates)
     }
 
     async fn service_status(&self, vmid: u32, workload_id: Uuid) -> CoreResult<Vec<ServiceStatus>> {

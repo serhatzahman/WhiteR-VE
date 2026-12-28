@@ -21,18 +21,18 @@ use serde_json::Value;
 use thiserror::Error;
 use tracing::debug;
 use uuid::Uuid;
-use whiter_core::Workload;
+use whiter_core::{Labels, Workload};
 use zeroize::Zeroizing;
 
 pub use crate::approval::{Consent, Guarded, NoApproval, OpenRequests};
 pub use crate::backups::{BackupPoint, BackupRef, StoredBackups};
 pub use crate::live::{Console, ConsoleInput, ConsoleOutput, LiveEvent, LiveEvents, ObservedFlow};
 pub use crate::models::{
-    AppOffer, AppSetting, AppSettingKind, AuditPage, AuditRecord, BootEnvironment, CatalogItem,
-    Certificate, Details, DiskHealth, Energy, EnergyPrice, HostHealth, HostUpdate, Installation,
-    InstalledApp, InstalledLink, Lease, LibraryItem, MailSettings, MailState, NetworkState,
-    Notices, Plan, Policy, Recovery, RemotePlace, Repository, RouteState, Schedule, ServerTask,
-    ShareState, TokenState, TunnelState, UpsState, Words,
+    AppOffer, AppSetting, AppSettingKind, AppUpdates, AuditPage, AuditRecord, BootEnvironment,
+    CatalogItem, Certificate, Details, DiskHealth, Energy, EnergyPrice, HostHealth, HostUpdate,
+    Installation, InstalledApp, InstalledLink, Lease, LibraryItem, MailSettings, MailState,
+    NetworkState, Notices, Plan, PlanSelection, Policy, Recovery, RemotePlace, Repository,
+    RouteState, Schedule, ServerTask, ShareState, TokenState, TunnelState, UpsState, Words,
 };
 pub use crate::pinning::{SeenCertificate, fingerprint, is_pin_mismatch, pinned_tls_config};
 pub use crate::profiles::{ConnectionOptions, Profiles, SavedCluster, parse_addresses};
@@ -397,6 +397,18 @@ impl WhiteRClient {
 
     pub async fn workload(&self, vmid: u32) -> Result<Workload, ClientError> {
         self.get(&["workloads", &vmid.to_string()]).await
+    }
+
+    /// Replaces the tags and notes of a workload.
+    pub async fn set_labels(&self, vmid: u32, labels: &Labels) -> Result<(), ClientError> {
+        let path = ["workloads", &vmid.to_string(), "labels"];
+        let body = Value::from_iter([
+            ("tags", labels.tags.iter().cloned().collect::<Value>()),
+            ("notes", Value::from(labels.notes.as_str())),
+        ]);
+        self.call(&ApiRequest::new(Method::PUT, &path).body(body))
+            .await?;
+        Ok(())
     }
 
     pub async fn list_nodes(&self) -> Result<Vec<ClusterNode>, ClientError> {

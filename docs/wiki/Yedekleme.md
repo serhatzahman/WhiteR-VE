@@ -10,6 +10,8 @@ Yedek deposu; bir diskteki, ağ paylaşımındaki veya çıkarılabilir diskteki
 2. `whiterctl backup run 120 vault` hemen yedek alır. Çalışan sanal makineler durmaz. Konteynerler ve stack'ler kapalı olmalıdır.
 3. Yedekleme planı bunu her gece kendiliğinden yapar.
 
+- **Hızlı yedek**: Çalışan sanal makinenin yalnızca son yedekten beri değişen yerleri okunur. Hangi durumlarda disk baştan okunur, [aşağıda](#bilinmesi-gereken-sınırlar) yazar.
+- **Etikete göre plan**: Plan bütün iş yüklerini, bir projeyi veya bir [etiketi](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) kapsayabilir. Etiketi sonradan alan makine de kendiliğinden plana girer.
 - **Hemen devam etme**: `whiterctl backup restore vault shop --vmid 300 --as-copy --instant --start` makineyi doğrudan yedekten açar, disklerini çalışırken kopyalar.
 - **Denenmiş yedek**: `whiterctl backup test vault shop` veya plandaki deneme seçeneği yedeği dış bağlantısı olmadan açar, sistemin geldiğini görür ve kopyayı siler.
 - **Tek dosya**: `whiterctl backup files` ve `backup get`, hiçbir şey başlatmadan ext2/3/4, FAT ve NTFS içinden dosya alır.
@@ -40,7 +42,7 @@ whiterctl backup add kutu --sftp u123@u123.your-storagebox.de:whiter --port 23 -
 
 ## Bilinmesi gereken sınırlar
 
-- Yalnızca yeni bloklar saklansa da her yedekte diskin tamamı okunur.
+- Yedek deposunda her zaman yalnızca yeni bloklar saklanır. Yalnızca değişen yerlerin **okunması** ise çalışan sanal makineler içindir. Makine yeniden başladıktan, başka sunucuya veya havuza taşındıktan, bir yedek yarıda kaldıktan sonra ve en geç 30 günde bir disk baştan sona okunur. Kapalı makinelerde, konteynerlerde, stack'lerde ve başka kümeye kopyalamada her seferinde böyledir.
 - XFS, Btrfs, ZFS ve şifreli birimlerden tek dosya alınamaz; yedeğin tamamı geri yüklenir.
 - Deneme yalnızca sanal makineleri açar. Konteyner ve stack yedeklerinde her şeyin okunabildiğine bakılır.
 - Koruma süresi, sunucuda root olan birini durduramaz. Bunun için değiştirilemez depo, silmeye izin vermeyen paylaşım veya çekmecedeki bir disk gerekir.

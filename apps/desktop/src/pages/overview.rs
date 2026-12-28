@@ -6,15 +6,16 @@ use std::collections::BTreeSet;
 use iced::widget::{button, column, container, responsive, row, space, text};
 use iced::{Alignment, Border, Color, Length, Padding};
 use whiter_client::{ApiRequest, Method, NodeOverview};
-use whiter_core::{Workload, WorkloadKind, WorkloadStatus};
+use whiter_core::{StoragePoolStatus, Workload, WorkloadKind, WorkloadStatus};
 
 use super::workload::{
-    addresses, cpu_share, first_console, is_down, is_template, kind_name, start, status,
+    addresses, cpu_share, first_console, is_down, is_template, is_up, kind_name, start, status,
     used_memory, view_menu,
 };
 use crate::app::{self, App, Menu, Place};
 use crate::data::Topic;
 use crate::dialogs::Dialog;
+use crate::form::{choice, pick, tick};
 use crate::icons::Icon;
 use crate::shell::{create, menu_item, more, page_head};
 use crate::ui::{GAP, INSET, Kind, RADIUS, Tone, Ui, View, joined, share};
@@ -42,16 +43,27 @@ impl Column {
 pub enum Message {
     Filter(Option<WorkloadKind>),
     Search(String),
+    /// Only those with this tag, or all of them if it is empty.
+    Tag(String),
     Clear,
     Sort(Column),
     /// Hides what is below a host in the sidebar, or shows it again.
     Fold(String),
+    /// Whether several can be selected.
+    Choosing(bool),
+    /// Selects one, or not any more.
+    Pick(u32),
+    /// Exactly these.
+    Choose(Vec<u32>),
 }
 
 #[derive(Default)]
 pub struct Overview {
     filter: Option<WorkloadKind>,
     search: String,
+    tag: String,
+    /// What is selected, while several can be.
+    chosen: Option<BTreeSet<u32>>,
     /// With the highest or the last ones first. Without it the numbers decide.
     order: Option<(Column, bool)>,
     folded: BTreeSet<String>,
@@ -62,9 +74,11 @@ impl Overview {
         match message {
             Message::Filter(filter) => self.filter = filter,
             Message::Search(search) => self.search = search,
+            Message::Tag(tag) => self.tag = tag,
             Message::Clear => {
                 self.filter = None;
                 self.search.clear();
+                self.tag.clear();
             }
             Message::Sort(column) => {
                 let is_down = match self.order {
@@ -78,6 +92,15 @@ impl Overview {
                     self.folded.insert(host);
                 }
             }
+            Message::Choosing(is_on) => self.chosen = is_on.then(BTreeSet::new),
+            Message::Pick(vmid) => {
+                if let Some(chosen) = &mut self.chosen
+                    && !chosen.remove(&vmid)
+                {
+                    chosen.insert(vmid);
+                }
+            }
+            Message::Choose(vmids) => self.chosen = Some(vmids.into_iter().collect()),
         }
     }
 
@@ -92,8 +115,10 @@ impl Overview {
         let is_found = has(&workload.name)
             || has(&workload.node)
             || has(&workload.vmid.to_string())
+            || workload.labels.tags.iter().any(|tag| has(tag))
             || addresses(app, workload).iter().any(|address| has(address));
-        is_kind && is_found
+        let has_tag = self.tag.is_empty() || workload.labels.tags.contains(&self.tag);
+        is_kind && is_found && has_tag
     }
 
     fn sort(&self, app: &App, workloads: &mut [&Workload]) {
@@ -149,11 +174,12 @@ fn view_page(app: &App, width: f32) -> View<'_> {
         actions.push(create(app, Place::Page, new));
     }
     let head = page_head(app, say!(ui, "tab-overview"), Some(about.into()), actions);
-    let below = row![
-        view_hosts(app, nodes),
-        container(view_pools(app)).width(if width >= 900.0 { 320 } else { 250 }),
-    ]
-    .spacing(GAP);
+    let (hosts, pools) = (view_hosts(app, nodes), view_pools(app));
+    let below: View<'_> = if width >= 900.0 {
+        row![hosts, container(pools).width(320)].spacing(GAP).into()
+    } else {
+        column![hosts, pools].spacing(GAP).into()
+    };
     let content = column![
         view_figures(app),
         view_table(app, width),
@@ -491,6 +517,10 @@ const ROW: f32 = 49.0;
 const NODE: f32 = 92.0;
 const ADDRESS: f32 = 116.0;
 const ACTIONS: f32 = 76.0;
+const TICK: f32 = 18.0;
+/// More of them would hide the name.
+const MAX_TAGS: usize = 2;
+const MAX_TAG_CHARS: usize = 14;
 const NAME: Length = Length::FillPortion(6);
 const GAUGE: Length = Length::FillPortion(5);
 /// With less room the addresses are left out.
@@ -508,12 +538,32 @@ fn view_table(app: &App, width: f32) -> View<'_> {
         ("OCI".to_owned(), Some(WorkloadKind::OciCompose)),
     ]
     .map(|(name, kind)| (name, kind == state.filter, send(Message::Filter(kind))));
-    let head = row![
-        ui.title(say!(ui, "workloads")),
-        space::horizontal(),
-        ui.pills(kinds.into()),
-    ]
-    .align_y(Alignment::Center);
+    let mut head = row![ui.title(say!(ui, "workloads")), space::horizontal()]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    let known = app.data.tags();
+    if !known.is_empty() || !state.tag.is_empty() {
+        let mut tags = vec![choice("", say!(ui, "tags-all"))];
+        tags.extend(known.into_iter().map(|tag| choice(tag.clone(), tag)));
+        let current = tags.iter().find(|one| one.value == state.tag).cloned();
+        let known = tags.clone();
+        let list = pick(ui, &tags, current, move |at| {
+            let tag = known.get(at).map(|one| one.value.clone());
+            app::Message::Overview(Message::Tag(tag.unwrap_or_default()))
+        });
+        head = head.push(container(list).width(150));
+    }
+    head = head.push(ui.pills(kinds.into()));
+    if app.can_operate() {
+        let is_choosing = state.chosen.is_some();
+        let (icon, label) = if is_choosing {
+            (Icon::X, say!(ui, "close"))
+        } else {
+            (Icon::ListChecks, say!(ui, "select-many"))
+        };
+        let choose = send(Message::Choosing(!is_choosing));
+        head = head.push(ui.secondary(icon, label, choose));
+    }
 
     let all = app.data.workloads.all().iter();
     let mut shown: Vec<&Workload> = all
@@ -528,7 +578,8 @@ fn view_table(app: &App, width: f32) -> View<'_> {
     }
     if shown.is_empty() {
         let is_known = app.data.workloads.value.is_some();
-        let is_filtered = state.filter.is_some() || !state.search.is_empty();
+        let is_filtered =
+            state.filter.is_some() || !state.search.is_empty() || !state.tag.is_empty();
         let nothing = match (is_known, is_filtered) {
             (false, _) => ui.empty(Icon::Loader, say!(ui, "loading")),
             (true, false) => ui.empty(Icon::Server, say!(ui, "workloads-empty")),
@@ -544,6 +595,9 @@ fn view_table(app: &App, width: f32) -> View<'_> {
             .card(table.push(ui.line()).push(nothing))
             .padding(1)
             .into();
+    }
+    if let Some(chosen) = &state.chosen {
+        table = table.push(ui.line()).push(view_choice(app, chosen, &shown));
     }
     table = table.push(view_columns(app, has_address));
     let last = shown.len().saturating_sub(1);
@@ -575,19 +629,32 @@ fn view_columns(app: &App, has_address: bool) -> View<'_> {
             .on_press(app::Message::Overview(Message::Sort(column)))
             .into()
     };
-    let mut cells = vec![
+    let mut cells = Vec::new();
+    if app.overview.chosen.is_some() {
+        cells.push((TICK.into(), space::horizontal().into()));
+    }
+    cells.extend([
         (NAME, name(Column::Name, say!(ui, "name"))),
         (STATE.into(), name(Column::State, say!(ui, "state"))),
         (NODE.into(), name(Column::Node, say!(ui, "node"))),
         (GAUGE, name(Column::Cpu, say!(ui, "processor"))),
         (GAUGE, name(Column::Memory, say!(ui, "memory"))),
-    ];
+    ]);
     if has_address {
         let address = name(Column::Address, say!(ui, "address"));
         cells.push((ADDRESS.into(), address));
     }
     cells.push((ACTIONS.into(), space::horizontal().into()));
     view_names(ui, cells)
+}
+
+/// The page of the workload has the whole tag.
+fn shortened(tag: &str) -> String {
+    if tag.chars().count() <= MAX_TAG_CHARS {
+        return tag.to_owned();
+    }
+    let start: String = tag.chars().take(MAX_TAG_CHARS - 1).collect();
+    format!("{}…", start.trim_end())
 }
 
 fn view_line<'a>(
@@ -603,11 +670,22 @@ fn view_line<'a>(
         kind_name(workload.kind),
         &workload.project_id,
     ]);
-    let about = column![
+    let mut name = row![
         ui.name(workload.name.as_str())
-            .wrapping(text::Wrapping::None),
-        ui.small(about).wrapping(text::Wrapping::None),
-    ];
+            .wrapping(text::Wrapping::None)
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    let tags = &workload.labels.tags;
+    // Without a column for the address there is not much room for the names either.
+    let most = if has_address { MAX_TAGS } else { 1 };
+    for tag in tags.iter().take(most) {
+        name = name.push(ui.tag(shortened(tag)));
+    }
+    if tags.len() > most {
+        name = name.push(ui.small(format!("+{}", tags.len() - most)));
+    }
+    let about = column![name, ui.small(about).wrapping(text::Wrapping::None)];
     let nothing = || ui.small("–").into();
     let cpu = cpu_share(app, workload)
         .map_or_else(nothing, |cpu| view_gauge(ui, cpu, ui.percent(cpu * 100.0)));
@@ -626,13 +704,22 @@ fn view_line<'a>(
         }
     }
     let actions = actions.push(view_menu(app, workload, Kind::Ghost));
-    let mut cells = vec![
+    let vmid = workload.vmid;
+    let chosen = app.overview.chosen.as_ref();
+    let is_chosen = chosen.is_some_and(|chosen| chosen.contains(&vmid));
+    let pick = move || app::Message::Overview(Message::Pick(vmid));
+    let mut cells = Vec::new();
+    if chosen.is_some() {
+        let tick = tick(ui, String::new(), is_chosen, move |_| pick());
+        cells.push((TICK.into(), tick));
+    }
+    cells.extend([
         (NAME, about.into()),
         (STATE.into(), ui.state(tone, state)),
         (NODE.into(), ui.body(workload.node.as_str()).into()),
         (GAUGE, cpu),
         (GAUGE, memory),
-    ];
+    ]);
     if has_address {
         let address = addresses(app, workload).into_iter().next();
         let address = address.map_or_else(nothing, |address| ui.body(address).into());
@@ -647,7 +734,9 @@ fn view_line<'a>(
         .width(Length::Fill)
         .style(move |_, status| {
             let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let fill = if is_hot {
+            let fill = if is_chosen {
+                tokens.pressed
+            } else if is_hot {
                 tokens.elevated
             } else {
                 Color::TRANSPARENT
@@ -658,11 +747,122 @@ fn view_line<'a>(
                 ..button::Style::default()
             }
         })
-        .on_press(app::Message::Select(workload.vmid))
+        .on_press(if chosen.is_some() {
+            pick()
+        } else {
+            app::Message::Select(vmid)
+        })
         .into()
 }
 
+/// How many are selected, and what can be done with them. What cannot be seen is not changed.
+fn view_choice<'a>(app: &'a App, chosen: &BTreeSet<u32>, shown: &[&Workload]) -> View<'a> {
+    let ui = app.ui();
+    let picked = shown.iter().filter(|one| chosen.contains(&one.vmid));
+    let picked: Vec<&&Workload> = picked.collect();
+    let is_all = picked.len() == shown.len();
+    let all: Vec<u32> = if is_all {
+        Vec::new()
+    } else {
+        shown.iter().map(|one| one.vmid).collect()
+    };
+    let tick = tick(ui, say!(ui, "select-all"), is_all, move |_| {
+        app::Message::Overview(Message::Choose(all.clone()))
+    });
+    let count = say!(ui, "many-selected", count = picked.len());
+    let count = ui.name(count).wrapping(text::Wrapping::None);
+    let mut line = row![tick, count, space::horizontal()]
+        .spacing(8)
+        .align_y(Alignment::Center);
+
+    type Fits = fn(&Workload) -> bool;
+    type Ask = fn(Vec<u32>) -> Dialog;
+    let fits = |fits: Fits| {
+        let fitting = picked.iter().filter(|one| fits(one));
+        fitting.map(|one| one.vmid).collect::<Vec<u32>>()
+    };
+    let label = |name: String, count: usize| {
+        if count == 0 || count == picked.len() {
+            name
+        } else {
+            format!("{name} ({count})")
+        }
+    };
+    let startable = picked.iter().filter(|one| can_start(one));
+    let startable: Vec<_> = startable
+        .map(|one| (one.name.clone(), start_call(one)))
+        .collect();
+    let name = label(say!(ui, "start"), startable.len());
+    let start = (!startable.is_empty()).then(|| {
+        let operation = Operation::each(say!(ui, "many-start"), startable, false);
+        app::Message::Run(operation)
+    });
+    line = line.push(ui.button(Some(Icon::Play), name, Kind::Secondary, start));
+    let actions: [(Icon, String, Fits, Ask); 4] = [
+        (Icon::Power, say!(ui, "stop"), can_stop, Dialog::StopMany),
+        (
+            Icon::Camera,
+            say!(ui, "snapshot"),
+            is_real,
+            Dialog::SnapshotMany,
+        ),
+        (
+            Icon::Archive,
+            say!(ui, "back-up"),
+            is_real,
+            Dialog::BackUpMany,
+        ),
+        (Icon::Tag, say!(ui, "tags"), |_| true, Dialog::LabelMany),
+    ];
+    for (icon, name, can, ask) in actions {
+        let vmids = fits(can);
+        let name = label(name, vmids.len());
+        let message = (!vmids.is_empty()).then(|| app::Message::Ask(ask(vmids)));
+        line = line.push(ui.button(Some(icon), name, Kind::Secondary, message));
+    }
+    let inset = Padding::from([10.0, INSET - 1.0]).right(11);
+    container(line).padding(inset).into()
+}
+
+fn is_real(workload: &Workload) -> bool {
+    !is_template(workload)
+}
+
+fn can_start(workload: &Workload) -> bool {
+    is_real(workload) && is_down(workload)
+}
+
+fn can_stop(workload: &Workload) -> bool {
+    is_real(workload) && is_up(workload) && workload.status != WorkloadStatus::Migrating
+}
+
+fn start_call(workload: &Workload) -> Call {
+    let path = ["workloads", &workload.vmid.to_string(), "start"];
+    Call::Plain(ApiRequest::new(Method::POST, &path))
+}
+
 // Storage
+
+/// From here on people get a notice.
+const SOON: u32 = 14;
+
+/// When it will be full if it goes on like this, and whether that is soon. Nothing if there are
+/// more important things to know.
+fn forecast(ui: Ui<'_>, pool: &StoragePoolStatus) -> Option<(String, bool)> {
+    let forecast = pool.forecast?;
+    let Some(days) = forecast.full_in_days else {
+        // Less than that is only noise.
+        let is_growing = forecast.bytes_per_day > i64::try_from(pool.total_bytes / 100_000).ok()?;
+        let size = ui.bytes(forecast.bytes_per_day.unsigned_abs());
+        return is_growing.then(|| (say!(ui, "forecast-growing", size = size), false));
+    };
+    let words = if days == 0 {
+        say!(ui, "forecast-today")
+    } else {
+        say!(ui, "forecast-full", days = days)
+    };
+    Some((words, days <= SOON))
+}
 
 fn view_pools(app: &App) -> View<'_> {
     let ui = app.ui();
@@ -675,7 +875,20 @@ fn view_pools(app: &App) -> View<'_> {
         let used = pool.total_bytes.saturating_sub(pool.available_bytes);
         let taken = share(used as f64, pool.total_bytes as f64);
         let amount = format!("{} / {}", ui.bytes(used), ui.bytes(pool.total_bytes));
-        ui.meter(pool.name.clone(), amount, taken)
+        let meter = ui.meter(pool.name.clone(), amount, taken);
+        match forecast(ui, pool) {
+            Some((words, is_soon)) => {
+                let color = if is_soon {
+                    ui.tokens.warn
+                } else {
+                    ui.tokens.muted
+                };
+                column![meter, ui.small(words).color(color)]
+                    .spacing(6)
+                    .into()
+            }
+            None => meter,
+        }
     });
     let content: View<'_> = match (&slot.error, slot.all().is_empty()) {
         (Some(error), true) => ui.small(error.as_str()).into(),
@@ -704,6 +917,12 @@ pub fn maintenance(ui: Ui<'_>, node: &str, enabled: bool) -> app::Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_tags_are_cut() {
+        assert_eq!(shortened("veritabanı"), "veritabanı");
+        assert_eq!(shortened("muhasebe programı"), "muhasebe prog…");
+    }
 
     #[test]
     fn workloads_are_sorted_and_filtered() {
@@ -735,6 +954,20 @@ mod tests {
         assert!(names(&state).is_empty());
         state.update(Message::Clear);
         assert_eq!(names(&state).len(), up.len());
+        state.update(Message::Tag("iş".to_owned()));
+        // They are still sorted by name, the last one first.
+        assert_eq!(names(&state), ["win11-desk", "web-01", "db-primary"]);
+        state.update(Message::Clear);
+        state.update(Message::Search("veritabanı".to_owned()));
+        assert_eq!(names(&state), ["db-primary"]);
+        state.update(Message::Clear);
+        // Nothing is selected before someone wants to select several.
+        state.update(Message::Pick(100));
+        assert!(state.chosen.is_none());
+        state.update(Message::Choosing(true));
+        state.update(Message::Choose(vec![100, 101]));
+        state.update(Message::Pick(100));
+        assert_eq!(state.chosen, Some(BTreeSet::from([101])));
         state.update(Message::Fold("pve-01".to_owned()));
         assert!(state.is_folded("pve-01"));
     }

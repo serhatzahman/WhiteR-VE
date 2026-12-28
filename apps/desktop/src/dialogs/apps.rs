@@ -136,17 +136,34 @@ impl Maker<'_> {
         let ui = self.ui;
         let workload = self.workload(vmid)?;
         let title = say!(ui, "app-update-title", name = workload.name);
-        let path = ["workloads", &vmid.to_string(), "update"];
-        let request = ApiRequest::new(Method::POST, &path);
-        let operation = Operation::new(title.clone(), Call::Plain(request));
-        let build = move |_: &Form| run(operation.clone());
+        let job = title.clone();
+        let build = move |form: &Form| {
+            let path = ["workloads", &vmid.to_string(), "update"];
+            let body = object([("safe", form.is_on("safe").into())]);
+            let request = ApiRequest::new(Method::POST, &path).body(body);
+            let operation = Operation::new(job.clone(), Call::Plain(request));
+            run(operation
+                .outdates(&[Topic::AppUpdates])
+                .summed_up(describe_update))
+        };
+        let safe = Field::toggle("safe", say!(ui, "app-update-safe"), true);
+        let fields = vec![safe.hint(say!(ui, "app-update-safe-hint"))];
         let form = Form::new(
             Icon::RefreshCw,
             title,
             say!(ui, "app-update"),
-            Vec::new(),
+            fields,
             build,
         );
         Some(form.note(Tone::Accent, say!(ui, "app-update-note")))
+    }
+}
+
+/// A snapshot that could not be deleted needs room until someone does it.
+fn describe_update(text: &crate::i18n::Translator, answer: &Value) -> String {
+    if answer.get("kept_snapshot").is_some_and(Value::is_string) {
+        text.get(crate::key!("app-snapshot-kept"))
+    } else {
+        text.get(crate::key!("job-done"))
     }
 }

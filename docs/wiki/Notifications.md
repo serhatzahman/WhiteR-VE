@@ -7,10 +7,11 @@ WhiteR VE tells you when something goes wrong: on the phone, in the desktop app,
 | You hear about | |
 | --- | --- |
 | Hosts | A host does not answer any more, or answers again |
-| Disks and storage | A disk reports that it is failing, a storage pool is not available |
+| Disks and storage | A disk reports that it is failing, a storage pool is not available or [will be full within 14 days](Storage-and-Imports.md#when-will-it-be-full) |
 | Power | The [power has failed](Power-Failures.md), is back, or the host shuts down |
 | Alert rules | Processor, temperature, or used storage has been above your limit for long enough, and when it is normal again |
 | Workloads | Something that should run has stopped and could not be started again |
+| Applications | There is a [newer version](Apps.md#updating), or an update did not work and was taken back |
 | Backups | A planned backup, its copy to the second repository, or its test has failed |
 | Approvals | Somebody waits for you |
 | Cluster | Anything else that needs a person |

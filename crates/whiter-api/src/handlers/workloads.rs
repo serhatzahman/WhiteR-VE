@@ -13,8 +13,8 @@ use tracing::{error, warn};
 use uuid::Uuid;
 use whiter_core::{
     CloneSource, CoreError, CoreResult, CpuModel, DynamicMemory, Firewall, Firmware, GuestOs,
-    GuestProvisioning, MemorySpec, NetworkPolicy, StackSecrets, StopMode, VmConfig, Workload,
-    WorkloadKind, WorkloadStatus, validate_workload,
+    GuestProvisioning, Labels, MemorySpec, NetworkPolicy, StackSecrets, StopMode, VmConfig,
+    Workload, WorkloadChange, WorkloadKind, WorkloadStatus, validate_workload,
 };
 
 use crate::AppState;
@@ -274,6 +274,8 @@ pub(crate) struct CreateWorkloadRequest {
     /// First-boot configuration of the guest.
     #[serde(default)]
     provisioning: Option<ProvisioningRequest>,
+    #[serde(default)]
+    labels: Labels,
 }
 
 /// Hardware of a new VM. The server assigns device ids and MAC addresses.
@@ -356,6 +358,7 @@ pub(crate) async fn create(
             traffic: None,
         },
         migration: None,
+        labels: req.labels.tidied(),
         revision: 0,
     };
     // Validate first so that no unchecked input reaches the audit log.
@@ -520,6 +523,30 @@ async fn forget_rules(state: &AppState, workload: &Workload) {
     }
 }
 
+/// Replaces the tags and notes. They are not part of the machine, so also those of templates and
+/// isolated workloads can change.
+pub(crate) async fn put_labels(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(vmid): Path<u32>,
+    Json(labels): Json<Labels>,
+) -> Result<Json<Workload>, ApiError> {
+    const ACTION: &str = "workload.labels";
+    let labels = labels.tidied();
+    labels.validate()?;
+    detached(async move {
+        let (_guard, workload) = lock_operable(&state, &auth, vmid, ACTION).await?;
+        let target = audit_target(&workload);
+        let scope = AuditScope::begin(&state, &auth, &workload.project_id, ACTION, &target)?;
+        let change = WorkloadChange::Labels(labels);
+        let stored = state
+            .store
+            .update_workload(vmid, workload.id, workload.revision, change);
+        scope.finish(stored.map_err(ApiError::from)).map(Json)
+    })
+    .await
+}
+
 #[derive(Deserialize, Default)]
 pub(crate) struct JitQuery {
     #[serde(default)]
@@ -623,6 +650,7 @@ async fn stop_and_delete(state: &AppState, workload: Workload) -> Result<Workloa
     state.hypervisor.delete_workload(vmid, id).await?;
     state.runtime.disk_moves.forget_workload(id);
     state.forget_policy(id)?;
+    state.forget_app_updates(&workload)?;
     let removed = state
         .store
         .delete_workload_if(vmid, id, &workload.project_id)?;

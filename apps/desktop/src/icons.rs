@@ -110,6 +110,7 @@ icons! {
     ShieldCheck = "shield-check",
     Store = "store",
     Sun = "sun",
+    Tag = "tag",
     Terminal = "terminal",
     Trash2 = "trash-2",
     TriangleAlert = "triangle-alert",

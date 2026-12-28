@@ -1,5 +1,6 @@
 //! What the hosts and workloads used in the past.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
@@ -9,7 +10,10 @@ use serde::Deserialize;
 use tracing::warn;
 use uuid::Uuid;
 use whiter_core::history::condense;
-use whiter_core::{CoreResult, HOST_SERIES, HistoryPoint, HistoryRange, HistoryView, NodeStatus};
+use whiter_core::{
+    CoreResult, HOST_SERIES, History, HistoryPoint, HistoryRange, HistoryView, NodeStatus,
+    StorageForecast, StoragePoolStatus, pool_series,
+};
 
 use crate::AppState;
 use crate::auth::AuthContext;
@@ -54,16 +58,25 @@ impl AppState {
             );
             is_over |= history.note(&workload.id.to_string(), &point);
         }
+        for pool in status.pools.iter().filter(|pool| pool.online) {
+            let point = HistoryPoint::of_storage(at, pool.used_bytes());
+            is_over |= history.note(&pool_series(&pool.name), &point);
+        }
         if is_over {
             let is_due = self.runtime.is_history_untidy(at, TIDY_SECS);
             let known: Vec<Uuid> = workloads.iter().map(|workload| workload.id).collect();
             let history = Arc::clone(history);
+            let (state, pools) = (self.clone(), status.pools.clone());
             tokio::task::spawn_blocking(move || {
                 let is_known = |series: &str| {
-                    series == HOST_SERIES || known.iter().any(|id| series == id.to_string())
+                    series == HOST_SERIES
+                        || known.iter().any(|id| series == id.to_string())
+                        || pools.iter().any(|pool| series == pool_series(&pool.name))
                 };
                 let result = history.save().and_then(|()| match is_due {
-                    true => history.tidy(at, is_known),
+                    true => history
+                        .tidy(at, is_known)
+                        .and_then(|()| state.foresee(&history, &pools, at)),
                     false => Ok(()),
                 });
                 if let Err(err) = result {
@@ -72,6 +85,27 @@ impl AppState {
             });
         }
         Ok(())
+    }
+
+    /// Looks ahead for every pool, and tells people about those that will soon be full.
+    fn foresee(&self, history: &History, pools: &[StoragePoolStatus], at: u64) -> CoreResult<()> {
+        let mut forecasts = BTreeMap::new();
+        for pool in pools.iter().filter(|pool| pool.online) {
+            let past = history.view(&pool_series(&pool.name), HistoryRange::Month, at)?;
+            if let Some(forecast) = StorageForecast::new(past.points, pool.available_bytes) {
+                forecasts.insert(pool.name.clone(), forecast);
+            }
+        }
+        self.runtime.note_forecasts(forecasts);
+        let mut pools = pools.to_vec();
+        self.add_forecasts(&mut pools);
+        self.check_forecasts(&pools)
+    }
+
+    pub(crate) fn add_forecasts(&self, pools: &mut [StoragePoolStatus]) {
+        for pool in pools {
+            pool.forecast = self.runtime.forecast(&pool.name);
+        }
     }
 
     async fn history_of(
@@ -105,6 +139,23 @@ pub(crate) async fn of_host(
 ) -> Result<Json<HistoryView>, ApiError> {
     auth.require_admin()?;
     let view = state.history_of(HOST_SERIES.to_owned(), query.range);
+    Ok(Json(view.await?))
+}
+
+/// What a storage pool of this host contained. Everybody may see how full it is, so this too.
+pub(crate) async fn of_pool(
+    State(state): State<AppState>,
+    _auth: AuthContext,
+    Path(name): Path<String>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<HistoryView>, ApiError> {
+    let pools = state.hypervisor.storage_pools().await?;
+    if !pools.iter().any(|pool| pool.name == name) {
+        return Err(ApiError::NotFound(
+            "there is no such storage pool".to_owned(),
+        ));
+    }
+    let view = state.history_of(pool_series(&name), query.range);
     Ok(Json(view.await?))
 }
 

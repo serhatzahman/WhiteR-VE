@@ -872,6 +872,15 @@ pub struct StoragePoolStatus {
     /// Other hosts with a pool of this name see the same content.
     #[serde(default)]
     pub shared: bool,
+    /// Known after a few days, on hosts that keep a history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<crate::StorageForecast>,
+}
+
+impl StoragePoolStatus {
+    pub fn used_bytes(&self) -> u64 {
+        self.total_bytes.saturating_sub(self.available_bytes)
+    }
 }
 
 /// What a storage pool can do, measured with `fio` past all caches of the host.
@@ -939,6 +948,7 @@ mod tests {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         }
     }

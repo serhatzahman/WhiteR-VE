@@ -104,6 +104,20 @@ fn describe(ui: Ui<'_>, what: &NoticeKind) -> (String, Option<String>) {
             host = node.as_str(),
             name = pool.as_str()
         ),
+        NoticeKind::StorageFilling { node, pool, days } => say!(
+            ui,
+            "notice-storage-filling",
+            host = node.as_str(),
+            name = pool.as_str(),
+            days = days
+        ),
+        NoticeKind::AppUpdate { name, .. } => {
+            say!(ui, "notice-app-update", name = name.as_str())
+        }
+        NoticeKind::UpdateUndone { name, reason, .. } => {
+            let title = say!(ui, "notice-update-undone", name = name.as_str());
+            return (title, Some(reason.clone()));
+        }
         NoticeKind::WorkloadDown { name, .. } => {
             say!(ui, "notice-workload-down", name = name.as_str())
         }

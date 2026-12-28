@@ -237,6 +237,38 @@ impl AppState {
         Ok(())
     }
 
+    /// Tells people in time about pools that will be full, and again only after there was enough
+    /// room for a while.
+    pub(crate) fn check_forecasts(&self, pools: &[StoragePoolStatus]) -> CoreResult<()> {
+        const SOON: u32 = 14;
+        const NOT_SOON: u32 = 21;
+        let prefix = format!("filling/{}/", self.node);
+        for pool in pools {
+            let Some(forecast) = pool.forecast else {
+                continue;
+            };
+            // Every host sees a shared one, but it is only one pool.
+            let condition = match pool.shared {
+                true => format!("filling/*/{}", pool.name),
+                false => format!("{prefix}{}", pool.name),
+            };
+            match forecast.full_in_days {
+                Some(days @ ..=SOON) => {
+                    let (node, name) = (self.node.clone(), pool.name.clone());
+                    let what = NoticeKind::StorageFilling {
+                        node,
+                        pool: name,
+                        days,
+                    };
+                    self.begin_condition(&condition, "*", &what)?;
+                }
+                Some(..=NOT_SOON) => {}
+                _ => self.end_condition(&condition, "*", None)?,
+            }
+        }
+        self.forget_conditions(&prefix, |name| pools.iter().any(|pool| pool.name == name))
+    }
+
     /// Whether a host answers. Only the leader decides that.
     pub(crate) fn note_host(&self, name: &str, is_there: bool) -> CoreResult<()> {
         let (condition, node) = (format!("host/{name}"), name.to_owned());

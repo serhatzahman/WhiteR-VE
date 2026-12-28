@@ -399,7 +399,7 @@
     <string name="apps_size">%1$s bellek, %2$d GB disk</string>
     <string name="apps_install">Kur</string>
     <string name="apps_update">Güncelle</string>
-    <string name="apps_update_hint">En yeni imajlar indirilir ve servisler onlarla yeniden başlar. Veriler kalır. Önce yedek alın: uygulamalar güncellenirken verilerini değiştirir.</string>
+    <string name="apps_update_hint">En yeni imajlar indirilir ve servisler onlarla yeniden başlar. Veriler kalır.</string>
     <string name="apps_disk_hint">Sonradan büyütülebilir ama küçültülemez.</string>
     <string name="apps_password_hint">Kendiniz belirleyin. Kasada saklanır.</string>
     <string name="apps_must_accept">Önce bunu kabul etmeniz gerekir</string>
@@ -608,4 +608,36 @@
     <string name="job_mail">E-posta ayarları</string>
     <string name="job_ups">UPS ayarları</string>
     <string name="notice_charge">Akü %1$s</string>
+    <plurals name="notice_storage_filling">
+        <item quantity="one">%1$s: %2$s depolama havuzu yaklaşık %3$d gün içinde dolacak</item>
+        <item quantity="other">%1$s: %2$s depolama havuzu yaklaşık %3$d gün içinde dolacak</item>
+    </plurals>
+    <string name="notice_app_update">%1$s için güncelleme var</string>
+    <string name="notice_update_undone">%1$s güncellemesi çalışmadı ve geri alındı</string>
+    <string name="forecast_today">Bu hızla bir gün içinde dolar</string>
+    <plurals name="forecast_full">
+        <item quantity="one">Bu hızla yaklaşık %1$d gün içinde dolar</item>
+        <item quantity="other">Bu hızla yaklaşık %1$d gün içinde dolar</item>
+    </plurals>
+    <string name="forecast_growing">Günde yaklaşık %1$s artıyor, bir yıl içinde dolmaz</string>
+    <string name="labels">Etiketler ve notlar</string>
+    <string name="labels_empty">Henüz not yok</string>
+    <string name="job_labels">%1$s: etiketler ve notlar</string>
+    <string name="tags">Etiketler</string>
+    <string name="tags_hint">Virgülle ayırın, örneğin: ev, iş</string>
+    <string name="tags_known">Virgülle ayırın. Kullanılanlar: %1$s</string>
+    <string name="tags_wrong">En çok 16 etiket, her biri en çok 32 harf, rakam, boşluk, nokta, tire veya alt çizgi. Harf ya da rakamla başlayıp bitmeli.</string>
+    <string name="notes">Notlar</string>
+    <string name="notes_hint">Örneğin ne işe yaradığı ve kimin kullandığı. Parola yazmayın.</string>
+    <string name="many_with">%1$s etiketli hepsi</string>
+    <string name="many_start">%1$s etiketlileri başlat</string>
+    <string name="many_stop">%1$s etiketlileri durdur</string>
+    <string name="many_stop_note">%1$s düzgünce kapatılır. Onay gerekiyorsa her biri için ayrı istek açılır.</string>
+    <string name="many_snapshot">%1$s etiketlilerin anlık görüntüsünü al</string>
+    <string name="many_back_up">%1$s etiketlileri yedekle</string>
+    <string name="many_one_by_one">Sırayla yapılır. Bitene kadar uygulamayı kapatmayın.</string>
+    <string name="apps_new_version">Yeni sürüm var</string>
+    <string name="apps_newer">Yeni sürümü olanlar: %1$s</string>
+    <string name="apps_update_safe">Çalışmazsa kendiliğinden geri dön</string>
+    <string name="apps_update_safe_hint">Güncellemeden önce anlık görüntü alınır. Servisler üç dakika içinde ayağa kalkmazsa eski hâline döner; o dakikalarda yazılanlar kaybolur.</string>
 </resources>

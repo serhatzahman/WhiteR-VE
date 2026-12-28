@@ -19,6 +19,11 @@ use crate::{CoreError, CoreResult};
 /// What is stored about the host itself.
 pub const HOST_SERIES: &str = "host";
 
+/// What is stored about a storage pool. Names of pools contain no slash.
+pub fn pool_series(pool: &str) -> String {
+    format!("pool/{pool}")
+}
+
 /// Series, level, and when the time that a point covers began.
 type Key = (&'static str, u8, u64);
 const POINTS: TableDefinition<Key, &[u8]> = TableDefinition::new("points");
@@ -26,7 +31,7 @@ const POINTS: TableDefinition<Key, &[u8]> = TableDefinition::new("points");
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
-const FIELDS: usize = 8;
+const FIELDS: usize = 9;
 
 struct Level {
     /// Seconds that a point covers. A multiple of the one of the level before.
@@ -155,6 +160,9 @@ pub struct HistoryPoint {
     pub net_sent: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watts: Option<f32>,
+    /// What a storage pool contains, in GiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_gib: Option<f32>,
 }
 
 impl HistoryPoint {
@@ -176,6 +184,17 @@ impl HistoryPoint {
             net_received: rate(|traffic| traffic.net_received),
             net_sent: rate(|traffic| traffic.net_sent),
             watts,
+            storage_gib: None,
+        }
+    }
+
+    /// Of a storage pool.
+    pub fn of_storage(at: u64, used_bytes: u64) -> Self {
+        const GIB: f64 = (1u64 << 30) as f64;
+        Self {
+            at,
+            storage_gib: Some((used_bytes as f64 / GIB) as f32),
+            ..Self::default()
         }
     }
 
@@ -189,6 +208,7 @@ impl HistoryPoint {
             self.net_received,
             self.net_sent,
             self.watts,
+            self.storage_gib,
         ]
     }
 
@@ -202,6 +222,7 @@ impl HistoryPoint {
             net_received,
             net_sent,
             watts,
+            storage_gib,
         ] = values;
         Self {
             at,
@@ -213,6 +234,7 @@ impl HistoryPoint {
             net_received,
             net_sent,
             watts,
+            storage_gib,
         }
     }
 
@@ -510,6 +532,7 @@ mod tests {
             net_received: Some(0.0),
             net_sent: Some(0.0),
             watts: None,
+            storage_gib: None,
         };
         assert_eq!(hour.points.last(), Some(&expected));
 

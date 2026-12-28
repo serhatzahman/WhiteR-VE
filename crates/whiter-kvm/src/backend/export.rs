@@ -3,19 +3,25 @@
 //! While the VM runs, QEMU saves every block to a scratch image before the guest overwrites it.
 //! The scratch images together with the disks behind them then look like the disks did in the
 //! beginning. The guest neither waits for the reader nor notices anything.
+//!
+//! From one export to the next, QEMU can also note which parts the guest writes to, so that only
+//! those have to be read. It does so in its memory: when the VM stops, the notes are gone, and
+//! nobody can take old ones for current ones.
 
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tracing::{debug, warn};
 use uuid::Uuid;
 use whiter_core::json::object;
-use whiter_core::{BoxedDisk, CoreError, CoreResult, MigrationOffer, Workload};
+use whiter_core::{BoxedDisk, CoreError, CoreResult, ExportMarks, MigrationOffer, Workload};
 use whiter_storage::arrival::read_host_files;
 use whiter_storage::process::{remove_file, run};
-use whiter_storage::{Exporter, KEY_SECRET, NbdClient, path_text};
+use whiter_storage::{Exporter, KEY_SECRET, NbdClient, marked_ranges, path_text};
 
 use super::migration::{FILES, connect, hypervisor_error};
 use super::{JOB_TIMEOUT, KvmBackend, QmpSession, Vm, agent, volume_name};
@@ -23,6 +29,13 @@ use crate::command::node_name;
 use crate::qmp::QmpError;
 
 const JOB_PREFIX: &str = "export.";
+/// Dirty bitmap with what has changed since an earlier export. Only there during an export.
+const CHANGES: &str = "changes";
+const MARK_PREFIX: &str = "mark.";
+/// Bytes that one bit stands for, as many as the pieces that copies are made of.
+const MARK_GRANULARITY: u32 = 4 * 1024 * 1024;
+/// Every plan with another destination needs one. Those of deleted plans are never used again.
+const MAX_MARKS: usize = 8;
 const POLL: Duration = Duration::from_millis(50);
 
 fn job_id(disk: &str) -> String {
@@ -34,7 +47,115 @@ fn scratch_node(disk: &str) -> String {
     format!("then.{disk}")
 }
 
+/// Name of the bitmap that collects changes from now on. In the order of time.
+fn mark_name(mark: Uuid) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let millis = now.map_or(0, |now| now.as_millis());
+    format!("{MARK_PREFIX}{millis:015}.{mark}")
+}
+
+fn mark_of(bitmap: &str) -> Option<Uuid> {
+    let (_, mark) = bitmap.strip_prefix(MARK_PREFIX)?.split_once('.')?;
+    mark.parse().ok()
+}
+
+/// Names of the bitmaps of each node.
+fn bitmaps_of(nodes: &Value) -> HashMap<String, Vec<String>> {
+    let text = |value: &Value, key: &str| value.get(key)?.as_str().map(str::to_owned);
+    let nodes = nodes.as_array().into_iter().flatten();
+    nodes
+        .filter_map(|node| {
+            let bitmaps = node.get("dirty-bitmaps")?.as_array()?.iter();
+            let mut names: Vec<String> = bitmaps.filter_map(|known| text(known, "name")).collect();
+            names.sort_unstable();
+            Some((text(node, "node-name")?, names))
+        })
+        .collect()
+}
+
+fn action(kind: &str, data: Value) -> Value {
+    object([("type", Value::from(kind)), ("data", data)])
+}
+
+fn bitmap_at(node: &str, name: &str) -> Value {
+    object([("node", Value::from(node)), ("name", Value::from(name))])
+}
+
+/// Changes of the bitmaps of a disk that belong to the moment of the export. Also returns whether
+/// it will be known what has changed.
+fn mark_actions(node: &str, known: &[String], marks: &ExportMarks) -> (Vec<Value>, bool) {
+    let granularity = ("granularity", Value::from(MARK_GRANULARITY));
+    let mut actions = Vec::new();
+    let since = marks.since.and_then(|since| {
+        let mut known = known.iter();
+        known.find(|bitmap| mark_of(bitmap) == Some(since))
+    });
+    if let Some(since) = since {
+        let changes = object([
+            ("node", Value::from(node)),
+            ("name", Value::from(CHANGES)),
+            ("disabled", Value::from(true)),
+            granularity.clone(),
+        ]);
+        actions.push(action("block-dirty-bitmap-add", changes));
+        let merge = object([
+            ("node", Value::from(node)),
+            ("target", Value::from(CHANGES)),
+            ("bitmaps", Value::from(vec![since.as_str()])),
+        ]);
+        actions.push(action("block-dirty-bitmap-merge", merge));
+    }
+    if let Some(mark) = marks.mark {
+        let mark = object([
+            ("node", Value::from(node)),
+            ("name", Value::from(mark_name(mark))),
+            granularity,
+        ]);
+        actions.push(action("block-dirty-bitmap-add", mark));
+    }
+    (actions, since.is_some())
+}
+
+/// Whether a bitmap or its node is not there any more.
+fn is_gone(description: &str) -> bool {
+    description.contains("not found") || description.contains("annot find")
+}
+
 impl QmpSession<'_> {
+    async fn bitmaps(&mut self) -> CoreResult<HashMap<String, Vec<String>>> {
+        Ok(bitmaps_of(&self.query("query-named-block-nodes").await?))
+    }
+
+    async fn remove_bitmap(&mut self, node: &str, name: &str) -> CoreResult<()> {
+        let deadline = Instant::now() + JOB_TIMEOUT;
+        loop {
+            let removed = self
+                .command("block-dirty-bitmap-remove", bitmap_at(node, name))
+                .await;
+            match removed {
+                Ok(_) => return Ok(()),
+                Err(QmpError::Rejected { description, .. }) if is_gone(&description) => {
+                    return Ok(());
+                }
+                // Its last readers are still about to end.
+                Err(QmpError::Rejected { .. }) if Instant::now() < deadline => {
+                    tokio::time::sleep(POLL).await;
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+    }
+
+    /// Removes the bitmaps for which `is_unwanted` is true.
+    async fn remove_bitmaps(&mut self, is_unwanted: impl Fn(&str) -> bool) -> CoreResult<()> {
+        for (node, names) in self.bitmaps().await? {
+            for name in names.iter().filter(|name| is_unwanted(name)) {
+                self.remove_bitmap(&node, name).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Ids and states of the jobs that save old blocks.
     async fn export_jobs(&mut self) -> CoreResult<Vec<(String, String)>> {
         let jobs = self.query("query-jobs").await?;
@@ -98,6 +219,7 @@ impl QmpSession<'_> {
                 }
             }
         }
+        self.remove_bitmaps(|name| name == CHANGES).await?;
         if is_complete {
             return Ok(());
         }
@@ -108,7 +230,12 @@ impl QmpSession<'_> {
 }
 
 impl KvmBackend {
-    pub(super) async fn start_export(&self, vmid: u32, id: Uuid) -> CoreResult<MigrationOffer> {
+    pub(super) async fn start_export(
+        &self,
+        vmid: u32,
+        id: Uuid,
+        marks: &ExportMarks,
+    ) -> CoreResult<MigrationOffer> {
         let vm = self.vm(vmid, id)?;
         vm.ensure_not_isolated()?;
         if let Err(err) = self.stop_export(&vm).await {
@@ -119,7 +246,7 @@ impl KvmBackend {
         let is_running = vm.is_running();
         vm.export_is_live.store(is_running, Ordering::SeqCst);
         if is_running {
-            let result = self.hold_on(&vm, &workload).await;
+            let result = self.hold_on(&vm, &workload, marks).await;
             if result.is_err() {
                 // The first error is the interesting one.
                 let _ = self.stop_export(&vm).await;
@@ -143,7 +270,7 @@ impl KvmBackend {
         })
     }
 
-    async fn hold_on(&self, vm: &Vm, workload: &Workload) -> CoreResult<()> {
+    async fn hold_on(&self, vm: &Vm, workload: &Workload, marks: &ExportMarks) -> CoreResult<()> {
         let hardware = workload.vm_config();
         if hardware.disks.is_empty() {
             return Ok(());
@@ -155,7 +282,11 @@ impl KvmBackend {
                 .await?;
         }
         let mut qmp = vm.qmp().await?;
+        // An earlier export may have ended before it could do this.
+        qmp.remove_bitmaps(|name| name == CHANGES).await?;
+        let bitmaps = qmp.bitmaps().await?;
         let mut actions = Vec::new();
+        let mut with_changes = Vec::new();
         for disk in &hardware.disks {
             if qmp.move_job(&disk.id).await?.is_some() {
                 return Err(CoreError::Conflict(format!(
@@ -182,6 +313,16 @@ impl KvmBackend {
             }
             qmp.command("blockdev-add", scratch.into_iter().collect())
                 .await?;
+            let mut known = bitmaps.get(&now).cloned().unwrap_or_default();
+            known.retain(|name| mark_of(name).is_some());
+            while marks.mark.is_some() && known.len() >= MAX_MARKS {
+                qmp.remove_bitmap(&now, &known.remove(0)).await?;
+            }
+            let (marked, has_changes) = mark_actions(&now, &known, marks);
+            actions.extend(marked);
+            if has_changes {
+                with_changes.push(disk.id.as_str());
+            }
             let backup = object([
                 ("job-id", Value::from(job_id(&disk.id))),
                 ("device", Value::from(now)),
@@ -189,10 +330,7 @@ impl KvmBackend {
                 ("sync", Value::from("none")),
                 ("auto-dismiss", Value::from(false)),
             ]);
-            actions.push(object([
-                ("type", Value::from("blockdev-backup")),
-                ("data", backup),
-            ]));
+            actions.push(action("blockdev-backup", backup));
         }
         // Without its agent, the guest is copied as if its power had failed.
         let is_quiet = match vm.agent("guest-ping", agent::FAST).await {
@@ -221,13 +359,17 @@ impl KvmBackend {
         )]);
         qmp.command("nbd-server-start", server).await?;
         for disk in &hardware.disks {
-            let export = object([
+            let mut export = vec![
                 ("type", Value::from("nbd")),
                 ("id", Value::from(job_id(&disk.id))),
                 ("node-name", Value::from(scratch_node(&disk.id))),
                 ("name", Value::from(disk.id.as_str())),
-            ]);
-            qmp.command("block-export-add", export).await?;
+            ];
+            if with_changes.contains(&disk.id.as_str()) {
+                export.push(("bitmaps", Value::from(vec![CHANGES])));
+            }
+            qmp.command("block-export-add", export.into_iter().collect())
+                .await?;
         }
         Ok(())
     }
@@ -285,6 +427,52 @@ impl KvmBackend {
             .await
     }
 
+    pub(super) async fn read_changes(
+        &self,
+        vmid: u32,
+        id: Uuid,
+        disk_id: &str,
+    ) -> CoreResult<Option<Vec<Range<u64>>>> {
+        let vm = self.vm(vmid, id)?;
+        if !vm.export_is_live.load(Ordering::SeqCst) || !vm.is_running() {
+            return Ok(None);
+        }
+        let workload = vm.spec();
+        let disk = super::find_disk(&workload, disk_id)
+            .ok_or_else(|| CoreError::NotFound(format!("workload {vmid} has no disk {disk_id}")))?;
+        let bitmaps = vm.qmp().await?.bitmaps().await?;
+        let known = bitmaps.get(&node_name(disk_id, &disk.pool));
+        if !known.is_some_and(|names| names.iter().any(|name| name == CHANGES)) {
+            return Ok(None);
+        }
+        let stream = connect(&vm.paths.export_socket()).await?;
+        marked_ranges(stream, disk_id, CHANGES).await.map(Some)
+    }
+
+    /// The latest one first. A disk that was added or moved since then has none of them.
+    pub(super) async fn known_marks(&self, vmid: u32, id: Uuid) -> CoreResult<Vec<Uuid>> {
+        let vm = self.vm(vmid, id)?;
+        if !vm.is_running() {
+            return Ok(Vec::new());
+        }
+        let bitmaps = vm.qmp().await?.bitmaps().await?;
+        let mut names: Vec<&String> = bitmaps.values().flatten().collect();
+        names.sort_unstable();
+        let mut marks: Vec<Uuid> = names.into_iter().filter_map(|name| mark_of(name)).collect();
+        marks.dedup();
+        marks.reverse();
+        Ok(marks)
+    }
+
+    pub(super) async fn forget_marks(&self, vmid: u32, id: Uuid, marks: &[Uuid]) -> CoreResult<()> {
+        let vm = self.vm(vmid, id)?;
+        if !vm.is_running() || marks.is_empty() {
+            return Ok(());
+        }
+        let is_forgotten = |name: &str| mark_of(name).is_some_and(|mark| marks.contains(&mark));
+        vm.qmp().await?.remove_bitmaps(is_forgotten).await
+    }
+
     /// Whatever else happens to a disk goes first, so this is also called before its nodes are
     /// needed for something else.
     pub(super) async fn stop_export(&self, vm: &Vm) -> CoreResult<()> {
@@ -328,4 +516,54 @@ fn encryption() -> Value {
         ("format", Value::from("luks")),
         ("key-secret", Value::from(KEY_SECRET)),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_are_in_the_order_of_time() {
+        let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+        let names = [mark_name(first), mark_name(second)];
+        assert_eq!(mark_of(&names[0]), Some(first));
+        assert_eq!(names[0].len(), names[1].len());
+        assert!(names[0].split('.').nth(1) <= names[1].split('.').nth(1));
+        for other in [CHANGES, "mark.1", "mark.1.x", ""] {
+            assert_eq!(mark_of(other), None);
+        }
+    }
+
+    #[test]
+    fn changes_are_only_promised_if_they_were_collected() -> serde_json::Result<()> {
+        let nodes = serde_json::from_str(
+            r#"[{"node-name": "disk0.local", "dirty-bitmaps": [
+                    {"name": "mark.000000000000002.67e55044-10b1-426f-9247-bb680e5fe0c8"},
+                    {"count": 0}]},
+                {"node-name": "disk1.local"}]"#,
+        )?;
+        let bitmaps = bitmaps_of(&nodes);
+        assert_eq!(bitmaps.len(), 1);
+        let known = bitmaps.get("disk0.local").cloned().unwrap_or_default();
+        let since = known.first().and_then(|name| mark_of(name));
+        assert!(since.is_some());
+        let kinds = |known: &[String], marks| {
+            let (actions, has_changes) = mark_actions("n", known, &marks);
+            let kind = |action: &Value| action.get("type")?.as_str().map(str::to_owned);
+            (
+                actions.iter().filter_map(kind).collect::<Vec<_>>(),
+                has_changes,
+            )
+        };
+        let mark = Some(Uuid::new_v4());
+        let (add, merge) = ("block-dirty-bitmap-add", "block-dirty-bitmap-merge");
+        let both = ExportMarks { since, mark };
+        assert_eq!(
+            kinds(&known, both),
+            ([add, merge, add].map(str::to_owned).into(), true)
+        );
+        assert_eq!(kinds(&[], both), (vec![add.to_owned()], false));
+        assert_eq!(kinds(&known, ExportMarks::default()), (Vec::new(), false));
+        Ok(())
+    }
 }

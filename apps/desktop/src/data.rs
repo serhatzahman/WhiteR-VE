@@ -13,10 +13,10 @@ use whiter_core::{
 };
 
 pub use whiter_client::{
-    AppOffer, AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate, Details, Energy,
-    HostHealth, HostUpdate, InstalledApp, LibraryItem, MailState, NetworkState, Notices, Plan,
-    Policy, Recovery, Repository, RouteState, Schedule, ServerTask, ShareState, SsoLink, SsoOffer,
-    SsoState, TokenState, TunnelState, UpsState,
+    AppOffer, AppUpdates, AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate,
+    Details, Energy, HostHealth, HostUpdate, InstalledApp, LibraryItem, MailState, NetworkState,
+    Notices, Plan, Policy, Recovery, Repository, RouteState, Schedule, ServerTask, ShareState,
+    SsoLink, SsoOffer, SsoState, TokenState, TunnelState, UpsState,
 };
 
 /// Points of the graph, one for every snapshot.
@@ -149,6 +149,7 @@ topics! {
     catalog Catalog: Vec<CatalogItem> = ["catalog"];
     apps Apps: Vec<AppOffer> = ["apps"];
     installed Installed: Vec<InstalledApp> = ["apps", "installed"];
+    app_updates AppUpdates: Vec<AppUpdates> = ["apps", "updates"];
     shares Shares: Vec<ShareState> = ["shares"];
     share_accounts ShareAccounts: Vec<ShareAccount> = ["share-accounts"];
     users Users: Vec<UserPublicView> = ["auth", "users"];
@@ -213,6 +214,22 @@ impl Data {
         names.sort();
         names.dedup();
         names
+    }
+
+    /// All tags that are in use, in alphabetical order.
+    pub fn tags(&self) -> Vec<String> {
+        let all = self.workloads.all().iter();
+        let all: std::collections::BTreeSet<&String> =
+            all.flat_map(|known| &known.labels.tags).collect();
+        all.into_iter().cloned().collect()
+    }
+
+    /// The last answers about newer versions of a stack.
+    pub fn updates_of(&self, vmid: u32) -> Option<&AppUpdates> {
+        self.app_updates
+            .all()
+            .iter()
+            .find(|known| known.vmid == vmid)
     }
 
     /// The lowest number from 100 that nothing uses.

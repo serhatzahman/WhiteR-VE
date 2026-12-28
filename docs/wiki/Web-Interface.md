@@ -65,11 +65,11 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 
 ## What it can do
 
-- **Overview**: load, workloads, starting and stopping, snapshots, backups, cloning, isolating, audit log, and creating machines, containers, and stacks.
+- **Overview**: load, workloads, starting and stopping, snapshots, backups, cloning, isolating, audit log, and creating machines, containers, and stacks. Workloads are filtered by [tag](Containers-and-Stacks.md#tags-and-notes), and **Select** starts, stops, backs up, or tags several at once.
 - **Console**: shell of containers and stacks, serial console and screen of virtual machines, [with sound and a shared clipboard](Desktop-App.md#sound-and-clipboard).
 - **Topology**: hosts, workloads, and bridges, and moving a workload to another host.
 - **Applications**: installing and updating from the [app store](Apps.md).
-- **Storage**: pools, uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
+- **Storage**: pools, how full they were and [when they will be](Storage-and-Imports.md#when-will-it-be-full), uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
 - **Backup**: repositories, plans, checking, testing, and restoring.
 - **Network**: bridges, WireGuard, Tailscale, published services, and access tokens.
 - **Firewall** of a workload, in its own tab.

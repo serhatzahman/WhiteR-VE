@@ -62,6 +62,16 @@ pub struct Operation {
     pub summary: Option<Summary>,
     /// Asks about the answer before anything else happens.
     pub ask: Option<Ask>,
+    /// Without it, the first failure is the end.
+    pub each: Option<Each>,
+}
+
+/// Every step is about something else, so that a failure does not keep the others from happening.
+#[derive(Debug, Clone)]
+pub struct Each {
+    pub names: Vec<String>,
+    /// Nobody should have to wait until something else has been approved.
+    pub is_at_once: bool,
 }
 
 impl Operation {
@@ -73,6 +83,21 @@ impl Operation {
             reveal: None,
             summary: None,
             ask: None,
+            each: None,
+        }
+    }
+
+    /// The same for several things. The names say what has failed.
+    pub fn each(title: String, steps: Vec<(String, Call)>, is_at_once: bool) -> Self {
+        let (names, calls) = steps.into_iter().unzip();
+        Self {
+            title,
+            calls,
+            outdated: vec![Topic::Workloads],
+            reveal: None,
+            summary: None,
+            ask: None,
+            each: Some(Each { names, is_at_once }),
         }
     }
 
@@ -142,10 +167,15 @@ impl Progress {
 pub fn run<M: Send + 'static>(
     client: WhiteRClient,
     calls: Vec<Call>,
+    each: Option<Each>,
     notify: impl Fn(Progress) -> M + Send + 'static,
 ) -> Task<M> {
     let progress = stream::channel(64, async move |mut output: Sender<Progress>| {
-        let last = match run_all(&client, calls, &mut output).await {
+        let result = match &each {
+            Some(each) => run_each(&client, calls, each, &mut output).await,
+            None => run_all(&client, calls, &mut output).await,
+        };
+        let last = match result {
             Ok(answer) => Progress::Done(answer),
             Err(ClientError::Rejected { status: 401, .. }) => Progress::LoggedOut,
             Err(ClientError::NotApproved { reason, .. }) => Progress::NotApproved(reason),
@@ -164,39 +194,88 @@ pub async fn run_all(
     let mut last = Value::Null;
     for call in calls {
         let _ = output.send(Progress::Working(None, None)).await;
-        let answer = match call {
-            Call::Plain(request) => client.call(&request).await?,
-            Call::Fetch(request) => match client.call(&request).await {
-                Err(ClientError::Rejected { status: 409, .. }) => Value::Null,
-                answer => answer?,
-            },
-            Call::Guarded(guarded) => {
-                let mut asked = output.clone();
-                let answer = client.call_guarded(&guarded, CONSENT, |_| {
-                    let _ = asked.try_send(Progress::AwaitsApproval);
-                });
-                answer.await?
-            }
-            Call::Upload(request, path) => {
-                let file = tokio::fs::File::open(&path).await;
-                let file = file.map_err(|err| file_error(&path, &err))?;
-                client.upload(&request, file.into()).await?
-            }
-            Call::Save(request, path) => {
-                save(client, &request, &path).await?;
-                Value::Null
-            }
-        };
-        let mut progress = output.clone();
-        let result = client.finish(answer, |task| {
-            let share = (task.total_bytes > 0)
-                .then(|| crate::ui::share(task.done_bytes as f64, task.total_bytes as f64));
-            // The next one is just as good if nobody has read the last one.
-            let _ = progress.try_send(Progress::Working(share, Some(task.id)));
-        });
-        last = result.await?;
+        last = run_one(client, call, output, (0.0, 1.0)).await?;
     }
     Ok(last)
+}
+
+/// Goes on after a failure, and says in the end what has failed.
+async fn run_each(
+    client: &WhiteRClient,
+    calls: Vec<Call>,
+    each: &Each,
+    output: &mut Sender<Progress>,
+) -> Result<Value, ClientError> {
+    let count = calls.len().max(1) as f32;
+    let mut results = Vec::new();
+    if each.is_at_once {
+        let _ = output.send(Progress::Working(None, None)).await;
+        let calls = calls.into_iter().map(|call| {
+            let mut output = output.clone();
+            async move { run_one(client, call, &mut output, (0.0, 1.0)).await }
+        });
+        results = futures_util::future::join_all(calls).await;
+    } else {
+        for (index, call) in calls.into_iter().enumerate() {
+            let begin = index as f32 / count;
+            let _ = output.send(Progress::Working(Some(begin), None)).await;
+            results.push(run_one(client, call, output, (begin, 1.0 / count)).await);
+        }
+    }
+    let mut failures = Vec::new();
+    for (name, result) in each.names.iter().zip(results) {
+        match result {
+            Ok(_) => {}
+            Err(err) if err.is_logged_out() => return Err(err),
+            Err(err) => failures.push(format!("{name}: {}", err.explain())),
+        }
+    }
+    if failures.is_empty() {
+        Ok(Value::Null)
+    } else {
+        Err(ClientError::Profile(failures.join("\n")))
+    }
+}
+
+/// `span` is the part of the whole progress that belongs to it, as its beginning and length.
+async fn run_one(
+    client: &WhiteRClient,
+    call: Call,
+    output: &mut Sender<Progress>,
+    span: (f32, f32),
+) -> Result<Value, ClientError> {
+    let answer = match call {
+        Call::Plain(request) => client.call(&request).await?,
+        Call::Fetch(request) => match client.call(&request).await {
+            Err(ClientError::Rejected { status: 409, .. }) => Value::Null,
+            answer => answer?,
+        },
+        Call::Guarded(guarded) => {
+            let mut asked = output.clone();
+            let answer = client.call_guarded(&guarded, CONSENT, |_| {
+                let _ = asked.try_send(Progress::AwaitsApproval);
+            });
+            answer.await?
+        }
+        Call::Upload(request, path) => {
+            let file = tokio::fs::File::open(&path).await;
+            let file = file.map_err(|err| file_error(&path, &err))?;
+            client.upload(&request, file.into()).await?
+        }
+        Call::Save(request, path) => {
+            save(client, &request, &path).await?;
+            Value::Null
+        }
+    };
+    let mut progress = output.clone();
+    let result = client.finish(answer, |task| {
+        let share = (task.total_bytes > 0)
+            .then(|| crate::ui::share(task.done_bytes as f64, task.total_bytes as f64))
+            .map(|share| span.0 + share * span.1);
+        // The next one is just as good if nobody has read the last one.
+        let _ = progress.try_send(Progress::Working(share, Some(task.id)));
+    });
+    result.await
 }
 
 async fn save(

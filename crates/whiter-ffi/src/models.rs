@@ -1,14 +1,14 @@
 //! What the phone shows, without the parts that only matter elsewhere.
 
 use whiter_client::{
-    AppOffer, AppSetting, AppSettingKind, BackupPoint, ClusterOverview, Details, Energy,
-    HostHealth, InstalledApp, NetworkState, NodeOverview, Recovery, Repository, RouteState,
+    AppOffer, AppSetting, AppSettingKind, AppUpdates, BackupPoint, ClusterOverview, Details,
+    Energy, HostHealth, InstalledApp, NetworkState, NodeOverview, Recovery, Repository, RouteState,
     ServerTask, StoredBackups, TaskState, TokenState, TunnelState, UserPublicView, UserRole, Words,
 };
 use whiter_core::{
     AlertMetric, AlertRule, ClusterNode, HistoryRange, HistoryView, JitApproval, NicNetwork,
-    ROOT_DISK, Segment, Snapshot, SnapshotContent, SnapshotState, StoragePoolStatus, TailnetStatus,
-    Workload, WorkloadKind, WorkloadStatus,
+    ROOT_DISK, Segment, Snapshot, SnapshotContent, SnapshotState, StorageForecast,
+    StoragePoolStatus, TailnetStatus, Workload, WorkloadKind, WorkloadStatus,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -175,6 +175,9 @@ pub struct WorkloadItem {
     pub uses_host_network: bool,
     /// What a stack consists of.
     pub compose: Option<String>,
+    /// To find it by.
+    pub tags: Vec<String>,
+    pub notes: String,
 }
 
 /// Names of the networks, and whether the one of the host is used.
@@ -239,6 +242,8 @@ impl From<Workload> for WorkloadItem {
             has_vtpm: workload.shielded_vtpm,
             is_template: workload.vm.is_some_and(|vm| vm.template),
             compose: workload.stack.map(|stack| stack.compose),
+            tags: workload.labels.tags.into_iter().collect(),
+            notes: workload.labels.notes,
         }
     }
 }
@@ -559,6 +564,23 @@ impl StoreInstallation {
     }
 }
 
+/// What the registries said about the images of a stack.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StoreUpdate {
+    pub vmid: u32,
+    /// Services with a newer image.
+    pub services: Vec<String>,
+}
+
+impl From<AppUpdates> for StoreUpdate {
+    fn from(known: AppUpdates) -> Self {
+        Self {
+            vmid: known.vmid,
+            services: known.images.into_iter().map(|one| one.service).collect(),
+        }
+    }
+}
+
 /// Something destructive that waits for another person.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Approval {
@@ -636,6 +658,26 @@ pub struct Pool {
     pub online: bool,
     pub total: u64,
     pub free: u64,
+    /// Missing until enough is known about it.
+    pub trend: Option<PoolTrend>,
+}
+
+/// How the content of a pool changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PoolTrend {
+    /// Negative if it becomes less.
+    pub bytes_per_day: i64,
+    /// Missing if it will not be full within a year.
+    pub full_in_days: Option<u32>,
+}
+
+impl From<StorageForecast> for PoolTrend {
+    fn from(known: StorageForecast) -> Self {
+        Self {
+            bytes_per_day: known.bytes_per_day,
+            full_in_days: known.full_in_days,
+        }
+    }
 }
 
 impl From<StoragePoolStatus> for Pool {
@@ -653,6 +695,7 @@ impl From<StoragePoolStatus> for Pool {
             online: pool.online,
             total: pool.total_bytes,
             free: pool.available_bytes,
+            trend: pool.forecast.map(Into::into),
         }
     }
 }

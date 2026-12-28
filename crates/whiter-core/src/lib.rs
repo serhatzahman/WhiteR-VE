@@ -7,9 +7,11 @@ pub mod alerts;
 pub mod auth;
 pub mod cluster;
 pub mod container;
+mod forecast;
 pub mod history;
 pub mod hypervisor;
 pub mod json;
+mod labels;
 pub mod migration;
 pub mod network;
 mod network_stub;
@@ -32,18 +34,21 @@ pub use auth::{
 };
 pub use cluster::{NodeStatus, NodeView, SelfFencing, WorkloadUsage};
 pub use container::{
-    CloneSource, ContainerConfig, ContainerNic, ContainerUsage, ROOT_DISK, RegistryLogin, RootDisk,
-    ServiceStatus, StackConfig, StackSecrets, TerminalInput, TerminalRequest, TerminalSession,
-    WorkloadChange, validate_registry, validate_secret_name, validate_terminal_size,
-    validate_variable_name,
+    CloneSource, ContainerConfig, ContainerNic, ContainerUsage, ImageUpdate, ROOT_DISK,
+    RegistryLogin, RootDisk, ServiceStatus, StackConfig, StackSecrets, TerminalInput,
+    TerminalRequest, TerminalSession, WorkloadChange, validate_registry, validate_secret_name,
+    validate_terminal_size, validate_variable_name,
 };
+pub use forecast::StorageForecast;
 pub use history::{
-    HOST_SERIES, History, HistoryPoint, HistoryRange, HistoryView, Traffic, condense,
+    HOST_SERIES, History, HistoryPoint, HistoryRange, HistoryView, Traffic, condense, pool_series,
 };
 pub use hypervisor::{LocalHostOsAdapter, StubHypervisorBackend};
+pub use labels::Labels;
 pub use migration::{
-    BlockAccess, BoxedDisk, BoxedStream, DataStream, HostFile, MachineLayout, Migration,
-    MigrationDisk, MigrationLink, MigrationOffer, Progress, SharedLink, validate_migration_name,
+    BlockAccess, BoxedDisk, BoxedStream, DataStream, ExportMarks, HostFile, MachineLayout,
+    Migration, MigrationDisk, MigrationLink, MigrationOffer, Progress, SharedLink,
+    validate_migration_name,
 };
 pub use network::{
     Firewall, FirewallProtocol, FirewallRule, FlowDirection, FlowEvent, FlowLog, FlowVerdict,
@@ -81,6 +86,7 @@ pub use vm::{
     validate_iso_name, validate_pool_name,
 };
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -261,6 +267,9 @@ pub struct Workload {
     /// Set while the workload is on its way to another host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub migration: Option<Migration>,
+    /// Tags and notes of the people who use it.
+    #[serde(default, skip_serializing_if = "Labels::is_empty")]
+    pub labels: Labels,
     /// Optimistic concurrency token: `1` on creation, incremented by every stored update.
     #[serde(default)]
     pub revision: u64,
@@ -695,6 +704,18 @@ pub trait HypervisorBackend: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Asks registries whether the images of a running stack have newer versions. Finds none if
+    /// this host must not contact registries.
+    async fn newer_images(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _stack: &StackConfig,
+        _secrets: &StackSecrets,
+    ) -> CoreResult<Vec<ImageUpdate>> {
+        Ok(Vec::new())
+    }
+
     // Copies outside of the cluster.
 
     /// Holds on to the content that all disks have at this moment, so that it can be read while
@@ -702,6 +723,40 @@ pub trait HypervisorBackend: Send + Sync {
     /// does not run.
     async fn begin_export(&self, _vmid: u32, _workload_id: Uuid) -> CoreResult<MigrationOffer> {
         Err(unsupported("copying workloads to other sites"))
+    }
+    /// Moments since when the backend knows which parts of the disks have changed, the latest one
+    /// first. They are forgotten whenever the workload stops or moves.
+    async fn export_marks(&self, _vmid: u32, _workload_id: Uuid) -> CoreResult<Vec<Uuid>> {
+        Ok(Vec::new())
+    }
+    /// Like [`HypervisorBackend::begin_export`]. A backend that cannot remember changes ignores
+    /// `marks`.
+    async fn begin_marked_export(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        _marks: &ExportMarks,
+    ) -> CoreResult<MigrationOffer> {
+        self.begin_export(vmid, workload_id).await
+    }
+    /// The parts of a disk of the export that may have changed since [`ExportMarks::since`], or
+    /// `None` if that is not known.
+    async fn export_changes(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _disk_id: &str,
+    ) -> CoreResult<Option<Vec<Range<u64>>>> {
+        Ok(None)
+    }
+    /// Forgets moments that nobody will ask for any more.
+    async fn drop_export_marks(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _marks: &[Uuid],
+    ) -> CoreResult<()> {
+        Ok(())
     }
     /// Opens a disk of the export for reading.
     async fn open_export(

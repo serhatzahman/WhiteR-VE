@@ -4,8 +4,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use uuid::Uuid;
 use whiter_core::{
-    Network, Notice, ProxyRoute, ServiceStatus, Share, Snapshot, Tunnel, TunnelPeerStatus,
-    UpsSettings, UpsStatus, Workload, WorkloadSnapshots, WorkloadStatus,
+    ImageUpdate, Network, Notice, ProxyRoute, ServiceStatus, Share, Snapshot, Tunnel,
+    TunnelPeerStatus, UpsSettings, UpsStatus, Workload, WorkloadSnapshots, WorkloadStatus,
 };
 
 use crate::{ApiRequest, StoredBackups, TaskState, WhiteRClient};
@@ -234,6 +234,18 @@ pub struct Plan {
     pub timezone: String,
     pub copy_to: Option<String>,
     pub enabled: bool,
+    #[serde(default)]
+    pub select: PlanSelection,
+}
+
+/// What a plan backs up: everything, or what one of the lists names.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct PlanSelection {
+    pub all: bool,
+    pub projects: Vec<String>,
+    pub tags: Vec<String>,
+    pub vmids: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -383,6 +395,19 @@ impl InstalledApp {
             format!("{host}:{port}")
         }
     }
+}
+
+/// What the registries said about the images of a stack.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AppUpdates {
+    pub vmid: u32,
+    pub name: String,
+    pub checked_utc: String,
+    /// Services with a newer image.
+    #[serde(default)]
+    pub images: Vec<ImageUpdate>,
+    #[serde(default)]
+    pub problem: Option<String>,
 }
 
 impl InstalledLink {

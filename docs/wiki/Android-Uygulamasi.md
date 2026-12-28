@@ -12,7 +12,8 @@
 Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İçinde tarayıcı yoktur. Sunucuyla konuşan kısım masaüstü uygulamasındaki Rust kodunun aynısıdır.
 
 - **Genel bakış**: bekleyen onaylar, kümenin yükü, sunucular ve konsollarıyla bütün iş yükleri. İş yükünün yanındaki menüden başlatılır, durdurulur ve yedeklenir. **Yalıt**, konuk sistemin bütün ağ bağlantısını anında keser; yanlışlıkla olmasın diye kaydırarak onaylanır.
-- Her iş yükünün kendi sayfası vardır: grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Yeni makine ve konteyner üstteki **+** ile oluşturulur.
+- Bir [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) dokununca yalnızca onu taşıyanlar kalır; yanındaki menü hepsini birden başlatır, durdurur veya yedekler.
+- Her iş yükünün kendi sayfası vardır: etiketler ve notlar, grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Yeni makine ve konteyner üstteki **+** ile oluşturulur.
 - **Uygulamalar**: [uygulama mağazası](Uygulamalar.md) ve kurulu olanların sayfaları.
 - **Yedekleme**: depolar, geri yükleme noktaları ve anında kurtarma.
 - **Ağ**: ağlar ve dağıttıkları adresler, WireGuard, Tailscale ve Headscale, yayımlanan servisler.

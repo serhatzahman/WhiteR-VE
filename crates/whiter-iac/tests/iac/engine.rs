@@ -16,6 +16,7 @@ workloads:
     kind: lxc_ct
     vcpus: 2
     memory_mib: 1024
+    labels: { tags: [home] }
     container:
       template: debian-12.tar.zst
       disk: { size_gib: 8, pool: local }
@@ -99,6 +100,7 @@ fn a_description_is_met_and_then_left_alone() -> TestResult {
         // Everything here can be changed without creating anything again.
         let changed = DESCRIPTION
             .replace("memory_mib: 1024", "memory_mib: 1536")
+            .replace("tags: [home]", "tags: [work, home], notes: Sells things")
             .replace(
                 "{ mode: bridge, bridge: vmbr0 }",
                 "{ mode: bridge, bridge: vmbr0, vlan: 100 }",
@@ -121,6 +123,10 @@ fn a_description_is_met_and_then_left_alone() -> TestResult {
         let same = client.workload(210).await?;
         assert_eq!((same.id, same.memory.to_mib()), (shop.id, 1536));
         assert_eq!(same.root_disk().map(|disk| disk.size_gib), Some(12));
+        assert_eq!(
+            (same.labels.tags.len(), &*same.labels.notes),
+            (2, "Sells things")
+        );
         assert_eq!(same.status, WorkloadStatus::Running);
         assert_eq!(client.workload(211).await?.id, database.id);
         Ok(())

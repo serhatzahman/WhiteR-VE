@@ -582,6 +582,21 @@ fun <T> Chooser(
     }
 }
 
+/** Something that is either chosen or not. */
+@Composable
+fun Pick(text: String, isChosen: Boolean, onClick: () -> Unit) = FilterChip(
+    isChosen,
+    onClick,
+    { Text(text) },
+    leadingIcon = if (isChosen) ({ Picture(R.drawable.ic_check, Modifier.size(16.dp), WhiteR.colors.text) }) else null,
+    shape = MaterialTheme.shapes.small,
+    colors = FilterChipDefaults.filterChipColors(
+        labelColor = WhiteR.colors.secondary,
+        selectedContainerColor = WhiteR.colors.pressed,
+        selectedLabelColor = WhiteR.colors.text,
+    ),
+)
+
 /** Any number of a few. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -591,18 +606,7 @@ fun Several(label: String, options: List<String>, chosen: Set<String>, hint: Str
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
                 val isChosen = option in chosen
-                FilterChip(
-                    isChosen,
-                    { onChange(if (isChosen) chosen - option else chosen + option) },
-                    { Text(option) },
-                    leadingIcon = if (isChosen) ({ Picture(R.drawable.ic_check, Modifier.size(16.dp), WhiteR.colors.text) }) else null,
-                    shape = MaterialTheme.shapes.small,
-                    colors = FilterChipDefaults.filterChipColors(
-                        labelColor = WhiteR.colors.secondary,
-                        selectedContainerColor = WhiteR.colors.pressed,
-                        selectedLabelColor = WhiteR.colors.text,
-                    ),
-                )
+                Pick(option, isChosen) { onChange(if (isChosen) chosen - option else chosen + option) }
             }
         }
         hint?.let { Muted(it) }

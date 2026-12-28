@@ -7,8 +7,8 @@ use serde_json::Value;
 use uuid::Uuid;
 use whiter_core::{
     ContainerConfig, ContainerNic, CpuModel, DiskBus, DiskSource, DiskSpec, DynamicMemory,
-    Firewall, Firmware, GuestOs, NicModel, NicNetwork, NicSpec, ROOT_DISK, RegistryLogin, RootDisk,
-    StackConfig, StaticNetwork, VmConfig, Workload, WorkloadKind, WorkloadStatus,
+    Firewall, Firmware, GuestOs, Labels, NicModel, NicNetwork, NicSpec, ROOT_DISK, RegistryLogin,
+    RootDisk, StackConfig, StaticNetwork, VmConfig, Workload, WorkloadKind, WorkloadStatus,
 };
 
 /// A workload as it should be. What is `None` is up to the server for new workloads and stays as
@@ -42,6 +42,9 @@ pub struct WorkloadSpec {
     pub stack: Option<StackSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall: Option<Firewall>,
+    /// Tags and notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Labels>,
     /// First-boot configuration. Only has an effect when the workload is created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioning: Option<Value>,
@@ -147,6 +150,7 @@ pub enum Change {
         target_mib: u64,
     },
     Firewall(Box<Firewall>),
+    Labels(Box<Labels>),
     Stack(Box<StackSpec>),
     DetachDisk(String),
     DetachDevice(String),
@@ -187,6 +191,7 @@ impl Change {
             }
             Self::Memory { target_mib } => format!("change its memory to {target_mib} MiB"),
             Self::Firewall(_) => "replace its firewall".to_owned(),
+            Self::Labels(_) => "change its tags and notes".to_owned(),
             Self::Stack(_) => "deploy the new version of its services".to_owned(),
             Self::DetachDisk(disk) => format!("detach {disk} and destroy its content"),
             Self::DetachDevice(device) => format!("detach {device}"),
@@ -238,6 +243,7 @@ impl From<&Workload> for WorkloadSpec {
             container: current.container.as_ref().map(ContainerSpec::from),
             stack: current.stack.as_ref().map(StackSpec::from),
             firewall: current.network_policy.firewall.clone(),
+            labels: (!current.labels.is_empty()).then(|| current.labels.clone()),
             provisioning: None,
         }
     }
@@ -345,6 +351,10 @@ impl WorkloadSpec {
         }
         if self.vcpus == 0 || self.memory_mib == 0 {
             return Err("vcpus and memory_mib must be greater than zero".to_owned());
+        }
+        if let Some(labels) = &self.labels {
+            let labels = labels.tidied();
+            labels.validate().map_err(|err| err.to_string())?;
         }
         Ok(())
     }
@@ -456,6 +466,11 @@ impl WorkloadSpec {
             && current.network_policy.firewall.as_ref() != Some(firewall)
         {
             changes.push(Change::Firewall(Box::new(firewall.clone())));
+        }
+        if let Some(labels) = self.labels.as_ref().map(Labels::tidied)
+            && labels != current.labels
+        {
+            changes.push(Change::Labels(Box::new(labels)));
         }
         if let Some(node) = &self.node
             && *node != current.node

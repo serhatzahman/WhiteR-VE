@@ -4,6 +4,7 @@ pub mod apps;
 mod backup;
 mod create;
 mod hosts;
+mod labels;
 mod network;
 pub mod people;
 mod settings;
@@ -53,12 +54,19 @@ pub enum Dialog {
     GrowDisk(u32, String),
     Memory(u32),
     Limits(u32),
+    /// Its tags and notes.
+    Labels(u32),
     BackUp(u32),
     Snapshot(u32),
     RestoreSnapshot(u32, String),
     DeleteSnapshot(u32, String),
     /// Remote desktop of a workload, at an address that is already known.
     Desktop(Option<u32>, Option<String>),
+
+    StopMany(Vec<u32>),
+    SnapshotMany(Vec<u32>),
+    BackUpMany(Vec<u32>),
+    LabelMany(Vec<u32>),
 
     Maintenance(String),
     Benchmark(String),
@@ -138,7 +146,9 @@ impl Dialog {
             Self::Rescue(_) => &[Topic::Library, Topic::Catalog],
             Self::Attach(_) => &[Topic::Pools, Topic::Networks],
             Self::MoveDisk(..) | Self::Benchmark(_) => &[Topic::Pools],
-            Self::BackUp(_) | Self::CopyRepository(_) | Self::Plan => &[Topic::Repositories],
+            Self::BackUp(_) | Self::BackUpMany(_) | Self::CopyRepository(_) | Self::Plan => {
+                &[Topic::Repositories]
+            }
             Self::EnergyPrice => &[Topic::Energy],
             Self::User | Self::Sso => &[Topic::Sso],
             Self::EditUser(_) | Self::ResetUser(_) | Self::DisableUser(_) => &[Topic::Users],
@@ -175,6 +185,11 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
         Dialog::GrowDisk(vmid, disk) => maker.grow_disk(*vmid, disk),
         Dialog::Memory(vmid) => maker.memory(*vmid),
         Dialog::Limits(vmid) => maker.limits(*vmid),
+        Dialog::Labels(vmid) => maker.labels(*vmid),
+        Dialog::StopMany(vmids) => maker.stop_many(vmids),
+        Dialog::SnapshotMany(vmids) => maker.snapshot_many(vmids),
+        Dialog::BackUpMany(vmids) => maker.back_up_many(vmids),
+        Dialog::LabelMany(vmids) => maker.label_many(vmids),
         Dialog::BackUp(vmid) => maker.back_up(*vmid),
         Dialog::Snapshot(vmid) => maker.snapshot(*vmid),
         Dialog::RestoreSnapshot(vmid, name) => maker.restore_snapshot(*vmid, name),

@@ -280,7 +280,8 @@ impl Lab {
     /// Waits for a task and returns its state together with its error or result.
     pub async fn finish(&self, task: &Value) -> Result<(String, Value), TestError> {
         let path = format!("/tasks/{}", text(task, "id"));
-        for _ in 0..200 {
+        // Updates are watched for ten seconds.
+        for _ in 0..1500 {
             let (_, task) = self.call(Method::GET, &path, "").await?;
             let state = text(&task, "state");
             if state != "running" {

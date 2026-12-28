@@ -128,6 +128,7 @@ impl Host {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 1,
         }
     }

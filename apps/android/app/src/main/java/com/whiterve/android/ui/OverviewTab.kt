@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
@@ -71,6 +72,7 @@ private const val FEW = 6
 fun OverviewTab(model: AppModel, session: Session) {
     var search by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<Kind?>(null) }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var limit by rememberSaveable { mutableIntStateOf(MANY) }
     val hosts = session.hosts
     Refreshed(session, Topic.OVERVIEW) {
@@ -89,7 +91,7 @@ fun OverviewTab(model: AppModel, session: Session) {
             if (problems.isNotEmpty()) item(key = "problems") { ProblemsCard(problems) }
             item(key = "summary") { Summary(session) }
         }
-        item(key = "workloads") { WorkloadsCard(model, session, search, kind, { kind = it }, limit) { limit += MORE } }
+        item(key = "workloads") { WorkloadsCard(model, session, search, kind, { kind = it }, tag, { tag = it }, limit) { limit += MORE } }
         if (search.isBlank()) {
             if (hosts.isNotEmpty()) item(key = "hosts") { HostsCard(session, hosts) }
             item(key = "pools") { PoolsCard(session) }
@@ -282,23 +284,33 @@ private fun WorkloadsCard(
     search: String,
     kind: Kind?,
     onKind: (Kind?) -> Unit,
+    tag: String?,
+    onTag: (String?) -> Unit,
     limit: Int,
     onMore: () -> Unit,
 ) = Card(padding = PaddingValues(0.dp)) {
     val all = session.shown
     val text = search.trim()
+    val tags = all.flatMap { it.tags }.distinct().sorted()
+    // Nobody can choose another one if the last workload with it has lost it.
+    val chosenTag = tag?.takeIf { it in tags }
     val shown = all.filter { one ->
         (kind == null || one.kind == kind) &&
-            (listOf(one.label, one.project, one.host) + session.addressesOf(one)).any { it.contains(text, ignoreCase = true) }
+            (chosenTag == null || chosenTag in one.tags) &&
+            (listOf(one.label, one.project, one.host) + one.tags + session.addressesOf(one)).any { it.contains(text, ignoreCase = true) }
     }
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-        CardTitle(stringResource(R.string.workloads)) { Muted(all.size.toString()) }
+        CardTitle(stringResource(R.string.workloads)) {
+            Muted(if (shown.size == all.size) all.size.toString() else "${shown.size} / ${all.size}")
+            if (chosenTag != null) TogetherMenu(model, session, chosenTag, shown)
+        }
         Trouble(session.workloads.problem)
         val kinds = Kind.entries.filter { one -> all.any { it.kind == one } }
         if (kinds.size > 1) {
             val options = listOf<Pair<Kind?, String>>(null to stringResource(R.string.filter_all)) + kinds.map { it to it.short }
             Segments(options, kind, onChoose = onKind)
         }
+        if (tags.isNotEmpty()) TagFilter(tags, chosenTag, onTag)
         if (shown.isEmpty()) {
             val empty = when {
                 session.workloads.value == null -> R.string.loading
@@ -338,7 +350,7 @@ private fun WorkloadRow(model: AppModel, session: Session, workload: WorkloadIte
             Dot(if (workload.isTemplate) colors.muted else color(workload.status, colors), Modifier.size(7.dp))
             Text(workload.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Muted(listOf(workload.vmid, workload.kind.short, workload.project).joinToString(" \u00B7 "), lines = 1)
+        Muted((listOf(workload.vmid, workload.kind.short, workload.project) + workload.tags).joinToString(" \u00B7 "), lines = 1)
     }
     Column(horizontalAlignment = Alignment.End) {
         val cpu = session.cpuShare(workload)
@@ -367,11 +379,32 @@ private fun PoolEntry(pool: Pool) {
     val used = (pool.total.toLong() - pool.free.toLong()).coerceAtLeast(0)
     val share = if (pool.total > 0uL) used.toFloat() / pool.total.toFloat() else 0f
     if (pool.online) {
-        Measure(pool.name, "${formatBytes(used)} / ${formatBytes(pool.total.toLong())}", share)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Measure(pool.name, "${formatBytes(used)} / ${formatBytes(pool.total.toLong())}", share)
+            Trend(pool)
+        }
     } else {
         Row {
             Text(pool.name, Modifier.weight(1f), WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium)
             Condition(stringResource(R.string.host_offline), WhiteR.colors.err)
         }
     }
+}
+
+/** From here on people get a notice. */
+private const val SOON = 14u
+
+/** When it will be full if it goes on like this. */
+@Composable
+private fun Trend(pool: Pool) {
+    val trend = pool.trend ?: return
+    val days = trend.fullInDays
+    val text = when {
+        days == 0u -> stringResource(R.string.forecast_today)
+        days != null -> pluralStringResource(R.plurals.forecast_full, days.toInt(), days.toInt())
+        // Less than that is only noise.
+        trend.bytesPerDay > pool.total.toLong() / 100_000 -> stringResource(R.string.forecast_growing, formatBytes(trend.bytesPerDay))
+        else -> return
+    }
+    Muted(text, color = if (days != null && days <= SOON) WhiteR.colors.warn else WhiteR.colors.muted)
 }

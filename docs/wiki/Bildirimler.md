@@ -7,10 +7,11 @@ WhiteR VE bir sorun olunca haber verir: telefonda, masaüstü uygulamasında, ko
 | Neyi haber verir | |
 | --- | --- |
 | Sunucular | Sunucu artık yanıt vermiyor veya yeniden yanıt veriyor |
-| Disk ve depolama | Disk bozulduğunu bildiriyor, depolama havuzuna ulaşılamıyor |
+| Disk ve depolama | Disk bozulduğunu bildiriyor, depolama havuzuna ulaşılamıyor veya havuz [14 gün içinde dolacak](Depolama-ve-Aktarma.md#ne-zaman-dolacak) |
 | Elektrik | [Elektrik kesildi](Elektrik-Kesintisi.md), geri geldi veya sunucu kapanıyor |
 | Uyarı kuralları | İşlemci, sıcaklık veya dolu alan yeterince uzun süre sınırınızın üstünde kaldı; normale dönünce de haber verir |
 | İş yükleri | Çalışması gereken bir şey durdu ve yeniden başlatılamadı |
+| Uygulamalar | [Yeni sürüm var](Uygulamalar.md#güncelleme) veya bir güncelleme çalışmadığı için geri alındı |
 | Yedekler | Planlı yedek, ikinci depoya kopyası veya testi başarısız oldu |
 | Onaylar | Biri sizi bekliyor |
 | Küme | Birinin ilgilenmesi gereken diğer her şey |

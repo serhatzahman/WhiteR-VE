@@ -183,6 +183,7 @@ impl ImportRequest {
             stack: None,
             network_policy: Default::default(),
             migration: None,
+            labels: Default::default(),
             revision: 0,
         };
         validate_workload(&workload)?;

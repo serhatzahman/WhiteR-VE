@@ -1,14 +1,70 @@
-// Files for new workloads, and folders that programs and people share.
+// How full the storage is, files for new workloads, and folders that programs and people share.
 
 import { call, get, session, upload } from '../api.js';
 import { address } from '../app.js';
-import { button, h, heading, list, menu, row } from '../dom.js';
-import { bytes } from '../format.js';
+import { chart } from '../chart.js';
+import { amount, button, h, heading, list, menu, row, segments, state } from '../dom.js';
+import { SOON, bytes, forecast } from '../format.js';
 import { t } from '../i18n.js';
-import { data, load, nodes, scope, workload } from '../store.js';
+import { changed, data, load, nodes, scope, workload } from '../store.js';
 import { announce, ask, explain, operate } from '../work.js';
 import { projectOptions } from './create.js';
 import { drop, nothing, removal, tabbed, titled } from './tabbed.js';
+
+// Pools
+
+const RANGES = { week: 'range-week', month: 'range-month', year: 'range-year' };
+const GIB = 1024 ** 3;
+let range = 'month';
+/** What the pools contained, by their names. */
+let past = { range: null, pools: {} };
+
+async function loadPast() {
+  const mine = { range, pools: past.range === range ? past.pools : {} };
+  past = mine;
+  const pools = (data.pools ?? []).filter((pool) => pool.online);
+  await Promise.all(pools.map(async ({ name }) => {
+    const answer = await get(['storage', 'pools', name, 'history'], { range: mine.range }).catch(() => null);
+    mine.pools[name] = (answer?.points ?? []).map((point) => ({ at: point.at * 1000, value: point.storage_gib * GIB }));
+  }));
+  if (mine === past) changed();
+}
+
+function poolCard(pool) {
+  if (!pool.online) return h('section', { class: 'card' }, heading(pool.name, state(['err', t('node-offline')])));
+  const used = pool.total_bytes - pool.available_bytes;
+  const [words, tone] = forecast(pool);
+  const { full_in_days: days, bytes_per_day: change } = pool.forecast ?? {};
+  const isTight = days <= SOON || used / pool.total_bytes > 0.85;
+  const line = chart({ label: t('pool-stored'), show: bytes, most: pool.total_bytes, tone: 'disk' });
+  const points = past.pools[pool.name];
+  line.update(points ?? [], t(points ? 'history-empty' : 'loading'));
+  return h('section', { class: 'card', 'aria-label': pool.name },
+    h('dl', { class: 'amounts' }, amount(pool.name, `${bytes(used)} / ${bytes(pool.total_bytes)}`, (used / pool.total_bytes) * 100, { tone: isTight ? 'warn' : '' })),
+    h('p', { class: `forecast ${tone}` }, words, Number.isFinite(days) && h('span', { class: 'detail' }, t('forecast-rate', { size: bytes(change) }))),
+    line.element);
+}
+
+function pools() {
+  const known = data.pools ?? [];
+  const missing = known.some((pool) => pool.online && !past.pools[pool.name]);
+  if (past.range !== range || (missing && past.asked !== known)) {
+    loadPast();
+    past.asked = known;
+  }
+  const ranges = segments(t('range-month'), Object.entries(RANGES).map(([id, key]) => [id, t(key)]), () => range, (chosen) => {
+    range = chosen;
+    loadPast();
+    changed();
+  });
+  return [
+    heading(t('storage-pools'), ranges),
+    h('p', { class: 'note' }, t('pools-note')),
+    known.length ? h('div', { class: 'columns' }, known.map(poolCard)) : h('p', { class: 'empty' }, nothing('pools', 'pools-empty')),
+  ];
+}
+
+// Files
 
 const KINDS = { image: 'file-image', iso: 'source-iso-file', container_template: 'file-template', container_image: 'file-container-image' };
 
@@ -159,6 +215,16 @@ const accountRow = (account) => row(account.name, nodes().length > 1 ? account.n
   removal(account.name, ['share-accounts', account.name], ['shareAccounts', 'shares'], t('share-account-remove-note'), { query: { node: account.node } }));
 
 const PARTS = {
+  pools: {
+    label: 'storage-pools',
+    topics: ['pools'],
+    enter: () => {
+      load('pools');
+      loadPast();
+    },
+    extra: () => [range, past.range, Object.values(past.pools).map((points) => [points.length, points.at(-1)?.at])],
+    show: pools,
+  },
   files: { label: 'library', topics: ['library', 'catalog'], show: files },
   shares: {
     label: 'shares',
@@ -179,4 +245,4 @@ const PARTS = {
   },
 };
 
-export default { ...tabbed('storage', 'web-tab-storage', PARTS), topics: ['library', 'catalog', 'shares', 'shareAccounts'] };
+export default { ...tabbed('storage', 'web-tab-storage', PARTS), topics: ['pools', 'library', 'catalog', 'shares', 'shareAccounts'] };

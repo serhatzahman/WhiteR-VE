@@ -65,11 +65,11 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 
 ## Neler yapılabilir
 
-- **Genel bakış**: kullanım, iş yükleri, başlatma ve durdurma, anlık görüntü, yedek, kopyalama, yalıtma, denetim kaydı; yeni makine, konteyner ve stack.
+- **Genel bakış**: kullanım, iş yükleri, başlatma ve durdurma, anlık görüntü, yedek, kopyalama, yalıtma, denetim kaydı; yeni makine, konteyner ve stack. İş yükleri [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) göre süzülür; **Seç** ile birkaçı birden başlatılır, durdurulur, yedeklenir veya etiketlenir.
 - **Konsol**: konteyner ve stack'lerin kabuğu, sanal makinelerin seri konsolu ve ekranı, [ses ve ortak panoyla](Masaustu-Uygulamasi.md#ses-ve-pano).
 - **Topoloji**: sunucular, iş yükleri ve köprüler; iş yükünü başka sunucuya taşıma.
 - **Uygulamalar**: [uygulama mağazasından](Uygulamalar.md) kurma ve güncelleme.
-- **Depolama**: havuzlar, imaj ve ISO yükleme, katalog, [paylaşılan klasörler](Paylasilan-Klasorler.md).
+- **Depolama**: havuzlar, doluluk geçmişi ve [tahmini](Depolama-ve-Aktarma.md#ne-zaman-dolacak), imaj ve ISO yükleme, katalog, [paylaşılan klasörler](Paylasilan-Klasorler.md).
 - **Yedekleme**: depolar, planlar, denetleme, deneme ve geri yükleme.
 - **Ağ**: köprüler, WireGuard, Tailscale, yayınlanan servisler ve erişim anahtarları.
 - **Güvenlik duvarı**: iş yükünün kendi sekmesinde.

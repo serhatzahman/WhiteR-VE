@@ -10,6 +10,8 @@ A repository is a directory on a disk, a network share, a removable disk, a buck
 2. `whiterctl backup run 120 vault` makes a backup now. Running VMs go on, and the guest agent freezes their file systems for a moment. Containers and stacks must be stopped.
 3. `PUT /backup/plans/nightly` with `{"repository": "vault", "calendar": "0 2 * * *", "timezone": "Europe/Istanbul", "select": {"all": true}, "test": {}, "host_config": true}` does it every night.
 
+- **Fast backups**: of a running VM, only the parts that have changed since the last backup are read. [Below](#limits-to-know) is when the whole disk is read anyway.
+- **Plans by tag**: `"select": {"tags": ["home"]}` covers every workload with that [tag](Containers-and-Stacks.md#tags-and-notes), also those that get it later. `all`, `projects`, and `vmids` work as before.
 - **Going on at once**: `whiterctl backup restore vault shop --vmid 300 --as-copy --instant --start` starts a VM directly from the backup and copies its disks while it runs. Its pools have to be directories.
 - **Tested backups**: `whiterctl backup test vault shop`, or `test` in a plan, starts the backup without any connection to the outside, waits for the guest agent or for signs of booting, and deletes the copy again.
 - **Single files**: `whiterctl backup files vault shop --disk disk0 --volume part1 --path /etc` and `backup get` read ext2/3/4, FAT, and NTFS, also in LVM, without starting anything.
@@ -40,7 +42,7 @@ whiterctl backup add box --sftp u123@u123.your-storagebox.de:whiter --port 23 --
 
 ## Limits to know
 
-- All disks are read completely for every backup, although only new blocks are stored, and only blocks of the same workload are recognized. The host of the workload has to reach the repository.
+- Only new blocks are ever stored. **Reading** only what has changed works for running VMs: QEMU remembers it in a dirty bitmap. The whole disk is read after the VM has been started again, has moved to another host or pool, or after a backup that has failed, and at least every 30 days. It is always read of VMs that are switched off, of containers and stacks, and for copies to another cluster. Only blocks of the same workload are recognized. The host of the workload has to reach the repository.
 - Single files cannot be taken from XFS, Btrfs, ZFS, or encrypted volumes, nor from an ext file system of an old Linux (without `metadata_csum`) that was in use without a guest agent. Such backups have to be restored as a whole.
 - The tests start VMs only. Of containers and stacks they check that everything can be read.
 - `protect_days` cannot stop someone who is root on the host from deleting files. Only `immutable`, a share that does not allow it, or a disk in a drawer can.
