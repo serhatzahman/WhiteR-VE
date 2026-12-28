@@ -1,4 +1,4 @@
-//! What is below the tabs.
+//! What is beside the sidebar.
 
 pub mod apps;
 pub mod backup;
@@ -8,3 +8,4 @@ pub mod network;
 pub mod overview;
 pub mod settings;
 pub mod topology;
+pub mod workload;

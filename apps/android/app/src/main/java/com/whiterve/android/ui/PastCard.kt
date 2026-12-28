@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,11 +54,11 @@ import kotlinx.coroutines.delay
 /** What a graph is about. */
 enum class PastMetric { CPU, MEMORY, DISK, NETWORK, POWER }
 
-private class Line(val name: Int?, val color: Color, val values: List<Float?>)
+private class Series(val name: Int?, val color: Color, val values: List<Float?>)
 
 /** Graphs of what something has used until now, one at a time. */
 @Composable
-fun PastCard(session: Session, metrics: List<PastMetric>, key: Any, load: suspend (PastRange) -> Past) = Card {
+fun PastCard(session: Session, title: String, metrics: List<PastMetric>, key: Any, load: suspend (PastRange) -> Past) = Card(title = title) {
     var range by rememberSaveable(key) { mutableStateOf(PastRange.DAY) }
     var metric by rememberSaveable(key) { mutableStateOf(PastMetric.CPU) }
     var past by remember(key) { mutableStateOf<Pair<PastRange, Past>?>(null) }
@@ -71,7 +72,7 @@ fun PastCard(session: Session, metrics: List<PastMetric>, key: Any, load: suspen
             delay(60.seconds)
         }
     }
-    Pills(metrics.map { it to nameOf(it) }, metric) { metric = it }
+    Segments(metrics.map { it to nameOf(it) }, metric) { metric = it }
     val shown = past?.takeIf { it.first == range }?.second
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         when {
@@ -87,7 +88,7 @@ fun PastCard(session: Session, metrics: List<PastMetric>, key: Any, load: suspen
         PastRange.MONTH to stringResource(R.string.range_month),
         PastRange.YEAR to stringResource(R.string.range_year),
     )
-    Pills(ranges, range) { range = it }
+    Segments(ranges, range) { range = it }
 }
 
 @Composable
@@ -105,7 +106,7 @@ private fun nameOf(metric: PastMetric) = stringResource(
 private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
     val colors = WhiteR.colors
     val lines = remember(past, metric, colors) {
-        fun line(name: Int?, color: Color, read: (PastPoint) -> Float?) = Line(name, color, spread(past, read))
+        fun line(name: Int?, color: Color, read: (PastPoint) -> Float?) = Series(name, color, spread(past, read))
         when (metric) {
             PastMetric.CPU -> listOf(
                 line(R.string.past_average, colors.accent) { it.cpuPct },
@@ -143,7 +144,7 @@ private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
                     Dot(line.color, Modifier.size(7.dp))
                     Muted(stringResource(it))
                 }
-                Number(value?.let { amount(metric, it, locale) } ?: "-", size = 12)
+                Number(value?.let { amount(metric, it, locale) } ?: "-", style = MaterialTheme.typography.labelMedium)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -161,8 +162,9 @@ private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
                 fun at(x: Float) = (x / size.width * count).toInt().coerceIn(0, count - 1)
                 detectTapGestures(onPress = {
                     touched = at(it.x)
-                    // It may become a movement, which goes on by itself.
-                    if (tryAwaitRelease()) touched = -1
+                    // Also when it became a movement: one to the side goes on by itself below.
+                    tryAwaitRelease()
+                    touched = -1
                 })
             }
             .pointerInput(count) {
@@ -189,11 +191,11 @@ private fun Graph(past: Past, range: PastRange, metric: PastMetric) {
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
         val span = (past.until - past.since).toLong()
-        for (mark in 0..3) Number(formatMark(past.since.toLong() + span * mark / 3, range), color = colors.muted, size = 10)
+        for (mark in 0..3) Number(formatMark(past.since.toLong() + span * mark / 3, range), color = colors.muted, style = MaterialTheme.typography.labelSmall)
     }
 }
 
-private fun DrawScope.draw(line: Line, top: Float) {
+private fun DrawScope.draw(line: Series, top: Float) {
     val count = line.values.size
     for (part in partsOf(line.values)) {
         val points = part.map { (index, value) ->
@@ -207,6 +209,12 @@ private fun DrawScope.draw(line: Line, top: Float) {
         points.forEachIndexed { index, at -> if (index == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y) }
         drawPath(path, line.color, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
+}
+
+/** The server counts every processor of a workload on its own. */
+fun perProcessor(past: Past, processors: Int): Past {
+    val whole = processors.coerceAtLeast(1)
+    return past.copy(points = past.points.map { it.copy(cpuPct = it.cpuPct?.div(whole), cpuMaxPct = it.cpuMaxPct?.div(whole)) })
 }
 
 /** One place for every step, also for those without a point. */

@@ -47,7 +47,7 @@ Kasa parolasını başka bir yerde de saklayın. O olmadan kayıtlı gizli bilgi
 WhiteR VE, Debian'daki diğer programlar gibi bir pakettir: `whiter-ve`. Yeni paketi sunucuya kopyalayıp kurun. Servis yeniden başlar, **bütün iş yükleri çalışmaya devam eder**. Yalnızca o anda süren yedekleme ve taşıma gibi uzun işler yarıda kalır.
 
 ```bash
-apt install ./whiter-ve_0.4.0_amd64.deb
+apt install ./whiter-ve_0.5.0_amd64.deb
 ```
 
 - Kümede sunucuları birer birer güncelleyin; `whiterctl status` sonuncuyu çevrimiçi gösterene kadar bekleyin.

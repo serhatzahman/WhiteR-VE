@@ -28,10 +28,17 @@ WhiteR VE, Proxmox VE benzeri bir sanallaştırma platformudur. Sunucu programı
 
 <table>
 <tr>
+<td width="50%" align="center"><a href="docs/wiki/images/tr/web-overview.webp"><img src="docs/wiki/images/tr/web-overview.webp" alt="Tarayıcıda genel bakış"></a><br><sub>Tarayıcıda genel bakış</sub></td>
+<td width="50%" align="center"><a href="docs/wiki/images/tr/web-topology.webp"><img src="docs/wiki/images/tr/web-topology.webp" alt="Tarayıcıda topoloji"></a><br><sub>Tarayıcıda topoloji</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
 <td width="25%" align="center"><a href="docs/wiki/images/tr/phone-overview.webp"><img src="docs/wiki/images/tr/phone-overview.webp" alt="Genel Bakış"></a><br><sub>Genel Bakış</sub></td>
 <td width="25%" align="center"><a href="docs/wiki/images/tr/phone-approval.webp"><img src="docs/wiki/images/tr/phone-approval.webp" alt="Bir isteği onaylama"></a><br><sub>Bir isteği onaylama</sub></td>
 <td width="25%" align="center"><a href="docs/wiki/images/tr/phone-workloads.webp"><img src="docs/wiki/images/tr/phone-workloads.webp" alt="İş yükleri"></a><br><sub>İş yükleri</sub></td>
-<td width="25%" align="center"><a href="docs/wiki/images/tr/phone-network.webp"><img src="docs/wiki/images/tr/phone-network.webp" alt="Ağ ve kurtarma"></a><br><sub>Ağ ve kurtarma</sub></td>
+<td width="25%" align="center"><a href="docs/wiki/images/tr/phone-network.webp"><img src="docs/wiki/images/tr/phone-network.webp" alt="Ağ"></a><br><sub>Ağ</sub></td>
 </tr>
 </table>
 

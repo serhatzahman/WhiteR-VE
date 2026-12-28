@@ -13,7 +13,7 @@ macro_rules! icons {
         }
 
         impl Icon {
-            fn handle(self) -> Handle {
+            pub fn handle(self) -> Handle {
                 match self {
                     $(Self::$name => {
                         static HANDLE: LazyLock<Handle> = LazyLock::new(|| {
@@ -37,7 +37,6 @@ icons! {
     Ban = "ban",
     Bell = "bell",
     Bot = "bot",
-    Box = "box",
     Boxes = "boxes",
     Calendar = "calendar",
     Camera = "camera",
@@ -58,6 +57,7 @@ icons! {
     Database = "database",
     Disc3 = "disc-3",
     Download = "download",
+    Ellipsis = "ellipsis",
     ExternalLink = "external-link",
     FileKey = "file-key",
     FileText = "file-text",
@@ -75,7 +75,6 @@ icons! {
     Keyboard = "keyboard",
     Layers = "layers",
     LayoutDashboard = "layout-dashboard",
-    Leaf = "leaf",
     Library = "library",
     LifeBuoy = "life-buoy",
     Link2Off = "link-2-off",
@@ -91,7 +90,6 @@ icons! {
     MousePointer2 = "mouse-pointer-2",
     Network = "network",
     Newspaper = "newspaper",
-    Palette = "palette",
     Pencil = "pencil",
     Play = "play",
     Plug = "plug",

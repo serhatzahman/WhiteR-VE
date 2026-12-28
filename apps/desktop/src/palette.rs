@@ -6,7 +6,7 @@ use iced::{Alignment, Length, Padding};
 use crate::app::{self, App, Page};
 use crate::dialogs::{Dialog, New};
 use crate::icons::Icon;
-use crate::pages::overview::kind_icon;
+use crate::pages::workload::kind_icon;
 use crate::ui::{Ui, View};
 use crate::{say, shell};
 
@@ -51,8 +51,8 @@ impl Palette {
         if app.can_operate() {
             let new = [
                 (Icon::Monitor, say!(ui, "create-vm"), New::Vm),
-                (Icon::Box, say!(ui, "create-ct"), New::Container),
-                (Icon::Boxes, say!(ui, "create-stack"), New::Stack),
+                (Icon::Container, say!(ui, "create-ct"), New::Container),
+                (Icon::Layers, say!(ui, "create-stack"), New::Stack),
             ];
             entries.extend(new.into_iter().map(|(icon, name, new)| Entry {
                 icon,
@@ -65,7 +65,7 @@ impl Palette {
             entries.push(Entry {
                 icon: kind_icon(workload.kind),
                 name: format!("{} {}", workload.vmid, workload.name),
-                detail: format!("{} - {}", workload.project_id, workload.node),
+                detail: format!("{} · {}", workload.project_id, workload.node),
                 message: app::Message::Select(workload.vmid),
             });
         }
@@ -123,7 +123,7 @@ impl Palette {
             .padding(12);
         let entries = self.found().enumerate().map(|(index, entry)| {
             let line = row![
-                ui.icon(entry.icon, 15.0, ui.tokens.accent),
+                ui.icon(entry.icon, 16.0, ui.tokens.muted),
                 ui.name(entry.name.as_str()).width(Length::Fill),
                 ui.small(entry.detail.as_str()),
             ]
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn a_few_letters_are_enough() {
         let entry = |name: &str, vmid| Entry {
-            icon: Icon::Box,
+            icon: Icon::Container,
             name: name.to_owned(),
             detail: String::new(),
             message: app::Message::Select(vmid),

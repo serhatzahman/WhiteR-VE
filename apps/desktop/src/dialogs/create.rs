@@ -9,7 +9,6 @@ use crate::data::Topic;
 use crate::form::{Choice, Field, Form, Input, Messages, Mistake, choice, object, optional};
 use crate::icons::Icon;
 use crate::say;
-use crate::ui::{bytes, mebibytes};
 use crate::work::{Call, Operation};
 
 /// Processors, MiB of memory, and GiB of disk.
@@ -25,8 +24,8 @@ impl Maker<'_> {
         let ui = self.ui;
         let (icon, title) = match new {
             New::Vm => (Icon::Monitor, say!(ui, "create-vm")),
-            New::Container => (Icon::Box, say!(ui, "create-ct")),
-            New::Stack => (Icon::Boxes, say!(ui, "create-stack")),
+            New::Container => (Icon::Container, say!(ui, "create-ct")),
+            New::Stack => (Icon::Layers, say!(ui, "create-stack")),
         };
         let mut nodes = vec![choice("", say!(ui, "node-automatic"))];
         nodes.extend(self.nodes());
@@ -81,7 +80,7 @@ impl Maker<'_> {
                     version = item.version
                 )
             } else {
-                let size = bytes(item.size_bytes);
+                let size = self.ui.bytes(item.size_bytes);
                 say!(
                     self.ui,
                     "catalog-download",
@@ -138,7 +137,7 @@ impl Maker<'_> {
             .iter()
             .zip(names)
             .map(|((value, cpus, memory, disk), name)| {
-                let memory = mebibytes(*memory);
+                let memory = self.ui.mebibytes(*memory);
                 choice(*value, format!("{name}: {cpus} vCPU, {memory}, {disk} GB"))
             })
             .collect();

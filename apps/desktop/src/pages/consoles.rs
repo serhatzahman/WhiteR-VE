@@ -4,13 +4,13 @@ use iced::widget::{column, row, space};
 use iced::{Alignment, Length};
 use whiter_core::{Workload, WorkloadKind, WorkloadStatus};
 
-use super::overview::{kind_icon, kind_name};
+use super::workload::{kind_icon, kind_name};
 use crate::app::{App, Message};
 use crate::consoles::Target;
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
 use crate::say;
-use crate::ui::{Kind, Tone, View};
+use crate::ui::{GAP, Kind, Tone, View};
 
 pub fn view(app: &App) -> View<'_> {
     let ui = app.ui();
@@ -33,20 +33,22 @@ pub fn view(app: &App) -> View<'_> {
         direct,
     );
     let available = ui.section(
-        Icon::Monitor,
         say!(ui, "consoles-available"),
-        direct,
+        space::horizontal().width(0),
         content,
     );
-    row![
-        ui.scroll(available)
-            .width(Length::FillPortion(3))
-            .height(Length::Fill),
-        ui.scroll(column![view_open(app), view_keys(app)].spacing(14))
-            .width(Length::FillPortion(2))
-            .height(Length::Fill),
+    let content = row![
+        column![available].width(Length::FillPortion(3)),
+        column![view_open(app), view_keys(app)]
+            .spacing(GAP)
+            .width(Length::FillPortion(2)),
+    ];
+    let (_, name) = crate::shell::page_name(ui, crate::app::Page::Consoles);
+    column![
+        ui.page_head(name, None, vec![direct]),
+        ui.page(content.spacing(GAP))
     ]
-    .spacing(14)
+    .spacing(20)
     .into()
 }
 
@@ -57,21 +59,25 @@ fn view_workload<'a>(app: &'a App, workload: &'a Workload) -> View<'a> {
         let message = app.can_operate().then_some(message);
         ui.button(Some(icon), label, Kind::Secondary, message)
     };
+    let small = |icon, hint, message| {
+        let message = app.can_operate().then_some(message);
+        ui.icon_button(icon, hint, message)
+    };
     let shell = Message::Open(Target::Terminal(vmid, None));
     let right = if workload.kind == WorkloadKind::KvmVm {
         let screen = Message::Open(Target::Screen(vmid));
         let desktop = Message::Ask(Dialog::Desktop(Some(vmid), workload.ip_address.clone()));
         vec![
             button(Icon::Monitor, say!(ui, "console-screen"), screen),
-            button(Icon::ExternalLink, "IronRDP".to_owned(), desktop),
-            button(Icon::Terminal, say!(ui, "console-serial"), shell),
+            small(Icon::ExternalLink, "IronRDP".to_owned(), desktop),
+            small(Icon::Terminal, say!(ui, "console-serial"), shell),
         ]
     } else {
         vec![button(Icon::Terminal, say!(ui, "console-shell"), shell)]
     };
     let kind = kind_name(workload.kind);
     let detail = format!(
-        "{vmid} - {kind} - {} - {}",
+        "{vmid} · {kind} · {} · {}",
         workload.project_id, workload.node
     );
     ui.entry(
@@ -111,7 +117,7 @@ fn view_open(app: &App) -> View<'_> {
         ui.list(entries)
     };
     let nothing = space::horizontal().width(0);
-    ui.section(Icon::Layers, say!(ui, "windows-open"), nothing, content)
+    ui.section(say!(ui, "windows-open"), nothing, content)
         .into()
 }
 
@@ -122,12 +128,12 @@ fn view_keys(app: &App) -> View<'_> {
         ("F11", say!(ui, "keys-terminal-fullscreen")),
         ("Ctrl+Shift+C / V", say!(ui, "keys-copy-paste")),
         ("Ctrl+K", say!(ui, "keys-palette")),
-        ("Ctrl+1 - 6", say!(ui, "keys-tabs")),
+        ("Ctrl+1 – 7", say!(ui, "keys-tabs")),
     ];
     let lines = keys.map(|(key, meaning)| {
         row![
             ui.mono(key).width(150),
-            ui.body(meaning).size(12.5).width(Length::Fill),
+            ui.body(meaning).size(13).width(Length::Fill),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
@@ -135,6 +141,5 @@ fn view_keys(app: &App) -> View<'_> {
     });
     let nothing = space::horizontal().width(0);
     let content = column(lines).spacing(9);
-    ui.section(Icon::Keyboard, say!(ui, "keys"), nothing, content)
-        .into()
+    ui.section(say!(ui, "keys"), nothing, content).into()
 }

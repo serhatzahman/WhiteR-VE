@@ -4,18 +4,21 @@
 
 <table><tr>
 <td width="25%" align="center"><img src="images/en/phone-overview.webp" alt="Overview"><br><sub>Overview</sub></td>
-<td width="25%" align="center"><img src="images/en/phone-workloads.webp" alt="VM / CT"><br><sub>VM / CT</sub></td>
-<td width="25%" align="center"><img src="images/en/phone-network.webp" alt="Net &amp; DR"><br><sub>Net &amp; DR</sub></td>
+<td width="25%" align="center"><img src="images/en/phone-topology.webp" alt="Topology"><br><sub>Topology</sub></td>
+<td width="25%" align="center"><img src="images/en/phone-network.webp" alt="Network"><br><sub>Network</sub></td>
 <td width="25%" align="center"><img src="images/en/phone-settings.webp" alt="Settings"><br><sub>Settings</sub></td>
 </tr></table>
 
 The app in `apps/android` manages a cluster from a phone or tablet with Android 8 or newer. It is written with Jetpack Compose and draws everything itself, so there is no web view. Everything that talks to `whiterd` is the same Rust code as in the desktop client: `whiter-ffi` makes `whiter-client` and `whiter-console` available to Kotlin.
 
-- **Overview**: load of the cluster, what needs attention, open approvals, consoles, and **Panic isolation**. The slider cuts a guest off from every network at once.
-- **VM / CT**: start, stop, graphs, [snapshots](Snapshots-and-Graphs.md), backups, audit log, and consoles of every workload. New machines and containers are created with the **VM/CT** button at the top.
+- **Overview**: open approvals, load of the cluster, hosts, and all workloads with their consoles. The menu beside a workload starts, stops, and backs it up. **Isolate** cuts a guest off from every network at once, after a slider so that it does not happen by accident.
+- A workload has a page of its own with graphs, [snapshots](Snapshots-and-Graphs.md), backups, and the audit log. New machines and containers are created with **+** at the top.
 - **Apps**: the [app store](Apps.md), and the pages of what is installed.
-- **Net & DR**: Tailscale and Headscale, WireGuard, networks with the addresses they have given out, backups, rescue boot, the approvals of AI assistants, storage, energy, and hosts with their graphs.
-- **Settings**: account, clusters, [notifications](Notifications.md#on-the-phone), alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
+- **Backup**: repositories, restore points, and instant recovery.
+- **Network**: networks with the addresses they have given out, WireGuard, Tailscale and Headscale, and published services.
+- **Menu > Topology**: a map of what is connected to what. Tap a workload, a network, or a host to see its path.
+- **Menu > Hosts**: maintenance, disks, and energy. **Menu > MCP and tokens**: access and approvals of AI assistants.
+- **Menu > Settings**: account, clusters, [notifications](Notifications.md#on-the-phone), alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
 - A widget for the home screen shows the workloads, the load, and the open approvals.
 - Logins and tunnels are encrypted with a key of the Android Keystore. With **Lock with fingerprint or face** nobody can read the login before that check. Whatever could do harm asks for the fingerprint, face, or screen lock again.
 
@@ -36,7 +39,7 @@ Screen, shell, serial console, and remote desktop work like those of the desktop
 
 The app has WireGuard built in. It needs no VPN permission, and only the app itself uses the tunnel.
 
-- **Net & DR > WireGuard > Connect this phone** adds the phone to a tunnel of the cluster. The key is made on the phone and stays there. The public UDP port of the tunnel has to lead to the host.
+- **Network > WireGuard > Connect this phone** adds the phone to a tunnel of the cluster. The key is made on the phone and stays there. The public UDP port of the tunnel has to lead to the host.
 - **Connect through WireGuard** at the login reads a `.conf` file as for `wg-quick`. `DNS` lines in it are ignored.
 - Inside the tunnel the API has to listen on the same port, and its certificate has to be one whose fingerprint was accepted, because a certificate for a name does not fit an address in the tunnel.
 

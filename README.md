@@ -28,10 +28,17 @@ WhiteR VE is a virtualization platform like Proxmox VE. The server `whiterd` is 
 
 <table>
 <tr>
+<td width="50%" align="center"><a href="docs/wiki/images/en/web-overview.webp"><img src="docs/wiki/images/en/web-overview.webp" alt="Overview in the browser"></a><br><sub>Overview in the browser</sub></td>
+<td width="50%" align="center"><a href="docs/wiki/images/en/web-topology.webp"><img src="docs/wiki/images/en/web-topology.webp" alt="Topology in the browser"></a><br><sub>Topology in the browser</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
 <td width="25%" align="center"><a href="docs/wiki/images/en/phone-overview.webp"><img src="docs/wiki/images/en/phone-overview.webp" alt="Overview"></a><br><sub>Overview</sub></td>
 <td width="25%" align="center"><a href="docs/wiki/images/en/phone-approval.webp"><img src="docs/wiki/images/en/phone-approval.webp" alt="Approving a request"></a><br><sub>Approving a request</sub></td>
 <td width="25%" align="center"><a href="docs/wiki/images/en/phone-workloads.webp"><img src="docs/wiki/images/en/phone-workloads.webp" alt="Workloads"></a><br><sub>Workloads</sub></td>
-<td width="25%" align="center"><a href="docs/wiki/images/en/phone-network.webp"><img src="docs/wiki/images/en/phone-network.webp" alt="Networks and recovery"></a><br><sub>Networks and recovery</sub></td>
+<td width="25%" align="center"><a href="docs/wiki/images/en/phone-network.webp"><img src="docs/wiki/images/en/phone-network.webp" alt="Networks"></a><br><sub>Networks</sub></td>
 </tr>
 </table>
 

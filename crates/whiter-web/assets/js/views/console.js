@@ -1,24 +1,19 @@
-// Shells, serial consoles, and screens of workloads that run. A session goes on while other views
-// are shown.
+// The shell or the screen of a workload that runs. A session goes on while other pages are shown.
 
 import { get, guardOf, guarded, session, socket } from '../api.js';
-import { button, dot, fill, h, options, segments } from '../dom.js';
-import { KINDS } from '../format.js';
+import { button, fill, h, options, segments, state, sync } from '../dom.js';
 import { t } from '../i18n.js';
-import { data, workload } from '../store.js';
 import { announce, explain } from '../work.js';
+import { isRunning } from '../workload.js';
 
 /** The server closes connections that send more at once. */
 const MOST_BYTES = 60 * 1024;
 
-const choice = { vmid: null, mode: 'terminal', service: '' };
+const choice = { mode: 'terminal', service: '' };
 let services = { vmid: null, names: [] };
 /** What is connected or was the last. */
 let current = null;
 let view = null;
-
-const isRunning = (one) => one.status === 'running' || one.status === 'isolated';
-const targets = () => (data.workloads ?? []).filter(isRunning).sort((a, b) => a.vmid - b.vmid);
 
 /** Opens a console, which someone else may have to approve, and returns the address for it. */
 async function reserve(one, mode, service, size) {
@@ -95,9 +90,8 @@ async function openScreen(own, one) {
   own.stop = () => screen.disconnect();
 }
 
-function connect() {
-  const one = workload(choice.vmid);
-  if (!one || !isRunning(one)) return;
+function connect(one) {
+  if (!isRunning(one)) return;
   current?.end();
   const isScreen = choice.mode === 'display' && one.kind === 'kvm_vm';
   const service = one.kind === 'oci_compose' ? choice.service : '';
@@ -126,7 +120,7 @@ function connect() {
     },
   };
   current = own;
-  view.update();
+  view?.update();
   (isScreen ? openScreen(own, one) : openTerminal(own, one, service)).catch((error) => own.report('ended', explain(error)));
 }
 
@@ -136,7 +130,7 @@ export function closeAll() {
 }
 
 async function lookForServices(one) {
-  if (one?.kind !== 'oci_compose' || services.vmid === one.vmid) return;
+  if (one.kind !== 'oci_compose' || services.vmid === one.vmid) return;
   services = { vmid: one.vmid, names: [] };
   const known = await get(['workloads', one.vmid, 'services']).catch(() => []);
   if (services.vmid !== one.vmid) return;
@@ -145,17 +139,17 @@ async function lookForServices(one) {
   view?.update();
 }
 
-function build() {
-  const target = h('select', { class: 'scope-select', onchange: () => {
-    choice.vmid = Number(target.value);
-    view.update();
-  } });
-  const service = h('select', { class: 'scope-select', 'aria-label': t('web-service'), onchange: () => { choice.service = service.value; } });
+const TONES = { connecting: 'warn', connected: 'ok', ended: 'muted' };
+const TEXTS = { connecting: 'console-connecting', connected: 'connected', ended: 'console-ended' };
+
+/** The console of the workload that `find` returns. */
+export function buildConsole(find) {
+  const service = h('select', { class: 'select', 'aria-label': t('web-service'), onchange: () => { choice.service = service.value; } });
   const modes = segments(t('console'), [['terminal', t('console-shell')], ['display', t('console-screen')]], () => choice.mode, (mode) => {
     choice.mode = mode;
     view.update();
   });
-  const go = button(t('connect'), connect, { kind: 'btn-main small', symbol: 'terminal' });
+  const begin = button(t('connect'), () => connect(find()), { kind: 'btn btn-main', symbol: 'terminal' });
   const keys = button('Ctrl+Alt+Del', () => {
     current?.controlAltDelete?.();
     current?.focus();
@@ -163,60 +157,49 @@ function build() {
   const wide = button(t('fullscreen-hint'), () => {
     frame.requestFullscreen?.().then(() => current?.focus());
   }, { symbol: 'maximize' });
-  const head = h('div', { class: 'with-dot' });
   const leave = button(t('web-disconnect'), () => {
     current?.end();
     view.update();
   });
+  const about = h('span', { class: 'console-state' });
+  const note = h('p', { class: 'console-note' });
   const body = h('div', { class: 'console-area' });
-  const frame = h('div', { class: 'console-wrap' }, h('div', { class: 'console-head' }, head, h('div', { class: 'line-actions' }, keys, wide, leave)), body);
-  const element = h('section', null,
-    h('div', { class: 'section-head' }, h('div', { class: 'line-actions' }, h('label', { class: 'scope-field' }, h('span', null, t('workload')), target), service, modes, go)),
-    frame, h('p', { class: 'form-hint' }, t('web-console-note')));
-
-  const update = () => {
-    const all = targets();
-    if (!all.some((one) => one.vmid === choice.vmid)) choice.vmid = all[0]?.vmid ?? null;
-    const one = workload(choice.vmid);
-    if (document.activeElement !== target) fill(target, options(all.map((known) => [known.vmid, `${known.name} (${known.vmid} · ${KINDS[known.kind]})`]), choice.vmid));
-    target.disabled = !all.length;
-    lookForServices(one);
-    const isStack = one?.kind === 'oci_compose';
-    service.hidden = !isStack || !services.names.length;
-    if (isStack && document.activeElement !== service) fill(service, options(services.names.map((name) => [name, name]), choice.service));
-    modes.hidden = one?.kind !== 'kvm_vm';
-    go.disabled = !one || !session.canOperate;
-
-    const isLive = current && !current.isOver;
-    keys.hidden = !isLive || !current.isScreen;
-    leave.hidden = !isLive;
-    wide.hidden = !isLive;
-    if (!current) {
-      fill(head, dot('muted'), t(all.length ? 'web-console-idle' : 'consoles-empty'));
-      fill(body);
-      return;
-    }
-    const tones = { connecting: 'warn', connected: 'ok', ended: 'muted' };
-    const texts = { connecting: 'console-connecting', connected: 'connected', ended: 'console-ended' };
-    fill(head, dot(tones[current.state]), h('strong', { class: 'mono' }, current.name), h('span', { class: 'quiet' }, [t(texts[current.state]), current.detail].filter(Boolean).join(': ')));
-    if (body.firstChild !== current.screen) body.replaceChildren(current.screen);
-  };
+  const frame = h('div', { class: 'console' }, h('div', { class: 'console-head' }, about, h('div', { class: 'actions' }, modes, service, keys, wide, leave, begin)), body);
 
   view = {
-    element,
-    update,
-    shown(about) {
-      if (about?.vmid) {
-        choice.vmid = about.vmid;
-        if (about.service) choice.service = about.service;
-        update();
-        // Someone who comes from a workload wants its console right away.
-        if (!current || current.isOver || current.vmid !== about.vmid) connect();
+    element: h('div', null, frame, h('p', { class: 'hint' }, t('web-console-note'))),
+    update() {
+      const one = find();
+      if (!one) return;
+      lookForServices(one);
+      const own = current?.vmid === one.vmid ? current : null;
+      const isLive = own && !own.isOver;
+      const canConnect = isRunning(one) && session.canOperate;
+      modes.hidden = isLive || !canConnect || one.kind !== 'kvm_vm';
+      service.hidden = isLive || !canConnect || one.kind !== 'oci_compose' || !services.names.length;
+      if (!service.hidden && document.activeElement !== service) fill(service, options(services.names.map((name) => [name, name]), choice.service));
+      begin.hidden = isLive || !canConnect;
+      keys.hidden = !isLive || !own.isScreen;
+      wide.hidden = !isLive;
+      leave.hidden = !isLive;
+      sync(about, own ? state([TONES[own.state], [t(TEXTS[own.state]), own.detail].filter(Boolean).join(': ')]) : state(['muted', t('web-console-closed')]));
+      if (own) {
+        if (body.firstChild !== own.screen) body.replaceChildren(own.screen);
+        return;
       }
-      requestAnimationFrame(() => current && !current.isOver && current.focus());
+      const other = current && !current.isOver;
+      note.textContent = !session.canOperate ? t('web-not-allowed') : !isRunning(one) ? t('web-console-stopped') : other ? t('web-console-other', { name: current.name }) : t('web-console-idle');
+      if (body.firstChild !== note) body.replaceChildren(note);
+    },
+    /** Someone who asks for the console of a workload wants it right away. */
+    open(service) {
+      const one = find();
+      if (service) choice.service = service;
+      if (one && (!current || current.isOver || current.vmid !== one.vmid)) connect(one);
+    },
+    focus() {
+      requestAnimationFrame(() => current && !current.isOver && current.vmid === find()?.vmid && current.focus());
     },
   };
   return view;
 }
-
-export default { build, topics: ['workloads'] };

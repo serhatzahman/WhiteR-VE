@@ -1,13 +1,13 @@
 // Where backups are kept, when they are made, and what can be restored.
 
 import { call, get, session } from '../api.js';
-import { button, dot, fill, h, heading, list, options, row } from '../dom.js';
+import { button, fill, h, heading, list, menu, options, pageHead, row, state } from '../dom.js';
 import { optional } from '../form.js';
 import { bytes, time } from '../format.js';
 import { t } from '../i18n.js';
 import { data, errors, scope } from '../store.js';
 import { ask, askGuarded, operate, request, reveal } from '../work.js';
-import { freeNumber } from './workloads.js';
+import { freeNumber } from '../workload.js';
 
 let chosen = null;
 /** What the chosen repository contains. */
@@ -143,9 +143,10 @@ function addPlan() {
   });
 }
 
-const pathOf = (one, point, ...rest) => ['backup', 'repositories', stored.name, 'backups', one.workload_id, point.id, ...rest];
+const pathOf = (repository, one, point, ...rest) => ['backup', 'repositories', repository, 'backups', one.workload_id, point.id, ...rest];
 
-function restore(one, point) {
+/** Asks how to restore `one`, which is what a repository has of a workload. */
+export function restore(repository, one, point) {
   const isThere = (data.workloads ?? []).some((known) => known.id === one.workload_id || known.vmid === one.vmid);
   const label = t('job-restore', { name: one.name });
   ask({
@@ -162,7 +163,7 @@ function restore(one, point) {
     ],
     run(values, dialog) {
       const body = { vmid: values.vmid, name: values.copy ? values.name : null, as_copy: values.copy, instant: values.instant, start: values.instant || values.start, settle: values.instant };
-      return operate(label, () => call('POST', pathOf(one, { id: values.point }, 'restore'), { body }), { dialog, topics: ['workloads', 'recoveries', 'pools'] });
+      return operate(label, () => call('POST', pathOf(repository, one, { id: values.point }, 'restore'), { body }), { dialog, topics: ['workloads', 'recoveries', 'pools'] });
     },
   });
 }
@@ -173,7 +174,7 @@ function test(one, point) {
     title: label,
     note: t('backup-test-hint'),
     submit: t('backup-test'),
-    run: (_, dialog) => operate(label, () => call('POST', pathOf(one, point, 'test'), { body: { wait_secs: 180 } }), { dialog }),
+    run: (_, dialog) => operate(label, () => call('POST', pathOf(stored.name, one, point, 'test'), { body: { wait_secs: 180 } }), { dialog }),
   });
 }
 
@@ -185,13 +186,13 @@ function remove(one, point) {
     fields: [],
     guard: { project: '*', action: 'backup.delete', target: `backup:${stored.name}/${one.workload_id}/${point.id}` },
     method: 'DELETE',
-    path: pathOf(one, point),
+    path: pathOf(stored.name, one, point),
     done: () => look(stored.name),
   });
 }
 
 function repositoryRow(one) {
-  const state = one.available === null ? ['muted', one.node] : one.available ? ['ok', t('repository-available')] : ['err', t('repository-missing')];
+  const condition = one.available === null ? ['muted', one.node] : one.available ? ['ok', t('repository-available')] : ['err', t('repository-missing')];
   const space = one.total_bytes ? `${bytes(one.total_bytes - (one.free_bytes ?? 0))} / ${bytes(one.total_bytes)}` : null;
   const about = [one.path, one.node, one.immutable && t('immutable'), one.protect_days ? t('protected-days', { count: one.protect_days }) : null, space].filter(Boolean).join(' · ');
   const act = (verb, key) => button(t(key), () => request(`${t(key)}: ${one.name}`, 'POST', ['backup', 'repositories', one.name, verb], undefined, { topics: ['repositories'] }));
@@ -204,9 +205,9 @@ function repositoryRow(one) {
     path: ['backup', 'repositories', one.name],
     topics: ['repositories'],
   });
-  return row(h('span', { class: 'with-dot' }, dot(state[0]), h('strong', null, one.name), h('span', { class: `state-text-${state[0]}` }, state[1])), about,
+  return row([h('span', null, one.name), state(condition)], about,
     session.isAdmin && one.removable && (one.available ? act('eject', 'repository-eject') : act('connect', 'repository-connect')),
-    session.isAdmin && button(t('remove'), forget, { kind: 'btn btn-sm btn-ghost' }));
+    session.isAdmin && button(t('remove'), forget, { kind: 'btn btn-ghost' }));
 }
 
 function planRow(plan) {
@@ -220,30 +221,30 @@ function planRow(plan) {
     danger: true,
     run: (_, dialog) => operate(t('remove-title', { name: plan.name }), () => call('DELETE', ['backup', 'plans', plan.name]), { dialog, topics: ['plans'] }),
   });
-  return row(h('strong', null, plan.name), about, session.isAdmin && button(t('run-now'), run, { symbol: 'play' }), session.isAdmin && button(t('remove'), drop, { kind: 'btn btn-sm btn-ghost' }));
+  return row(plan.name, about, session.isAdmin && button(t('run-now'), run), session.isAdmin && button(t('remove'), drop, { kind: 'btn btn-ghost' }));
 }
 
-function recoveryBox(one) {
+function recoveryRow(one) {
   const settle = () => request(t('job-settle', { name: one.name }), 'POST', ['workloads', one.vmid, 'settle'], undefined, { topics: ['recoveries', 'workloads'] });
-  return h('div', { class: 'inspector attention' }, h('div', { class: 'inspector-head' },
-    h('div', null, h('h3', { class: 'section-title' }, t('recoveries')), h('div', { class: 'about' }, h('strong', null, `${one.name} (${one.vmid})`), ` · ${one.repository} · ${t(one.purpose === 'test' ? 'recovery-test' : 'recovery-instant')}`), one.last_error && h('div', { class: 'state-text-err' }, one.last_error)),
-    session.canOperate && one.purpose !== 'test' && button(t('settle'), settle)));
+  return row(`${one.name} (${one.vmid})`, [`${one.repository} · ${t(one.purpose === 'test' ? 'recovery-test' : 'recovery-instant')}`, one.last_error && h('div', { class: 'err-text' }, one.last_error)],
+    session.canOperate && one.purpose !== 'test' && button(t('settle'), settle));
 }
 
 function build() {
   const repositories = h('div');
   const plans = h('div');
-  const recoveries = h('div', { class: 'stack' });
-  const picker = h('select', { class: 'scope-select', 'aria-label': t('select-repository'), onchange: () => {
+  const recoveries = h('div');
+  const recovering = h('section', { hidden: true }, heading(t('recoveries')), recoveries);
+  const picker = h('select', { class: 'select', 'aria-label': t('select-repository'), onchange: () => {
     chosen = picker.value;
     view.update();
   } });
   const points = h('div');
-  const element = h('section', { class: 'workspace-split' },
-    h('div', { class: 'stack' },
-      h('div', null, heading(t('repositories'), session.isAdmin && button(t('add'), addRepository, { symbol: 'plus' })), repositories),
-      h('div', null, heading(t('plans'), session.isAdmin && button(t('add'), addPlan, { symbol: 'plus' })), plans)),
-    h('div', { class: 'stack' }, recoveries, h('div', null, heading(t('backups'), picker), points)));
+  const element = h('div', { class: 'view' }, pageHead(t('web-tab-backup')), recovering,
+    h('div', { class: 'columns' },
+      h('section', null, heading(t('repositories'), session.isAdmin && button(t('add'), addRepository, { symbol: 'plus' })), repositories),
+      h('section', null, heading(t('plans'), session.isAdmin && button(t('add'), addPlan, { symbol: 'plus' })), plans)),
+    h('section', null, heading(t('backups'), picker), points));
   let seen = '';
   view = {
     element,
@@ -260,7 +261,8 @@ function build() {
       const nothing = (topic, key) => (data[topic] === undefined ? t('loading') : t(errors[topic]?.status === 403 ? 'web-not-allowed' : key));
       fill(repositories, list(known.map(repositoryRow), nothing('repositories', 'repositories-empty')));
       fill(plans, list((data.plans ?? []).map(planRow), nothing('plans', 'plans-empty')));
-      fill(recoveries, (data.recoveries ?? []).map(recoveryBox));
+      recovering.hidden = !data.recoveries?.length;
+      fill(recoveries, list((data.recoveries ?? []).map(recoveryRow), ''));
       picker.hidden = known.length < 2;
       fill(picker, options(known.map((one) => [one.name, one.name]), chosen));
       const own = (stored.backups ?? []).filter((one) => !scope.project || one.project_id === scope.project).filter((one) => one.points.length);
@@ -268,12 +270,15 @@ function build() {
         const latest = one.points[one.points.length - 1];
         const guarded = latest.protected_until_utc && new Date(latest.protected_until_utc) > new Date();
         const about = [time(latest.taken_utc), t('web-points', { count: one.points.length }), t('stored-size', { size: bytes(one.stored_bytes) }), guarded && t('protected-until', { time: time(latest.protected_until_utc) })].filter(Boolean).join(' · ');
-        const check = () => request(t('job-check-backup', { name: one.name, time: time(latest.taken_utc) }), 'POST', pathOf(one, latest, 'check'));
-        return row(h('span', null, h('strong', null, `${one.vmid} ${one.name}`), h('span', { class: 'quiet' }, ` · ${one.project_id}`)), about,
-          session.canOperate && button(t('restore'), () => restore(one, latest)),
-          session.canOperate && button(t('web-check'), check),
-          session.canOperate && button(t('web-test'), () => test(one, latest)),
-          session.canOperate && button(t('delete'), () => remove(one, latest), { kind: 'btn btn-sm btn-ghost', disabled: guarded }));
+        const check = () => request(t('job-check-backup', { name: one.name, time: time(latest.taken_utc) }), 'POST', pathOf(stored.name, one, latest, 'check'));
+        return row([h('span', null, one.name), h('span', { class: 'quiet' }, `${one.vmid} · ${one.project_id}`)], about,
+          session.canOperate && button(t('restore'), () => restore(stored.name, one, latest)),
+          session.canOperate && menu(`${t('web-more')}: ${one.name}`, () => [
+            { label: t('web-check'), symbol: 'check', run: check },
+            { label: t('web-test'), symbol: 'play', run: () => test(one, latest) },
+            '-',
+            { label: t('delete'), symbol: 'trash-2', danger: true, disabled: Boolean(guarded), title: guarded ? t('protected-until', { time: time(latest.protected_until_utc) }) : null, run: () => remove(one, latest) },
+          ]));
       }), chosen ? (stored.backups ? t('backups-empty') : t('loading')) : t('restore-points-empty')));
     },
   };

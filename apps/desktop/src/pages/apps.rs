@@ -1,7 +1,7 @@
 //! Applications that are installed with a few answers.
 
 use iced::widget::{column, grid, row, space};
-use iced::{Alignment, Length, Padding};
+use iced::{Alignment, Length};
 use whiter_client::{AppOffer, InstalledApp, Words};
 use whiter_core::WorkloadStatus;
 
@@ -10,15 +10,14 @@ use crate::dialogs::Dialog;
 use crate::i18n::Language;
 use crate::icons::Icon;
 use crate::say;
-use crate::ui::{Kind, Tone, Ui, View, mebibytes};
+use crate::ui::{GAP, Kind, Tone, Ui, View};
 
 const CARD: f32 = 360.0;
-const CARD_HEIGHT: f32 = 164.0;
+const CARD_HEIGHT: f32 = 200.0;
 
 pub fn view(app: &App) -> View<'_> {
     let ui = app.ui();
-    // The scroll bar has a place of its own.
-    let mut content = column![].spacing(14).padding(Padding::ZERO.right(12.0));
+    let mut content = column![].spacing(GAP);
     let project = app.project.as_deref();
     let installed: Vec<View<'_>> = app
         .data
@@ -31,7 +30,6 @@ pub fn view(app: &App) -> View<'_> {
     if !installed.is_empty() {
         let list = ui.list(installed);
         content = content.push(ui.section(
-            Icon::CircleCheck,
             say!(ui, "apps-installed"),
             space::horizontal().width(0),
             list,
@@ -45,13 +43,12 @@ pub fn view(app: &App) -> View<'_> {
         grid(cards)
             .fluid(CARD)
             .height(Length::Shrink)
-            .spacing(14)
+            .spacing(GAP)
             .into()
     });
-    ui.scroll(content)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    let about = ui.small(say!(ui, "apps-about")).size(13.5).into();
+    let head = ui.page_head(say!(ui, "tab-apps"), Some(about), Vec::new());
+    column![head, ui.page(content)].spacing(20).into()
 }
 
 /// In the language of the reader.
@@ -87,11 +84,11 @@ fn view_offer<'a>(app: &'a App, offer: &'a AppOffer) -> View<'a> {
     let size = say!(
         ui,
         "app-size",
-        memory = mebibytes(offer.memory_mib),
+        memory = ui.mebibytes(offer.memory_mib),
         disk = offer.disk_gib
     );
     let head = row![
-        ui.icon(icon, 26.0, ui.tokens.accent),
+        ui.tile(icon, ui.tokens.secondary),
         column![ui.name(offer.name.as_str()), ui.small(kind)].spacing(2),
         space::horizontal(),
         ui.icon_button(
@@ -108,13 +105,9 @@ fn view_offer<'a>(app: &'a App, offer: &'a AppOffer) -> View<'a> {
     let foot = row![
         ui.small(size),
         space::horizontal(),
-        ui.button(
-            Some(Icon::Download),
-            say!(ui, "app-install"),
-            Kind::Primary,
-            install
-        ),
+        ui.button(None, say!(ui, "app-install"), Kind::Secondary, install),
     ]
+    .spacing(8)
     .align_y(Alignment::Center);
     let about = ui.body(words(ui, &offer.about)).color(ui.tokens.muted);
     let content = column![head, about, space::vertical(), foot].spacing(12);
@@ -153,7 +146,7 @@ fn view_installed<'a>(app: &'a App, known: &'a InstalledApp) -> View<'a> {
         let update = Message::Ask(Dialog::UpdateStack(known.vmid));
         right.push(ui.icon_button(Icon::RefreshCw, say!(ui, "app-update"), Some(update)));
     }
-    let show = Message::Show(known.vmid);
-    right.push(ui.icon_button(Icon::Boxes, say!(ui, "app-show"), Some(show)));
-    ui.entry(icon, tone, name.to_owned(), detail.join(" - "), right)
+    let show = Message::Select(known.vmid);
+    right.push(ui.icon_button(Icon::Info, say!(ui, "details"), Some(show)));
+    ui.entry(icon, tone, name.to_owned(), detail.join(" · "), right)
 }

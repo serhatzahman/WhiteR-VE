@@ -4,25 +4,25 @@ use iced::{Settings, Size, window};
 use iced_test::Simulator;
 use whiter_core::{HistoryRange, ThemeMode};
 
-use crate::app::{App, Menu, Message, Overlay, Page, Preference};
+use crate::app::{App, Menu, Message, Overlay, Page, Place, Preference};
 use crate::dialogs::{Dialog, New};
 use crate::i18n::Language;
-use crate::pages::{network, overview, settings};
+use crate::pages::{network, settings, topology, workload};
 use crate::{palette, past, sample, theme};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn show(app: &App) -> Simulator<'_, Message> {
+    show_in(app, Size::new(1440.0, 900.0))
+}
+
+fn show_in(app: &App, size: Size) -> Simulator<'_, Message> {
     let settings = Settings {
         fonts: theme::FONTS.map(Into::into).into(),
         default_font: theme::TEXT,
         ..Settings::default()
     };
-    Simulator::with_size(
-        settings,
-        Size::new(1440.0, 900.0),
-        app.view(window::Id::unique()),
-    )
+    Simulator::with_size(settings, size, app.view(window::Id::unique()))
 }
 
 /// What happens after a click on a text.
@@ -46,7 +46,10 @@ fn press(app: &mut App, text: &str) -> TestResult {
 
 /// Draws a view, and keeps it as a picture for people if they ask for that.
 fn picture(app: &App, name: &str) -> TestResult {
-    let mut shown = show(app);
+    keep(app, show(app), name)
+}
+
+fn keep(app: &App, mut shown: Simulator<'_, Message>, name: &str) -> TestResult {
     let theme = app.tokens.theme();
     let picture = shown.snapshot(&theme)?;
     if let Some(directory) = std::env::var_os("WHITER_PICTURES") {
@@ -139,7 +142,7 @@ fn every_section_is_drawn() -> TestResult {
 
 #[test]
 fn every_tab_of_a_workload_is_drawn() -> TestResult {
-    let tab = |tab| Message::Overview(overview::Message::Tab(tab));
+    let tab = Message::Tab;
     let loaded = |subject| {
         let view = Ok(sample::history());
         Message::Past(past::Message::Loaded(1, subject, HistoryRange::Day, view))
@@ -150,12 +153,18 @@ fn every_tab_of_a_workload_is_drawn() -> TestResult {
     let mut app = sample::app();
     let _ = app.update(loaded(past::Subject::Workload(100)));
     let _ = app.update(loaded(past::Subject::Hosts));
+    // Everything that is below the table of the workloads.
+    let tall = Size::new(1440.0, 1500.0);
+    for (name, message) in [("dark-1c-hosts", hosts), ("dark-1d-hosts-network", metric)] {
+        let _ = app.update(Message::Past(message));
+        keep(&app, show_in(&app, tall), name)?;
+    }
     let steps = vec![
-        ("dark-1b-graphs", tab(overview::Tab::Graphs)),
-        ("dark-1c-hosts", Message::Past(hosts)),
-        ("dark-1d-hosts-network", Message::Past(metric)),
-        ("dark-1e-snapshots", tab(overview::Tab::Snapshots)),
-        ("dark-1f-backups", tab(overview::Tab::Backups)),
+        ("dark-1b-workload", Message::Select(100)),
+        ("dark-1b-menu", Message::Menu(Menu::Workload(100))),
+        ("dark-1e-snapshots", tab(workload::Tab::Snapshots)),
+        ("dark-1f-backups", tab(workload::Tab::Backups)),
+        ("dark-1i-audit", tab(workload::Tab::Audit)),
         ("dark-1g-snapshot", opened(Dialog::Snapshot(100))),
         (
             "dark-1h-restore",
@@ -168,8 +177,10 @@ fn every_tab_of_a_workload_is_drawn() -> TestResult {
     draw(
         &mut app,
         vec![
-            ("light-1b-graphs", light),
-            ("light-1c-graphs", tab(overview::Tab::Graphs)),
+            ("light-1b-backups", light),
+            ("light-1c-workload", tab(workload::Tab::Summary)),
+            ("light-1d-isolated", Message::Select(105)),
+            ("light-1e-template", Message::Select(106)),
         ],
     )
 }
@@ -179,7 +190,18 @@ fn everything_on_top_of_a_page_is_drawn() -> TestResult {
     let migrate = Dialog::Migrate(100, Some("pve-02".to_owned()));
     let steps = vec![
         ("dark-7-tasks", Message::Drawer),
-        ("dark-8a-menu-create", Message::Menu(Menu::Create)),
+        (
+            "dark-8a-menu-create",
+            Message::Menu(Menu::Create(Place::Page)),
+        ),
+        (
+            "dark-8a-menu-create-sidebar",
+            Message::Menu(Menu::Create(Place::Sidebar)),
+        ),
+        (
+            "dark-8a-menu-host",
+            Message::Menu(Menu::Host("pve-01".to_owned())),
+        ),
         ("dark-8b-menu-alerts", Message::Menu(Menu::Alerts)),
         ("dark-8c-menu-account", Message::Menu(Menu::Account)),
         ("dark-8d-palette", Message::Palette(palette::Message::Open)),
@@ -195,6 +217,65 @@ fn everything_on_top_of_a_page_is_drawn() -> TestResult {
     let mut app = sample::app();
     draw(&mut app, steps)?;
     assert!(matches!(app.overlay, Some(Overlay::Form(_))));
+    Ok(())
+}
+
+/// The smallest window that is possible.
+#[test]
+fn every_page_has_enough_room() -> TestResult {
+    let mut app = sample::app();
+    let light = Message::Change(Preference::Theme(ThemeMode::LightPureWhite));
+    let _ = app.update(light);
+    let least = Size::new(1120.0, 700.0);
+    for page in Page::ALL {
+        let _ = app.update(Message::Go(page));
+        keep(&app, show_in(&app, least), &format!("small-{page:?}"))?;
+    }
+    let _ = app.update(Message::Go(Page::Network));
+    for section in [
+        network::Section::Private,
+        network::Section::Routes,
+        network::Section::Traffic,
+        network::Section::Assistants,
+    ] {
+        let _ = app.update(Message::Network(section));
+        keep(&app, show_in(&app, least), &format!("small-{section:?}"))?;
+    }
+    let _ = app.update(Message::Go(Page::Settings));
+    for section in [
+        settings::Section::Access,
+        settings::Section::Alerts,
+        settings::Section::Images,
+        settings::Section::Hosts,
+    ] {
+        let _ = app.update(Message::Settings(section));
+        keep(&app, show_in(&app, least), &format!("small-{section:?}"))?;
+    }
+    let _ = app.update(Message::Select(100));
+    keep(&app, show_in(&app, least), "small-Workload")
+}
+
+#[test]
+fn a_choice_on_the_map_is_explained() -> TestResult {
+    let mut app = sample::app();
+    let _ = app.update(Message::Go(Page::Topology));
+    let choose = |key| Message::Topology(topology::Message::Choose(key));
+    let search = topology::Message::Search("vmbr1".to_owned());
+    let steps = vec![
+        ("map-workload", choose(topology::Key::Workload(100))),
+        (
+            "map-network",
+            choose(topology::Key::Network("vx100".to_owned())),
+        ),
+        ("map-host", choose(topology::Key::Host("pve-02".to_owned()))),
+        ("map-card", choose(topology::Key::Card("eno1".to_owned()))),
+        ("map-way", choose(topology::Key::Way("wg0".to_owned()))),
+        ("map-search", Message::Topology(search)),
+    ];
+    draw(&mut app, steps)?;
+    let _ = app.update(choose(topology::Key::Workload(100)));
+    press(&mut app, "Ayrıntılar")?;
+    assert_eq!((app.page, app.selected), (Page::Workload, Some(100)));
     Ok(())
 }
 
@@ -222,9 +303,10 @@ fn tabs_and_workloads_react_to_clicks() -> TestResult {
     assert_eq!(app.page, Page::Topology);
     press(&mut app, "Yedekleme")?;
     assert_eq!(app.page, Page::Backup);
-    press(&mut app, "Genel Bakış")?;
+    press(&mut app, "Genel bakış")?;
     press(&mut app, "dns-01")?;
-    assert_eq!(app.selected, Some(103));
+    assert_eq!((app.page, app.selected), (Page::Workload, Some(103)));
+    let _ = app.update(Message::Menu(Menu::Account));
     press(&mut app, "EN")?;
     assert_eq!(app.prefs.language, Language::En);
     press(&mut app, "Overview")?;

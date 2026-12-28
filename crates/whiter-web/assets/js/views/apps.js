@@ -1,8 +1,8 @@
 // Applications that can be installed with a few answers, and those that are.
 
-import { show } from '../app.js';
+import { address } from '../app.js';
 import { call, session } from '../api.js';
-import { button, dot, fill, h, heading, list, row, segments } from '../dom.js';
+import { button, fill, h, heading, list, options, pageHead, row, state } from '../dom.js';
 import { mebibytes, status } from '../format.js';
 import { has, t, words } from '../i18n.js';
 import { data, errors, nodes, scope, workload } from '../store.js';
@@ -68,9 +68,12 @@ function update(one, app) {
 
 function build() {
   const installed = h('div');
-  const catalog = h('div', { class: 'catalog-grid' });
-  const picker = h('div');
-  const element = h('section', { class: 'stack' }, h('div', null, heading(t('apps-installed')), installed), h('div', null, heading(t('web-app-store'), picker), h('p', { class: 'form-hint' }, t('web-app-store-hint'))), catalog);
+  const catalog = h('ul', { class: 'catalog' });
+  const picker = h('select', { class: 'select', 'aria-label': t('web-kind'), onchange: () => {
+    category = picker.value;
+    view.update();
+  } });
+  const element = h('div', { class: 'view' }, pageHead(t('web-tab-apps'), t('web-app-store-hint')), h('section', null, heading(t('apps-installed')), installed), h('section', null, heading(t('web-app-store'), picker), catalog));
   let seen = '';
   const view = {
     element,
@@ -83,25 +86,23 @@ function build() {
       fill(installed, list(own.map((app) => {
         const one = workload(app.vmid);
         const offer = offers.find((known) => known.id === app.app);
-        const [tone, text] = one ? status(one) : ['muted', t('status-unknown')];
+        const condition = one ? status(one) : ['muted', t('status-unknown')];
         const links = app.links.map((link) => {
-          const { isPage, text: address } = addressOf(app, link);
+          const { isPage, text: place } = addressOf(app, link);
           const label = link.name ? `${words(link.name)}: ` : '';
-          return h('div', { class: 'mono detail' }, label, isPage ? h('a', { href: address, target: '_blank', rel: 'noopener noreferrer' }, address) : address);
+          return h('div', { class: 'detail' }, label, isPage ? h('a', { href: place, target: '_blank', rel: 'noopener noreferrer' }, place) : place);
         });
-        return row(h('span', { class: 'with-dot' }, dot(tone), h('strong', null, one?.name ?? offer?.name ?? app.app), h('span', { class: 'quiet' }, `${offer?.name ?? app.app} · ${text}`)), links,
-          one && button(t('web-details'), () => show('workloads', { vmid: app.vmid })),
-          one && session.canOperate && button(t('app-update'), () => update(one, offer), { symbol: 'refresh-cw', disabled: one.status !== 'running' }));
+        return row([one ? h('a', { href: address('workload', app.vmid) }, one.name) : h('span', null, offer?.name ?? app.app), state(condition)], links,
+          one && session.canOperate && button(t('app-update'), () => update(one, offer), { disabled: one.status !== 'running' }));
       }), t('web-apps-none')));
       const categories = [...new Set(offers.map((app) => app.category))];
-      fill(picker, categories.length > 1 && segments(t('web-kind'), [['', t('filter-all')], ...categories.map((id) => [id, nameOfCategory(id)])], () => category, (id) => {
-        category = id;
-        view.update();
-      }));
-      fill(catalog, offers.length ? offers.filter((app) => !category || app.category === category).map((app) => h('article', { class: 'catalog-item' },
-        h('div', null, h('div', { class: 'between' }, h('strong', null, app.name), h('span', { class: 'detail' }, nameOfCategory(app.category))), h('p', { class: 'about' }, words(app.about))),
-        h('div', { class: 'between catalog-foot' }, h('span', { class: 'mono detail' }, t('app-size', { memory: mebibytes(app.memory_mib), disk: app.disk_gib })), session.canOperate && button(t('app-install'), () => install(app), { symbol: 'download' }))))
-        : h('p', { class: 'empty' }, data.apps === undefined ? t('loading') : t('nothing-found')));
+      picker.hidden = categories.length < 2;
+      fill(picker, options([['', t('filter-all')], ...categories.map((id) => [id, nameOfCategory(id)])], category));
+      fill(catalog, offers.length ? offers.filter((app) => !category || app.category === category).map((app) => h('li', { class: 'card' },
+        h('div', { class: 'line-main' }, h('h3', null, app.name), h('span', { class: 'detail' }, nameOfCategory(app.category)), h('p', null, words(app.about))),
+        h('div', { class: 'catalog-foot' }, h('span', { class: 'detail' }, t('app-size', { memory: mebibytes(app.memory_mib), disk: app.disk_gib })),
+          session.canOperate && h('button', { type: 'button', class: 'btn', 'aria-label': `${t('app-install')}: ${app.name}`, onclick: () => install(app) }, t('app-install')))))
+        : h('li', { class: 'empty' }, data.apps === undefined ? t('loading') : t('nothing-found')));
     },
   };
   return view;

@@ -2,6 +2,7 @@ package com.whiterve.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -81,11 +83,11 @@ fun InstallPage(model: AppModel, session: Session, app: StoreApp) {
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(session) { session.ask({ options = session.cluster.createOptions() }) { problem = it } }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        PageBar(stringResource(R.string.job_install, app.name)) { model.page = null }
+        PageBar(stringResource(R.string.job_install, app.name), { model.page = null })
         val known = options
         if (known == null) {
             if (problem == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Column(Modifier.padding(14.dp)) { Trouble(problem) }
+            Column(Modifier.padding(16.dp)) { Trouble(problem) }
         } else {
             Form(model, session, app, known)
         }
@@ -104,10 +106,13 @@ private fun Form(model: AppModel, session: Session, app: StoreApp, options: Crea
     val noNumber = stringResource(R.string.field_number)
     val resources = LocalResources.current
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Muted(words(app.about))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Muted(words(app.about), Modifier.weight(1f))
+            Website(app)
+        }
         Card {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(
@@ -141,16 +146,14 @@ private fun Form(model: AppModel, session: Session, app: StoreApp, options: Crea
             }
         }
         if (app.questions.isNotEmpty()) {
-            Heading(app.name, app.kind.icon)
-            Card {
+            Card(title = app.name) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     app.questions.forEach { QuestionField(answers, it, isChecked) }
                 }
             }
         }
         app.after?.let { after ->
-            Heading(stringResource(R.string.apps_after), R.drawable.ic_list_checks)
-            Muted(words(after))
+            Card(title = stringResource(R.string.apps_after)) { Muted(words(after)) }
         }
         Primary(stringResource(R.string.apps_install), Modifier.fillMaxWidth(), R.drawable.ic_download) {
             isChecked = true

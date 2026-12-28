@@ -1,13 +1,14 @@
 // A new virtual machine, container, or stack, with a look at what the project still has.
 
 import { call } from '../api.js';
-import { button, facts, fill, h } from '../dom.js';
+import { go } from '../app.js';
+import { facts, fill, h, pageHead } from '../dom.js';
 import { Form, optional } from '../form.js';
 import { bytes, mebibytes, mib } from '../format.js';
 import { t } from '../i18n.js';
 import { data, finished, load, need, nodes, scope } from '../store.js';
 import { announce, explain, operate } from '../work.js';
-import { disksOf, freeNumber } from './workloads.js';
+import { disksOf, freeNumber } from '../workload.js';
 
 const EXAMPLE = `services:
   web:
@@ -134,11 +135,12 @@ async function description(values) {
   return body;
 }
 
-export default function create(back) {
+function build() {
+  const back = () => go(['overview']);
   const problem = h('div', { class: 'form-error', role: 'alert', hidden: true });
   const holder = h('div');
-  const preview = h('dl', { class: 'facts-dl' });
-  const go = h('button', { type: 'submit', class: 'btn-main' }, t('create'));
+  const preview = h('div');
+  const submit = h('button', { type: 'submit', class: 'btn btn-main' }, t('create'));
   let form = null;
   let isEmpty = true;
   let seen = '';
@@ -149,17 +151,17 @@ export default function create(back) {
     const quota = (data.quotas ?? []).find((one) => one.project_id === values.project);
     const own = (data.workloads ?? []).filter((one) => one.project_id === values.project);
     const sum = (pick) => own.reduce((total, one) => total + pick(one), 0);
-    const line = (label, used, most, show) => [label, `${show(used)} / ${show(most)}`, `mono${used > most ? ' state-text-err' : ''}`];
-    const entries = [[t('name'), values.name || '-', 'mono'], [t('node'), values.node || t('node-automatic')]];
+    const line = (label, used, most, show) => [label, `${show(used)} / ${show(most)}`, used > most ? 'err-text' : ''];
+    const entries = [];
     if (quota) {
       entries.push(
         line('vCPU', sum((one) => one.vcpus) + (values.vcpus || 0), quota.max_vcpus, String),
         line(t('memory'), sum((one) => mib(one.memory)) + (values.memory || 0), quota.max_memory_mib, mebibytes),
         line(t('disk-gib'), sum((one) => disksOf(one).reduce((total, disk) => total + disk.size_gib, 0)) + (values.disk || 0), quota.max_storage_gib, String),
-        [t('quota-vlans'), quota.allowed_vlans.join(', ') || t('none'), 'mono'],
+        [t('quota-vlans'), quota.allowed_vlans.join(', ') || t('none')],
       );
     }
-    fill(preview, ...facts(entries).childNodes);
+    fill(preview, facts(entries));
   }
 
   const reset = () => {
@@ -175,7 +177,7 @@ export default function create(back) {
     event.preventDefault();
     const values = form.check();
     if (!values) return;
-    go.disabled = true;
+    submit.disabled = true;
     problem.hidden = true;
     const label = `${t('create')}: ${values.name}`;
     try {
@@ -193,18 +195,17 @@ export default function create(back) {
       problem.hidden = false;
       problem.scrollIntoView({ block: 'center' });
     }
-    go.disabled = false;
+    submit.disabled = false;
   };
 
-  const element = h('section', { 'aria-label': t('web-new-workload') },
-    h('div', { class: 'section-head' }, h('h2', { class: 'page-title' }, t('web-new-workload')), button(t('back'), back)),
-    h('div', { class: 'form-surface' },
-      h('form', { class: 'form-stack', novalidate: true, onsubmit }, problem, holder, h('div', { class: 'sheet-actions' }, go, h('button', { type: 'button', class: 'btn', onclick: back }, t('cancel')))),
-      h('aside', { class: 'form-preview-aside' }, h('h3', { class: 'section-title' }, t('web-quota-preview')), preview, h('p', { class: 'form-hint' }, t('web-quota-note')))));
+  const element = h('div', { class: 'view' }, pageHead(t('web-new-workload')),
+    h('div', { class: 'columns wide-first' },
+      h('form', { class: 'card form-stack', novalidate: true, onsubmit }, problem, holder, h('div', { class: 'sheet-actions' }, submit, h('button', { type: 'button', class: 'btn', onclick: back }, t('cancel')))),
+      h('aside', { class: 'card beside' }, h('h2', null, t('web-quota-preview')), preview, h('p', { class: 'hint' }, t('web-quota-note')))));
 
   return {
     element,
-    reset() {
+    shown() {
       load('library', 'catalog', 'networks', 'pools', 'quotas');
       if (isEmpty) reset();
     },
@@ -220,3 +221,5 @@ export default function create(back) {
     },
   };
 }
+
+export default { build };

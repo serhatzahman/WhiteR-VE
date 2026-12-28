@@ -38,7 +38,7 @@ Masaüstü uygulamasında iş yükünün **Anlık görüntüler** sekmesinde, An
 
 ![Bir sanal makinenin bir günde kullandıkları](images/tr/desktop-graphs.webp)
 
-Her sunucu dakikada bir kendisinin ve iş yüklerinin kullanımını kaydeder: işlemci, bellek, disk, ağ ve ölçülebiliyorsa sunucunun gücü. Masaüstünde iş yükünün **Grafikler** sekmesinde ve sunucular kartında; telefonda iş yükünün sayfasında ve **Ağ ve DR** sekmesinde görünür. Fareyle üstüne gelin veya dokunun, o anın değerleri yazar.
+Her sunucu dakikada bir kendisinin ve iş yüklerinin kullanımını kaydeder: işlemci, bellek, disk, ağ ve ölçülebiliyorsa sunucunun gücü. Uygulamalarda **Ölçümler** başlığı altında, iş yükünün sayfasında ve genel bakışta görünür. İş yükünün CPU değeri bütün işlemcilerinin payıdır. Fareyle üstüne gelin veya dokunun, o anın değerleri yazar.
 
 ```bash
 whiterctl history 120 --range week       # hour, day, week, month, year

@@ -21,6 +21,7 @@ import com.whiterve.android.bridge.Pool
 import com.whiterve.android.bridge.PowerUse
 import com.whiterve.android.bridge.RecoveryItem
 import com.whiterve.android.bridge.Profile
+import com.whiterve.android.bridge.Publication
 import com.whiterve.android.bridge.Role
 import com.whiterve.android.bridge.Status
 import com.whiterve.android.bridge.StoreApp
@@ -66,13 +67,15 @@ class Part<T : Any> {
 }
 
 enum class Topic {
-    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, TOKENS, REPOSITORIES, RECOVERIES, ALERTS, APPS, INSTALLED;
+    STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, PUBLICATIONS, TOKENS, REPOSITORIES,
+    RECOVERIES, ALERTS, APPS, INSTALLED;
 
     companion object {
-        val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS, TAILNET)
-        val NETWORK = setOf(
-            STATE, APPROVALS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, TOKENS, REPOSITORIES, RECOVERIES, WORKLOADS,
-        )
+        val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS)
+        val NETWORK = setOf(TAILNET, TUNNELS, NETWORKS)
+        val MAP = NETWORK + setOf(STATE, WORKLOADS, PUBLICATIONS, HEALTH)
+        val BACKUPS = setOf(REPOSITORIES, RECOVERIES, WORKLOADS)
+        val HOSTS = setOf(STATE, WORKLOADS, HEALTH, ENERGY)
     }
 }
 
@@ -97,6 +100,7 @@ class Session(
     val tailnet = Part<Tailnet>()
     val tunnels = Part<List<TunnelItem>>()
     val networks = Part<List<NetworkItem>>()
+    val publications = Part<List<Publication>>()
     val tokens = Part<List<AccessToken>>()
     val repositories = Part<List<BackupRepository>>()
     val recoveries = Part<List<RecoveryItem>>()
@@ -127,6 +131,16 @@ class Session(
                 diskIops = now.diskIops,
             )
         }
+
+    /** The only project that is shown, or `null` for all of them. */
+    var project by mutableStateOf<String?>(null)
+
+    val projects: List<String>
+        get() = (workloads.value.orEmpty().map { it.project } + saved.projects).filter { it != "*" }.distinct().sorted()
+
+    /** The workloads of the chosen project. */
+    val shown: List<WorkloadItem>
+        get() = workloads.value.orEmpty().filter { project == null || it.project == project }
 
     fun workload(vmid: UInt) = workloads.value?.find { it.vmid == vmid }
 
@@ -161,6 +175,7 @@ class Session(
         Topic.TAILNET -> tailnet.load { tailnet(null) }
         Topic.TUNNELS -> tunnels.load { tunnels() }
         Topic.NETWORKS -> networks.load { networks() }
+        Topic.PUBLICATIONS -> publications.load { publications() }
         Topic.TOKENS -> tokens.load { tokens() }
         Topic.REPOSITORIES -> repositories.load { repositories() }
         Topic.RECOVERIES -> recoveries.load { recoveries() }

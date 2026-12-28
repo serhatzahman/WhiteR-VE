@@ -12,7 +12,7 @@ use crate::app::Message;
 use crate::icons::Icon;
 use crate::say;
 use crate::theme::{self, faded};
-use crate::ui::{Kind, Tone, Ui, View};
+use crate::ui::{CONTROL_RADIUS, Kind, Tone, Ui, View};
 
 /// One of several values, with its name for people.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -445,20 +445,20 @@ impl Form {
             }
         }
         let head = row![
-            ui.icon(self.icon, 18.0, ui.tokens.accent),
+            ui.icon(self.icon, 18.0, ui.tokens.muted),
             ui.title(self.title.as_str()).size(16),
             space::horizontal(),
             ui.icon_button(Icon::X, say!(ui, "close"), Some(Message::CloseDialog)),
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let mut content = Column::new().push(container(head).padding(Padding::from([14, 18])));
+        let mut content = Column::new().push(container(head).padding(Padding::from([14, 20])));
         content = content.push(ui.line());
         if has_steps {
             content = content.push(self.view_steps(ui));
             content = content.push(ui.line());
         }
-        let body = ui.scroll(container(body).padding(18));
+        let body = ui.scroll(container(body).padding(20));
         content = content
             .push(container(body).max_height(560))
             .push(ui.line());
@@ -486,7 +486,7 @@ impl Form {
         };
         foot = foot.push(ui.button(None, label, kind, Some(Message::Form(message))));
         content
-            .push(container(foot).padding(Padding::from([12, 18])))
+            .push(container(foot).padding(Padding::from([12, 20])))
             .into()
     }
 
@@ -498,7 +498,7 @@ impl Form {
                 (ui.tokens.muted, ui.tokens.border)
             };
             let name = row![
-                ui.mono((at + 1).to_string()).color(color),
+                ui.name((at + 1).to_string()).color(color),
                 ui.name(name.as_str()).color(color),
             ]
             .spacing(7);
@@ -515,7 +515,7 @@ impl Form {
                 .into()
         });
         container(row(steps).spacing(12))
-            .padding(Padding::from([12, 18]))
+            .padding(Padding::from([12, 20]))
             .into()
     }
 
@@ -590,7 +590,7 @@ impl Form {
         };
         let mut content = column![].spacing(6).width(Length::Fill);
         if !matches!(field.input, Input::Toggle(_)) {
-            content = content.push(ui.name(field.label.as_str()).size(12.5));
+            content = content.push(ui.name(field.label.as_str()).size(13));
         }
         content = content.push(input);
         let mistake = self
@@ -617,16 +617,20 @@ fn view_area<'a>(
         .placeholder(placeholder)
         .on_action(move |action| Message::Form(Edit::Area(at, action)))
         .font(theme::MONO)
-        .size(12)
+        .size(12.5)
         .height(180)
         .padding(10)
         .style(move |_, status| text_editor::Style {
             background: tokens.canvas.into(),
-            border: Border::default().rounded(8).width(1).color(match status {
-                text_editor::Status::Focused { .. } => tokens.accent,
-                _ => tokens.border,
-            }),
-            placeholder: faded(tokens.muted, 0.7),
+            border: Border::default()
+                .rounded(CONTROL_RADIUS)
+                .width(1)
+                .color(match status {
+                    text_editor::Status::Focused { .. } => tokens.accent,
+                    text_editor::Status::Hovered => tokens.muted,
+                    _ => tokens.platinum,
+                }),
+            placeholder: tokens.muted,
             value: tokens.text,
             selection: faded(tokens.accent, 0.3),
         })
@@ -646,22 +650,28 @@ pub fn pick<'a>(
         on_select(known.iter().position(|one| *one == choice).unwrap_or(0))
     });
     list.placeholder(say!(ui, "choose"))
-        .text_size(13)
-        .padding(Padding::from([8, 10]))
+        .text_size(13.5)
+        .padding(Padding::from([7, 11]))
         .width(Length::Fill)
         .style(move |_, status| pick_list::Style {
             text_color: tokens.text,
             placeholder_color: tokens.muted,
             handle_color: tokens.muted,
             background: tokens.canvas.into(),
-            border: Border::default().rounded(8).width(1).color(match status {
-                pick_list::Status::Active => tokens.border,
-                _ => tokens.platinum,
-            }),
+            border: Border::default()
+                .rounded(CONTROL_RADIUS)
+                .width(1)
+                .color(match status {
+                    pick_list::Status::Active => tokens.platinum,
+                    _ => tokens.muted,
+                }),
         })
         .menu_style(move |_| iced::widget::overlay::menu::Style {
             background: tokens.elevated.into(),
-            border: Border::default().rounded(8).width(1).color(tokens.platinum),
+            border: Border::default()
+                .rounded(CONTROL_RADIUS)
+                .width(1)
+                .color(tokens.platinum),
             text_color: tokens.secondary,
             selected_text_color: tokens.on_accent,
             selected_background: tokens.accent.into(),
@@ -680,7 +690,7 @@ pub fn tick<'a>(
     checkbox(is_marked)
         .label(label)
         .size(16)
-        .text_size(13)
+        .text_size(13.5)
         .on_toggle(on_toggle)
         .style(move |_, _| checkbox::Style {
             background: if is_marked {

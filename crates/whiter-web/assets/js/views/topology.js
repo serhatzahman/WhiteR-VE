@@ -1,109 +1,399 @@
-// Where everything runs, which networks it uses, and moving it to another host.
+// A map of the cluster: what is outside, the networks, and the hosts with what runs on them.
 
-import { show } from '../app.js';
-import { call, session } from '../api.js';
-import { button, dot, fill, h, heading, s } from '../dom.js';
-import { KINDS, status } from '../format.js';
+import { address, go } from '../app.js';
+import { session } from '../api.js';
+import { button, dot, h, icon, iconButton, menu, meter, s, state, sync } from '../dom.js';
+import { KINDS, mebibytes, mib, percent, status } from '../format.js';
 import { t } from '../i18n.js';
-import { data, nodes, scope, workload } from '../store.js';
-import { ask, operate } from '../work.js';
+import { data, inScope, need, nodes, usage, workload } from '../store.js';
+import { addressesOf, cpuShare, furtherActions, isRunning, isTemplate, memoryShare } from '../workload.js';
+
+const SYMBOLS = { kvm_vm: 'monitor', lxc_ct: 'container', oci_compose: 'layers' };
+/** More than these in one place are only shown when asked for. */
+const MANY = 18;
+const FEW_MORE = 4;
+const COLORS = 5;
+const GAP = 14;
+
+/** Workloads without a bridge either share the way of the host or have none. */
+const HOST = '*host';
+const NONE = '*none';
 
 let selected = null;
+let search = '';
+const expanded = new Set();
 
-const bridgesOf = (one) => [
-  ...(one.vm?.nics ?? []).filter(({ network }) => network.mode === 'bridge').map(({ network }) => network.bridge),
-  ...(one.container?.nics ?? []).map((nic) => nic.bridge),
-];
+function networksOf(one) {
+  const found = [
+    ...(one.vm?.nics ?? []).map(({ network }) => ({ bridge: network.bridge, user: HOST, isolated: NONE })[network.mode]),
+    ...(one.container?.nics ?? []).map((nic) => nic.bridge),
+    // Applications publish their ports on the host.
+    one.stack && HOST,
+  ].filter(Boolean);
+  const bridges = [...new Set(found)].filter((name) => name !== HOST && name !== NONE);
+  return bridges.length ? bridges : [found.includes(HOST) ? HOST : NONE];
+}
 
-function migrate(one) {
-  const others = nodes().filter((node) => node.name !== one.node && node.online !== false && !node.maintenance_mode);
-  const label = t('job-migrate', { name: one.name });
-  ask({
-    title: label,
-    note: t('migrate-note', { node: one.node }),
-    submit: t('migrate'),
-    fields: [
-      { name: 'to', type: 'select', label: t('migrate-to'), options: others.map((node) => [node.name, node.name]) },
-      { name: 'restart', type: 'toggle', label: t('migrate-restart'), hint: t('migrate-restart-hint') },
-    ],
-    run: ({ to, restart }, dialog) => operate(label, () => call('POST', ['workloads', one.vmid, 'migrate'], { body: { to, allow_restart: restart } }), { dialog, topics: ['workloads', 'cluster'] }),
+const keyOf = {
+  workload: (vmid) => `w ${vmid}`,
+  network: (name) => `n ${name}`,
+  host: (name) => `h ${name}`,
+  lane: (host, name) => `l ${host} ${name}`,
+  card: (name) => `c ${name}`,
+  way: (name) => `v ${name}`,
+};
+
+/** Everything that is on the map, and what is connected to what. */
+function survey() {
+  const all = inScope().sort((a, b) => a.vmid - b.vmid);
+  const known = new Map((data.networks ?? []).map((network) => [network.name, network]));
+  const names = [...new Set([...known.keys(), ...all.flatMap(networksOf)])].filter((name) => name !== HOST && name !== NONE);
+  const networks = names.map((name, at) => ({ name, about: known.get(name), color: at < COLORS ? `net-${at}` : '' }));
+  const own = data.hostHealth?.node ?? (nodes().length === 1 ? nodes()[0].name : null);
+  const hosts = [...nodes()].sort((a, b) => (b.name === own) - (a.name === own)).map((node) => {
+    const here = all.filter((one) => one.node === node.name);
+    const lanes = [...names, HOST, NONE].map((name) => ({ name, all: here.filter((one) => networksOf(one)[0] === name) })).filter((lane) => lane.all.length);
+    return { node, here, lanes };
   });
+  const cards = [];
+  for (const { name, about } of networks) {
+    const segment = about?.segment;
+    const id = segment?.interface ?? (segment?.type === 'vxlan' ? 'VXLAN' : null);
+    if (!id) continue;
+    const card = cards.find((one) => one.name === id);
+    if (card) card.networks.push(name);
+    else cards.push({ name: id, isTunnel: segment.type === 'vxlan', networks: [name] });
+  }
+  const ways = (data.tunnels ?? []).map((tunnel) => ({ name: tunnel.name, kind: 'WireGuard', tone: tunnel.active ? 'ok' : 'err', address: tunnel.address, count: tunnel.peers.length, error: tunnel.error }));
+  if (data.tailnet) ways.push({ name: 'Tailscale', kind: data.tailnet.tailnet ?? 'VPN', tone: data.tailnet.state === 'Running' ? 'ok' : 'warn', address: data.tailnet.addresses?.[0], count: data.tailnet.peers_total ?? 0 });
+  return { all, networks, hosts, cards, ways: ways.map((way) => ({ ...way, host: own })) };
+}
+
+/** Keys of everything on the way of what is `key`. */
+function reach(map, key) {
+  const found = new Set([key]);
+  const [kind, ...rest] = key.split(' ');
+  const id = rest.join(' ');
+  const addNetwork = (name) => {
+    found.add(keyOf.network(name));
+    for (const card of map.cards) if (card.networks.includes(name)) found.add(keyOf.card(card.name));
+  };
+  const addWorkload = (one) => {
+    found.add(keyOf.workload(one.vmid)).add(keyOf.host(one.node));
+    const names = networksOf(one);
+    found.add(keyOf.lane(one.node, names[0]));
+    for (const name of names) {
+      addNetwork(name);
+      // A second network has its line only where the host has a place for it.
+      found.add(keyOf.lane(one.node, name));
+    }
+  };
+  const on = (names) => map.all.filter((one) => networksOf(one).some((name) => names.includes(name)));
+  if (kind === 'w') map.all.filter((one) => String(one.vmid) === id).forEach(addWorkload);
+  if (kind === 'n') {
+    addNetwork(id);
+    for (const one of on([id])) found.add(keyOf.workload(one.vmid)).add(keyOf.host(one.node)).add(keyOf.lane(one.node, id)).add(keyOf.lane(one.node, networksOf(one)[0]));
+  }
+  if (kind === 'c') for (const name of map.cards.find((card) => card.name === id)?.networks ?? []) for (const more of reach(map, keyOf.network(name))) found.add(more);
+  if (kind === 'h') {
+    map.all.filter((one) => one.node === id).forEach(addWorkload);
+    for (const way of map.ways) if (way.host === id) found.add(keyOf.way(way.name));
+  }
+  if (kind === 'v') found.add(keyOf.host(map.ways.find((way) => way.name === id)?.host));
+  return found;
+}
+
+function matching(map) {
+  const text = search.trim().toLowerCase();
+  if (!text) return null;
+  const isMatch = (...words) => words.some((word) => String(word ?? '').toLowerCase().includes(text));
+  const keys = [
+    ...map.all.filter((one) => isMatch(one.name, one.vmid, one.project_id, ...addressesOf(one))).map((one) => keyOf.workload(one.vmid)),
+    ...map.networks.filter(({ name, about }) => isMatch(name, about?.address)).map(({ name }) => keyOf.network(name)),
+    ...map.hosts.filter(({ node }) => isMatch(node.name)).map(({ node }) => keyOf.host(node.name)),
+  ];
+  const found = new Set();
+  for (const key of keys) for (const more of reach(map, key)) found.add(more);
+  return found;
+}
+
+const nameOfLane = (name) => (name === HOST ? t('web-map-through-host') : name === NONE ? t('network-isolated') : name);
+const conditionOf = (node) => (node.online === false ? ['err', t('node-offline')] : node.maintenance_mode ? ['warn', t('node-maintenance')] : node.standby ? ['muted', t('node-standby')] : ['ok', t('node-online')]);
+
+function segmentOf(about) {
+  const { segment } = about ?? {};
+  if (!segment) return t('network-other');
+  return { internal: t('segment-internal'), uplink: `${t('segment-uplink')}, ${segment.interface}`, vlan: `VLAN ${segment.vlan}, ${segment.interface}`, vxlan: `VXLAN ${segment.vni}` }[segment.type];
 }
 
 function build() {
-  const move = button(t('migrate'), () => migrate(workload(selected)), { kind: 'btn-main small', symbol: 'arrow-right-left' });
-  const details = button(t('web-details'), () => show('workloads', { vmid: selected }));
-  const hint = h('p', { class: 'form-hint' });
-  const grid = h('div', { class: 'topo-grid' });
-  const lines = s('svg', { class: 'topo-lines', 'aria-hidden': 'true' });
-  const bridges = h('div', { class: 'topo-bridges' });
-  const element = h('section', null, heading(t('web-topology'), details, move), hint, grid, lines, bridges);
-  let seen = '';
+  const field = h('input', { type: 'search', class: 'field', placeholder: t('web-search'), 'aria-label': t('web-search'), value: search, oninput: () => {
+    search = field.value;
+    selected = null;
+    view.update();
+  } });
+  const lines = s('svg', { class: 'map-lines', 'aria-hidden': 'true' });
+  const outside = h('div', { class: 'map-column', role: 'group', 'aria-label': t('web-map-outside') });
+  const middle = h('div', { class: 'map-column', role: 'group', 'aria-label': t('networks') });
+  const hosts = h('div', { class: 'map-hosts', role: 'group', 'aria-label': t('hosts') });
+  const counts = { networks: h('span', { class: 'map-count' }), hosts: h('span', { class: 'map-count' }) };
+  const title = (key) => h('h2', { class: 'map-title' }, t(key), ' ', counts[key]);
+  const stage = h('div', { class: 'map-stage' }, lines, title('web-map-outside'), title('networks'), title('hosts'), outside, middle, hosts);
+  const dock = h('div', { class: 'map-dock' });
+  const element = h('div', { class: 'view wide' },
+    h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, h('h1', { tabindex: '-1' }, t('web-tab-topology')), h('p', { class: 'page-about' }, t('web-topology-hint'))), h('div', { class: 'filters' }, field)),
+    h('div', { class: 'map card' }, stage, dock));
+  let map = survey();
 
-  function draw() {
-    const frame = lines.getBoundingClientRect();
-    fill(lines);
-    if (!frame.width) return;
-    lines.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
-    const middle = (item) => {
-      const box = item.getBoundingClientRect();
-      return box.left + box.width / 2 - frame.left;
-    };
-    for (const item of grid.querySelectorAll('.topo-item')) {
-      for (const name of item.dataset.bridges.split(' ').filter(Boolean)) {
-        const bridge = [...bridges.children].find((one) => one.dataset.bridge === name);
-        if (!bridge) continue;
-        const [from, to, half] = [middle(item), middle(bridge), frame.height / 2];
-        const isSelected = Number(item.dataset.vmid) === selected;
-        const line = s('path', { d: `M${from},0 C${from},${half} ${to},${half} ${to},${frame.height}`, class: isSelected ? 'selected' : '' });
-        if (isSelected) lines.append(line);
-        else lines.prepend(line);
-      }
+  const choose = (key) => {
+    selected = selected === key ? null : key;
+    view.update();
+    const item = selected && find(key);
+    if (!item) return;
+    // What is known about it is at the bottom of the screen and must not cover it.
+    item.style.scrollMarginBottom = `${dock.offsetHeight + parseFloat(getComputedStyle(dock).bottom) + GAP}px`;
+    item.scrollIntoView({ block: 'nearest' });
+  };
+  element.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && selected) choose(selected);
+  });
+  stage.addEventListener('click', (event) => {
+    if (selected && !event.target.closest('button, a')) choose(selected);
+  });
+
+  /** Something on the map that can be chosen. */
+  const place = (key, kind, about, ...children) => h('button', { type: 'button', key, class: `map-item ${kind}`, 'data-key': key, 'aria-pressed': String(selected === key), title: about, onclick: () => choose(key) }, children);
+
+  const networkItem = ({ name, about, color }) => {
+    const isBroken = about && !about.active;
+    const marks = [about?.nat && 'NAT', about?.dhcp && 'DHCP', about?.vlan_aware && 'VLAN'].filter(Boolean);
+    return place(keyOf.network(name), `map-network ${color}`, segmentOf(about),
+      h('span', { class: isBroken ? 'map-symbol broken' : 'map-symbol' }, icon(isBroken ? 'triangle-alert' : 'network')),
+      h('span', { class: 'map-words' }, h('strong', null, name), h('span', { class: isBroken ? 'detail err-text' : 'detail' }, isBroken ? t('web-inactive') : about?.address ?? segmentOf(about)),
+        marks.length > 0 && h('span', { class: 'map-marks' }, marks.map((mark) => h('span', { class: 'mark' }, mark)))));
+  };
+
+  const chip = (one) => {
+    const [tone, text] = status(one);
+    const share = cpuShare(one);
+    const further = networksOf(one).slice(1).map((name) => h('span', { class: `port ${map.networks.find((known) => known.name === name)?.color ?? ''}`, title: name }));
+    const isPublished = (data.routes ?? []).some((route) => route.vmid === one.vmid);
+    return place(keyOf.workload(one.vmid), `map-chip ${tone}`, `${one.name}: ${KINDS[one.kind]}, ${text}`,
+      icon(SYMBOLS[one.kind]), h('span', { class: 'map-name' }, one.name), further, isPublished && icon('globe'),
+      h('span', { class: 'map-value' }, tone === 'ok' && share !== null ? percent(share) : text), dot(tone));
+  };
+
+  const lane = (node, { name, all }) => {
+    const key = keyOf.lane(node.name, name);
+    const isShort = all.length > MANY + FEW_MORE && !expanded.has(key) && !search;
+    const color = map.networks.find((known) => known.name === name)?.color ?? '';
+    return h('section', { key, class: `map-lane ${color}`, 'data-key': key, 'aria-label': `${node.name}, ${nameOfLane(name)}` },
+      h('div', { class: 'map-lane-head' }, h('span', { class: name.startsWith('*') ? 'port none' : 'port' }), h('span', null, nameOfLane(name)), h('span', { class: 'map-count' }, all.length)),
+      h('div', { class: 'map-chips' }, (isShort ? all.slice(0, MANY) : all).map(chip),
+        isShort && h('button', { type: 'button', key: 'more', class: 'map-item map-rest', onclick: () => {
+          expanded.add(key);
+          view.update();
+        } }, t('web-map-more', { count: all.length - MANY }))));
+  };
+
+  const hostItem = ({ node, here, lanes }) => {
+    const isOnline = node.online !== false;
+    const memory = (node.memory_used_mib / node.memory_total_mib) * 100;
+    const measure = (label, value) => h('span', { class: 'map-measure' }, h('span', null, label), meter(value, value > 85 ? 'warn' : ''), h('span', null, percent(value)));
+    return h('div', { class: 'map-host', key: node.name, 'data-host': node.name },
+      place(keyOf.host(node.name), 'map-host-head', node.name, h('span', { class: 'map-symbol' }, icon('server')),
+        h('span', { class: 'map-words' }, h('strong', null, node.name), state(conditionOf(node))),
+        isOnline && h('span', { class: 'map-measures' }, measure(t('kpi-cpu'), node.cpu_usage_pct), measure(t('memory'), memory))),
+      lanes.map((one) => lane(node, one)), !here.length && h('p', { class: 'empty' }, t('workloads-empty')));
+  };
+
+  const outsideItems = () => [
+    ...map.ways.map((way) => place(keyOf.way(way.name), 'map-way', way.kind, h('span', { class: 'map-symbol' }, icon('shield-check')), h('span', { class: 'map-words' }, h('strong', null, way.name), h('span', { class: 'detail' }, t('web-map-devices', { count: way.count }))))),
+    ...map.cards.map((card) => place(keyOf.card(card.name), 'map-card', card.name, h('span', { class: 'map-symbol' }, icon(card.isTunnel ? 'waypoints' : 'plug')), h('span', { class: 'map-words' }, h('strong', null, card.name), h('span', { class: 'detail' }, t(card.isTunnel ? 'web-map-other-hosts' : 'web-map-card'))))),
+  ];
+
+  // Where things are, and the lines between them
+
+  const find = (key) => stage.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  /** Where an element is within the stage. */
+  const boxOf = (item) => {
+    let [x, y] = [0, 0];
+    for (let at = item; at && at !== stage; at = at.offsetParent) {
+      x += at.offsetLeft;
+      y += at.offsetTop;
     }
+    return { left: x, right: x + item.offsetWidth, top: y, height: item.offsetHeight, middle: y + item.offsetHeight / 2 };
+  };
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+  /**
+   * Puts the items of a column beside what they are connected to, without overlaps. All of them end
+   * above `until` if there is room, so that a long list of workloads does not hide the networks.
+   */
+  function settle(column, wishes, from, until = Infinity) {
+    const base = boxOf(column).top;
+    let next = from;
+    const items = wishes.map(([key, wish]) => ({ item: find(key), wish })).filter(({ item }) => item).sort((a, b) => a.wish - b.wish);
+    for (const one of items) {
+      one.height = one.item.offsetHeight;
+      one.top = Math.max(next, Number.isFinite(one.wish) ? one.wish - one.height / 2 : next);
+      next = one.top + one.height + GAP;
+    }
+    let end = Math.max(until, from + items.reduce((sum, { height }) => sum + height + GAP, -GAP));
+    for (const one of [...items].reverse()) {
+      one.top = Math.min(one.top, end - one.height);
+      end = one.top - GAP;
+      one.item.style.top = `${Math.round(one.top - base)}px`;
+    }
+    return items.length ? items[items.length - 1].top + items[items.length - 1].height : from;
   }
 
-  new ResizeObserver(draw).observe(element);
+  function draw() {
+    if (!stage.clientWidth || getComputedStyle(lines).display === 'none') return;
+    const laneMiddle = (host, name) => {
+      const head = find(keyOf.lane(host, name))?.firstChild;
+      return head && boxOf(head).middle;
+    };
+    const ends = new Map(map.networks.map(({ name }) => [name, map.hosts.map(({ node }) => laneMiddle(node.name, name)).filter(Number.isFinite)]));
+    const start = boxOf(middle).top;
+    const until = start + innerHeight * 0.62;
+    const [way] = map.ways;
+    const way0 = way?.host && find(keyOf.host(way.host));
+    const entry = way0 ? boxOf(way0).middle : null;
+    // The line of the VPN passes above the networks.
+    const low = settle(middle, map.networks.map(({ name }) => [keyOf.network(name), ends.get(name).length ? mean(ends.get(name)) : Infinity]), entry === null ? start : entry + 2 * GAP, until);
+    const afterWays = settle(outside, map.ways.map((one) => [keyOf.way(one.name), entry ?? start]), start);
+    const middles = (card) => mean(card.networks.map((name) => boxOf(find(keyOf.network(name))).middle));
+    const last = settle(outside, map.cards.map((card) => [keyOf.card(card.name), middles(card)]), map.ways.length ? afterWays + 2 * GAP : start, until + GAP);
+    stage.style.minHeight = `${Math.ceil(Math.max(low, last) + 2 * GAP)}px`;
+
+    const [width, height] = [stage.clientWidth, stage.scrollHeight];
+    lines.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    lines.style.height = `${height}px`;
+    const paths = [];
+    const add = (from, to, d, kind) => paths.push(s('path', { d, class: `map-line ${kind}`, 'data-from': from, 'data-to': to }));
+    const bend = (x1, y1, x2, y2) => `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`;
+    for (const card of map.cards) {
+      const from = boxOf(find(keyOf.card(card.name)));
+      for (const name of card.networks) {
+        const to = boxOf(find(keyOf.network(name)));
+        const known = map.networks.find((one) => one.name === name);
+        add(keyOf.card(card.name), keyOf.network(name), bend(from.right, from.middle, to.left, to.middle), `${known.color}${known.about?.active === false ? ' broken' : ''}`);
+      }
+    }
+    for (const { name, color, about } of map.networks) {
+      const from = boxOf(find(keyOf.network(name)));
+      for (const { node } of map.hosts) {
+        const head = find(keyOf.lane(node.name, name));
+        if (!head) continue;
+        add(keyOf.network(name), head.dataset.key, bend(from.right, from.middle, boxOf(head).left, laneMiddle(node.name, name)), `${color}${about?.active === false ? ' broken' : ''}`);
+      }
+    }
+    for (const one of map.ways) {
+      const head = one.host && find(keyOf.host(one.host));
+      if (!head) continue;
+      const [from, to, over] = [boxOf(find(keyOf.way(one.name))), boxOf(head), boxOf(middle)];
+      add(keyOf.way(one.name), keyOf.host(one.host), `${bend(from.right, from.middle, over.left, to.middle)} H${to.left}`, 'way');
+    }
+    sync(lines, paths);
+    light();
+  }
+
+  /** Shows what belongs to the selection, and lets the rest step back. */
+  function light() {
+    const found = selected ? reach(map, selected) : matching(map);
+    stage.classList.toggle('focused', Boolean(found));
+    for (const item of stage.querySelectorAll('[data-key]')) item.classList.toggle('on', Boolean(found?.has(item.dataset.key)));
+    for (const line of lines.children) line.classList.toggle('on', Boolean(found?.has(line.dataset.from) && found.has(line.dataset.to)));
+  }
+
+  // What is known about the selection
+
+  const fact = (label, value, kind = '') => value && h('div', { class: 'dock-fact' }, h('dt', null, label), h('dd', { class: kind }, value));
+  const used = (label, share, words) => share !== null && h('div', { class: 'dock-fact measured' }, h('dt', null, label), h('dd', null, h('span', null, words), meter(share, share > 90 ? 'warn' : '')));
+  const dockOf = (symbol, name, about, entries, ...actions) => [
+    h('div', { class: 'dock-name' }, h('span', { class: 'map-symbol' }, icon(symbol)), h('div', { class: 'map-words' }, h('strong', null, name), h('div', { class: 'dock-about' }, about))),
+    h('dl', { class: 'dock-facts' }, entries),
+    h('div', { class: 'actions' }, actions, iconButton('x', t('web-map-clear'), () => choose(selected))),
+  ];
+
+  function describe() {
+    const [kind, ...rest] = (selected ?? '').split(' ');
+    const id = rest.join(' ');
+    if (kind === 'w') {
+      const one = workload(id);
+      const [cpu, memory] = [cpuShare(one), memoryShare(one)];
+      const route = (data.routes ?? []).find((known) => known.vmid === one.vmid);
+      return dockOf(SYMBOLS[one.kind], one.name, [state(status(one)), h('span', null, [one.vmid, KINDS[one.kind], one.project_id, one.node].join(' · '))], [
+        used(t('kpi-cpu'), cpu, percent(cpu ?? 0)),
+        used(t('memory'), memory, `${mebibytes(usage.get(one.vmid)?.memory_mib ?? 0)} / ${mebibytes(mib(one.memory))}`),
+        fact(t('network'), networksOf(one).map(nameOfLane).join(', ')),
+        fact(t('address'), addressesOf(one)[0], 'mono'),
+        fact(t('web-map-published'), route && (route.domain ?? `Tailscale :${route.tailnet?.port}`)),
+      ],
+      button(t('web-details'), () => go(['workload', one.vmid])),
+      session.canOperate && isRunning(one) && iconButton('terminal', `${t('console')}: ${one.name}`, () => go(['workload', one.vmid, 'console'], { connect: true })),
+      session.canOperate && menu(`${t('web-more')}: ${one.name}`, () => furtherActions(one)));
+    }
+    if (kind === 'n') {
+      const { about } = map.networks.find((one) => one.name === id);
+      return dockOf('network', id, [about && state([about.active ? 'ok' : 'err', t(about.active ? 'web-active' : 'web-inactive')]), about?.description && h('span', null, about.description)], [
+        fact(t('segment'), segmentOf(about)),
+        fact(t('address'), about?.address ?? t('web-no-address'), about?.address ? 'mono' : ''),
+        fact('DHCP', about?.dhcp && String(about.leases?.length ?? 0)),
+        fact('NAT', about?.nat && t('yes')),
+        fact(t('workloads'), String(map.all.filter((one) => networksOf(one).includes(id)).length)),
+        fact(t('web-map-problem'), about?.error, 'err-text'),
+      ], h('a', { class: 'btn', key: 'page', href: address('network') }, t('networks')));
+    }
+    if (kind === 'h') {
+      const { node, here } = map.hosts.find((one) => one.node.name === id);
+      const isOnline = node.online !== false;
+      return dockOf('server', id, [state(conditionOf(node))], [
+        isOnline && used(t('kpi-cpu'), node.cpu_usage_pct, percent(node.cpu_usage_pct)),
+        isOnline && used(t('memory'), (node.memory_used_mib / node.memory_total_mib) * 100, `${mebibytes(node.memory_used_mib)} / ${mebibytes(node.memory_total_mib)}`),
+        Number.isFinite(node.smart_health_pct) && fact(t('web-disk-health'), percent(node.smart_health_pct)),
+        fact(t('workloads'), t('web-running-of', { running: here.filter((one) => !isTemplate(one) && isRunning(one)).length, all: here.filter((one) => !isTemplate(one)).length })),
+      ]);
+    }
+    if (kind === 'c') {
+      const card = map.cards.find((one) => one.name === id);
+      return dockOf(card.isTunnel ? 'waypoints' : 'plug', id, h('span', null, t(card.isTunnel ? 'web-map-other-hosts' : 'web-map-card')), [fact(t('networks'), card.networks.join(', '))]);
+    }
+    if (kind === 'v') {
+      const way = map.ways.find((one) => one.name === id);
+      return dockOf('shield-check', id, [state([way.tone, t(way.tone === 'ok' ? 'web-active' : 'web-inactive')]), h('span', null, way.kind)], [
+        fact(t('address'), way.address, 'mono'), fact(t('node'), way.host), fact(t('web-map-problem'), way.error, 'err-text'), fact(t('web-map-peers'), String(way.count)),
+      ], h('a', { class: 'btn', key: 'page', href: address('network', 'vpn') }, t('web-vpn')));
+    }
+    return null;
+  }
+
+  new ResizeObserver(draw).observe(stage);
 
   const view = {
     element,
     update() {
-      const all = (data.workloads ?? []).filter((one) => !scope.project || one.project_id === scope.project).sort((a, b) => a.vmid - b.vmid);
-      if (!all.some((one) => one.vmid === selected)) selected = all[0]?.vmid ?? null;
-      const hosts = nodes();
-      const networks = data.networks ?? [];
-      const now = JSON.stringify([selected, all.map((one) => [one.vmid, one.name, one.status, one.node, bridgesOf(one)]), hosts.map((node) => [node.name, node.online]), networks.map((network) => [network.name, network.active, network.address])]);
-      if (now === seen) return;
-      seen = now;
-      const one = workload(selected);
-      const canMove = Boolean(one) && hosts.length > 1 && session.canOperate && !one.vm?.template;
-      move.hidden = !canMove;
-      details.hidden = !one;
-      hint.textContent = hosts.length > 1 ? t('web-topology-hint') : t('web-topology-single');
-      fill(grid, hosts.map((node) => {
-        const own = all.filter((known) => known.node === node.name);
-        return h('div', { class: 'topo-node' },
-          h('div', { class: 'between' }, h('strong', { class: 'with-dot' }, dot(node.online === false ? 'err' : 'ok'), node.name), h('span', { class: 'mono detail' }, t('node-workloads', { count: own.length }))),
-          h('div', { class: 'topo-list' }, own.map((known) => {
-            const [tone, text] = status(known);
-            return h('button', { type: 'button', class: 'topo-item', 'aria-pressed': String(known.vmid === selected), 'data-vmid': known.vmid, 'data-bridges': bridgesOf(known).join(' '), onclick: () => {
-              selected = known.vmid;
-              view.update();
-              grid.querySelector(`[data-vmid="${known.vmid}"]`)?.focus();
-            } }, h('span', { class: 'with-dot' }, dot(tone), known.name), h('span', { class: 'mono detail' }, `${known.vmid} · ${KINDS[known.kind]} · ${text}`));
-          })));
-      }));
-      const names = [...new Set([...networks.map((network) => network.name), ...all.flatMap(bridgesOf)])];
-      fill(bridges, names.map((name) => {
-        const network = networks.find((known) => known.name === name);
-        const about = network ? [network.address, network.description, network.nat && 'NAT', network.dhcp && 'DHCP'].filter(Boolean).join(' · ') : t('network-other');
-        return h('div', { class: `topo-bridge${network && !network.active ? ' warn' : ''}`, 'data-bridge': name }, h('strong', { class: 'mono' }, name), h('div', { class: 'mono detail' }, network?.error ?? about));
-      }));
-      bridges.classList.toggle('empty', !names.length);
-      if (!names.length) fill(bridges, h('p', { class: 'empty' }, t('networks-empty')));
-      requestAnimationFrame(draw);
+      need('networks', 'tunnels', 'tailnet', 'routes', 'hostHealth');
+      map = survey();
+      const items = outsideItems();
+      counts.networks.textContent = map.networks.length || '';
+      counts.hosts.textContent = map.hosts.length || '';
+      sync(outside, items.length ? items : h('p', { class: 'map-nothing' }, t('none')));
+      sync(middle, map.networks.length ? map.networks.map(networkItem) : h('p', { class: 'map-nothing' }, t(data.networks === undefined ? 'loading' : 'networks-empty')));
+      sync(hosts, map.hosts.length ? map.hosts.map(hostItem) : h('p', { class: 'map-nothing' }, t('loading')));
+      // What was chosen may be gone, or belong to another project.
+      if (selected && !find(selected)) {
+        const one = selected.startsWith('w ') && map.all.find((known) => keyOf.workload(known.vmid) === selected);
+        if (!one) selected = null;
+      }
+      dock.hidden = !selected;
+      sync(dock, selected && h('div', { class: 'dock', key: selected }, describe()));
+      draw();
+      light();
     },
   };
   return view;
 }
 
-export default { build, topics: ['workloads', 'cluster', 'networks'] };
+export default { build, topics: ['workloads', 'cluster', 'networks', 'tunnels', 'tailnet', 'routes', 'hostHealth'] };

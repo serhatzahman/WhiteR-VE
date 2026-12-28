@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.scale
 import com.whiterve.android.R
-import com.whiterve.android.ui.theme.Inter
+import com.whiterve.android.ui.theme.PublicSans
 import com.whiterve.android.ui.theme.WhiteR
 import kotlin.math.roundToInt
 
@@ -71,7 +71,7 @@ fun Lockup(emblem: Dp = 34.dp, name: Dp = 17.dp) = Row(
             maxLines = 1,
             style = TextStyle(
                 color = WhiteR.colors.muted,
-                fontFamily = Inter,
+                fontFamily = PublicSans,
                 fontSize = size,
                 lineHeight = size * 1.2f,
                 letterSpacing = 0.2.sp,

@@ -8,7 +8,8 @@ use serde_json::Value;
 use whiter_client::{
     ApiRequest, AppOffer, CatalogItem, ClientError, ClusterOverview, ClusterProfile, Details,
     Energy, HostHealth, InstalledApp, LibraryItem, Method, NetworkState, Recovery, Repository,
-    ServerTask, TokenState, Tunnel, TunnelConfig, TunnelState, WhiteRClient, fingerprint,
+    RouteState, ServerTask, TokenState, Tunnel, TunnelConfig, TunnelState, WhiteRClient,
+    fingerprint,
 };
 use whiter_core::{
     AlertRule, JitApproval, JitApprovalStatus, ProjectQuota, SecretEntry, SecretKind,
@@ -142,7 +143,7 @@ fn all<T, U: From<T>>(items: Vec<T>) -> Vec<U> {
     items.into_iter().map(Into::into).collect()
 }
 
-/// Lists that someone may not see are empty. Only a login that has ended is an error.
+/// Lists that someone may not see, or that the host does not have, are empty. Only a login that has ended is an error.
 fn visible<T>(answer: Result<Vec<T>, BridgeError>) -> Result<Vec<T>, BridgeError> {
     match answer {
         Err(BridgeError::Refused { .. }) => Ok(Vec::new()),
@@ -319,6 +320,12 @@ impl Cluster {
     pub async fn networks(&self) -> Result<Vec<NetworkItem>, BridgeError> {
         let networks: Vec<NetworkState> = self.read(&["networks"]).await?;
         Ok(all(networks))
+    }
+
+    /// Workloads that the proxy makes available to others.
+    pub async fn publications(&self) -> Result<Vec<Publication>, BridgeError> {
+        let routes: Vec<RouteState> = visible(self.read(&["proxy", "routes"]).await)?;
+        Ok(routes.into_iter().filter_map(Publication::of).collect())
     }
 
     pub async fn tokens(&self) -> Result<Vec<AccessToken>, BridgeError> {

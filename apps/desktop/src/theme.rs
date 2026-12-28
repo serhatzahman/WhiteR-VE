@@ -7,18 +7,21 @@ use whiter_core::{AccentColor, ThemeMode};
 pub const TEXT: Font = weight(font::Weight::Normal);
 pub const MEDIUM: Font = weight(font::Weight::Medium);
 pub const STRONG: Font = weight(font::Weight::Semibold);
-/// For numbers, which keep their width while they change.
+/// All digits of these fonts have the same width, so that numbers do not move while they change.
+pub const BOLD: Font = weight(font::Weight::Bold);
+/// For what is copied or typed: addresses, keys, and commands.
 pub const MONO: Font = Font::with_name("JetBrains Mono");
-pub const MONO_STRONG: Font = Font {
+/// What programs in a terminal want to stand out.
+pub const MONO_BOLD: Font = Font {
     weight: font::Weight::Bold,
     ..MONO
 };
 
 pub const FONTS: [&[u8]; 6] = [
-    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
-    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
-    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+    include_bytes!("../assets/fonts/PublicSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/PublicSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/PublicSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/PublicSans-Bold.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
 ];
@@ -36,7 +39,7 @@ pub const ACCENTS: [AccentColor; 7] = [
 const fn weight(weight: font::Weight) -> Font {
     Font {
         weight,
-        ..Font::with_name("Inter")
+        ..Font::with_name("Public Sans")
     }
 }
 
@@ -54,6 +57,8 @@ pub struct Tokens {
     pub ok: Color,
     pub warn: Color,
     pub err: Color,
+    /// Networks on the map. Their names are always beside them.
+    pub networks: [Color; 5],
     pub accent: Color,
     /// Tells a second line in a graph from one in the accent color.
     pub second: Color,
@@ -61,17 +66,23 @@ pub struct Tokens {
     pub on_accent: Color,
 }
 
+/// Darker on a light page, so that thin lines and small words can still be seen.
 pub fn accent_color(accent: AccentColor, is_dark: bool) -> Color {
     let rgb = match (accent, is_dark) {
         (AccentColor::Platinum, true) => 0xFF_FFFF,
         (AccentColor::Platinum, false) => 0x0F_172A,
         (AccentColor::Silver, true) => 0xC0_C0C0,
         (AccentColor::Silver, false) => 0x52_525B,
-        (AccentColor::IceBlue, _) => 0x38_BDF8,
-        (AccentColor::Emerald, _) => 0x10_B981,
-        (AccentColor::Violet, _) => 0xA7_8BFA,
-        (AccentColor::Amber, _) => 0xF5_9E0B,
-        (AccentColor::Crimson, _) => 0xF4_3F5E,
+        (AccentColor::IceBlue, true) => 0x38_BDF8,
+        (AccentColor::IceBlue, false) => 0x02_84C7,
+        (AccentColor::Emerald, true) => 0x10_B981,
+        (AccentColor::Emerald, false) => 0x05_9669,
+        (AccentColor::Violet, true) => 0xA7_8BFA,
+        (AccentColor::Violet, false) => 0x7C_3AED,
+        (AccentColor::Amber, true) => 0xF5_9E0B,
+        (AccentColor::Amber, false) => 0xB4_5309,
+        (AccentColor::Crimson, true) => 0xF4_3F5E,
+        (AccentColor::Crimson, false) => 0xE1_1D48,
     };
     color(rgb)
 }
@@ -122,10 +133,11 @@ impl Tokens {
                 platinum: color(0x3A_3A3A),
                 text: color(0xFA_FAFA),
                 secondary: color(0xD4_D4D4),
-                muted: color(0x8A_8A8A),
+                muted: color(0x9E_9E9E),
                 ok: color(0x10_B981),
                 warn: color(0xF5_9E0B),
-                err: color(0xEF_4444),
+                err: color(0xF8_7171),
+                networks: [0x38_BDF8, 0xA7_8BFA, 0xF4_72B6, 0xFA_CC15, 0x2D_D4BF].map(color),
                 accent,
                 second,
                 on_accent,
@@ -136,14 +148,15 @@ impl Tokens {
                 canvas: color(0xF2_F5F9),
                 surface: color(0xFF_FFFF),
                 elevated: color(0xEE_F2F7),
-                border: color(0xDC_E3EC),
-                platinum: color(0xB6_C3D4),
+                border: color(0xD6_DFEB),
+                platinum: color(0xA8_B8CC),
                 text: color(0x0B_1220),
                 secondary: color(0x33_4155),
-                muted: color(0x64_748B),
-                ok: color(0x05_9669),
-                warn: color(0xD9_7706),
-                err: color(0xDC_2626),
+                muted: color(0x52_637A),
+                ok: color(0x04_7857),
+                warn: color(0xB4_5309),
+                err: color(0xB9_1C1C),
+                networks: [0x03_69A1, 0x6D_28D9, 0xBE_185D, 0xA1_6207, 0x0F_766E].map(color),
                 accent,
                 second,
                 on_accent,
@@ -166,8 +179,8 @@ impl Tokens {
     /// Color of a load between 0 and 1.
     pub fn load(&self, share: f32) -> Color {
         match share {
-            share if share >= 0.9 => self.err,
-            share if share >= 0.75 => self.warn,
+            share if share >= 0.95 => self.err,
+            share if share >= 0.85 => self.warn,
             _ => self.accent,
         }
     }

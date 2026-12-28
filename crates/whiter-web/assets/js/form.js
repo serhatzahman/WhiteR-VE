@@ -32,7 +32,7 @@ export class Form {
 
   #part(field) {
     const id = `${this.id}-${field.name}`;
-    const hint = field.hint ? h('span', { class: 'form-hint', id: `${id}-hint` }, field.hint) : null;
+    const hint = field.hint ? h('span', { class: 'hint', id: `${id}-hint` }, field.hint) : null;
     const problem = h('span', { class: 'field-error', id: `${id}-error`, role: 'alert' });
     const common = { id, name: field.name, 'aria-describedby': `${hint ? `${id}-hint ` : ''}${id}-error` };
     const label = h('label', { for: id }, field.label);
@@ -42,8 +42,8 @@ export class Form {
     };
     switch (field.type) {
       case 'select': {
-        const input = h('select', { ...common, class: 'scope-select' }, options(field.options, field.value));
-        const empty = field.options.length ? null : h('span', { class: 'form-hint' }, field.empty ?? t('nothing-to-choose'));
+        const input = h('select', { ...common, class: 'select' }, options(field.options, field.value));
+        const empty = field.options.length ? null : h('span', { class: 'hint' }, field.empty ?? t('nothing-to-choose'));
         return wrap(input, () => input.value, empty);
       }
       case 'pills': {
@@ -55,7 +55,7 @@ export class Form {
       }
       case 'many': {
         const boxes = field.options.map(([value, text]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value }), h('span', null, text)));
-        const group = h('fieldset', { class: 'form-group' }, h('legend', null, field.label), h('div', { class: 'checks' }, boxes.length ? boxes : h('span', { class: 'form-hint' }, t('nothing-to-choose'))), hint, problem);
+        const group = h('fieldset', { class: 'form-group' }, h('legend', null, field.label), h('div', { class: 'checks' }, boxes.length ? boxes : h('span', { class: 'hint' }, t('nothing-to-choose'))), hint, problem);
         const read = () => [...group.querySelectorAll('input:checked')].map((box) => box.value);
         return { group, input: group, read, problem };
       }
@@ -65,14 +65,14 @@ export class Form {
         return { group, input, read: () => input.checked, problem };
       }
       case 'area': {
-        const input = h('textarea', { ...common, class: 'field-input mono', rows: field.rows ?? 4, placeholder: field.placeholder, spellcheck: 'false', value: field.value ?? '' });
+        const input = h('textarea', { ...common, class: 'field mono', rows: field.rows ?? 4, placeholder: field.placeholder, spellcheck: 'false', value: field.value ?? '' });
         return wrap(input, () => input.value.trim());
       }
       default: {
         const isNumber = field.type === 'number';
         const input = h('input', {
           ...common,
-          class: `field-input${isNumber || field.mono ? ' mono' : ''}`,
+          class: `field${field.mono ? ' mono' : ''}`,
           type: field.type,
           placeholder: field.placeholder,
           autocomplete: field.autocomplete ?? (field.type === 'password' ? 'new-password' : 'off'),

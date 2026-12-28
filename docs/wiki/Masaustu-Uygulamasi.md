@@ -10,12 +10,12 @@
 cargo run --release -p whiter-desktop
 ```
 
-- **Genel Bakış**: sunucuların yükü, projelere göre iş yükleri, seçilenin bütün ayrıntıları ve altta **Canlı görevler**.
-- Seçilen iş yükünün sekmeleri: donanım, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Sunucular kartı yükü canlı veya son saat, gün, hafta, ay, yıl için gösterir.
-- **Topoloji**: sunucular, ağlar ve iş yükleri. Çalışan makine başka sunucuya sürüklenince oraya taşınır.
-- **Oluştur**: hazır imajdan, ISO'dan veya boş diskten sanal makine; sistem konteyneri; Compose stack'i.
+- **Genel bakış**: kümenin yükü, belleği hangi iş yüklerinin kullandığıyla sunucular, aranabilen ve süzülebilen iş yükleri; canlı veya son saat, gün, hafta, ay, yıl için ölçümler.
+- Her iş yükünün kendi sayfası vardır: aygıtlar, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Yandaki listeden her yerden açılır.
+- **Topoloji**: tünellerden ve ağ kartlarından ağlara, oradan sunuculardaki iş yüklerine giden harita. Bir şey seçilince yalnızca onun yolu görünür. Çalışan makine başka sunucuya sürüklenince oraya taşınır.
+- **Yeni iş yükü**: hazır imajdan, ISO'dan veya boş diskten sanal makine; sistem konteyneri; Compose stack'i.
 - **Uygulamalar**: [uygulama mağazası](Uygulamalar.md).
-- **Yedekleme**, **Ağ ve MCP**, **Ayarlar**: yedek depoları, planlar, ağlar, WireGuard, Tailscale, ters proxy, erişim anahtarları, kullanıcılar, kotalar, uyarılar, takvim, imajlar ve önyükleme ortamları.
+- **Yedekleme**, **Ağ**, **Ayarlar**: yedek depoları, planlar, ağlar, WireGuard, Tailscale, ters proxy, erişim anahtarları, kullanıcılar, kotalar, uyarılar, takvim, imajlar ve önyükleme ortamları.
 - `Ctrl+K` her iş yükünü ve her komutu bulur.
 - Onay gereken işler arka planda bekler. Başkalarının istekleri ve [bildirimler](Bildirimler.md) zil simgesindedir.
 - Giriş, istenirse işletim sisteminin kimlik deposunda saklanır.

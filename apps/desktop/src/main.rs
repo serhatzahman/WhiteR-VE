@@ -19,6 +19,7 @@ mod notices;
 mod pages;
 mod palette;
 mod past;
+mod popover;
 mod prefs;
 #[cfg(test)]
 mod sample;

@@ -92,7 +92,8 @@ fn fill(app: &mut App) {
         }
         let usage = workloads().into_iter().map(|workload| WorkloadUsage {
             vmid: workload.vmid,
-            cpu_pct: 12.0 + (workload.vmid % 7) as f32 * 11.0,
+            // Of one processor, like the server says it.
+            cpu_pct: (6.0 + (workload.vmid % 7) as f32 * 11.0) * f32::from(workload.vcpus),
             memory_mib: workload.memory.to_mib() * u64::from(3 + workload.vmid % 6) / 10,
             traffic: Traffic::default(),
         });

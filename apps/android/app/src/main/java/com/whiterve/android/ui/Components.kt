@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -35,10 +37,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +64,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,24 +74,24 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.whiterve.android.R
 import com.whiterve.android.ui.theme.Mono
 import com.whiterve.android.ui.theme.WhiteR
 
-/** One box of the bento grid. */
+/** A part of a page. */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
+    title: String? = null,
     border: Color = WhiteR.colors.border,
     onClick: (() -> Unit)? = null,
-    padding: PaddingValues = PaddingValues(14.dp),
+    padding: PaddingValues = PaddingValues(16.dp),
+    right: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = MaterialTheme.shapes.medium
@@ -96,32 +103,68 @@ fun Card(
             .border(1.dp, border, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
-        content = content,
-    )
+    ) {
+        if (title != null) CardTitle(title, Modifier.padding(bottom = 10.dp), right ?: {})
+        content()
+    }
+}
+
+@Composable
+fun CardTitle(text: String, modifier: Modifier = Modifier, right: @Composable RowScope.() -> Unit = {}) = Row(
+    modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    right()
+}
+
+/** For a button beside a title, which would otherwise push away what is below it. */
+fun Modifier.slim() = height(28.dp).wrapContentHeight(unbounded = true).offset(x = 12.dp)
+
+/** What a page is about, and what can be done there. */
+@Composable
+fun PageHead(title: String, about: String? = null, right: @Composable RowScope.() -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        about?.let { Text(it, color = WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium) }
+    }
+    right()
+}
+
+/** Head of a page that belongs to another one. */
+@Composable
+fun SubpageHead(title: String, about: String?, onBack: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    // In line with what is below it.
+    Tool(R.drawable.ic_chevron_left, stringResource(R.string.back), Modifier.offset(x = (-12).dp), onClick = onBack)
+    Column(Modifier.weight(1f).offset(x = (-8).dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        about?.let { Text(it, color = WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium) }
+    }
 }
 
 @Composable
 fun Picture(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = WhiteR.colors.muted, about: String? = null) =
     Icon(painterResource(icon), about, modifier.size(18.dp), tint)
 
-/** Heading of a part of a page. */
+/** What kind of thing something is, in front of its name. */
 @Composable
-fun Heading(text: String, @DrawableRes icon: Int, modifier: Modifier = Modifier, right: @Composable RowScope.() -> Unit = {}) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 32.dp).padding(top = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Picture(icon, Modifier.size(16.dp))
-        Text(
-            text,
-            Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall,
-            color = WhiteR.colors.secondary,
-        )
-        right()
-    }
-}
+fun Symbol(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = WhiteR.colors.secondary, behind: Color = WhiteR.colors.elevated) = Box(
+    modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(behind),
+    contentAlignment = Alignment.Center,
+) { Picture(icon, tint = tint) }
+
+/** Heading of several cards. */
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) = Text(
+    text,
+    modifier.fillMaxWidth().padding(top = 8.dp).semantics { heading() },
+    style = MaterialTheme.typography.titleMedium,
+)
 
 @Composable
 fun Muted(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.muted, lines: Int = Int.MAX_VALUE) = Text(
@@ -133,35 +176,38 @@ fun Muted(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.col
     overflow = TextOverflow.Ellipsis,
 )
 
+/** Digits of the same width, so that nothing moves while they change. */
 @Composable
-fun Number(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.text, size: Int = 13, bold: Boolean = false) =
-    Text(
-        text,
-        modifier,
-        color = color,
-        maxLines = 1,
-        style = TextStyle(
-            fontFamily = Mono,
-            fontSize = size.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-        ),
-    )
+fun Number(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.text, style: TextStyle = MaterialTheme.typography.labelLarge) =
+    Text(text, modifier, color = color, maxLines = 1, style = style.copy(fontFeatureSettings = "tnum"))
+
+/** An address or a key. */
+@Composable
+fun Code(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.text) =
+    Text(text, modifier, color = color, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono))
 
 @Composable
 fun Dot(color: Color, modifier: Modifier = Modifier) = Box(modifier.size(8.dp).clip(CircleShape).background(color))
 
+/** How something is, never only as a color. */
 @Composable
-fun Badge(text: String, color: Color, modifier: Modifier = Modifier) = Row(
-    modifier
-        .clip(RoundedCornerShape(6.dp))
-        .background(color.copy(alpha = 0.12f))
-        .padding(horizontal = 7.dp, vertical = 3.dp),
+fun Condition(text: String, color: Color, modifier: Modifier = Modifier) = Row(
+    modifier,
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    horizontalArrangement = Arrangement.spacedBy(7.dp),
 ) {
-    Dot(color, Modifier.size(6.dp))
-    Text(text, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    Dot(color)
+    Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
+
+@Composable
+fun Badge(text: String, modifier: Modifier = Modifier) = Text(
+    text,
+    modifier.border(1.dp, WhiteR.colors.platinum, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+    color = WhiteR.colors.secondary,
+    maxLines = 1,
+    style = MaterialTheme.typography.labelSmall,
+)
 
 /** How much of something is used, between 0 and 1. */
 @Composable
@@ -170,6 +216,17 @@ fun Meter(share: Float, modifier: Modifier = Modifier, color: Color = WhiteR.col
         Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
     }
 }
+
+/** A value with its name and how much that is. */
+@Composable
+fun Measure(name: String, value: String, share: Float, modifier: Modifier = Modifier, color: Color = WhiteR.colors.load(share)) =
+    Column(modifier, Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, Modifier.weight(1f), WhiteR.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Number(value)
+        }
+        Meter(share, color = color)
+    }
 
 @Composable
 fun Primary(
@@ -207,6 +264,17 @@ fun Secondary(
     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
 ) { Labeled(text, icon) }
 
+/** Shows more of what is already here. */
+@Composable
+fun Quiet(text: String, @DrawableRes icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
+    modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Text(text, color = WhiteR.colors.secondary, style = MaterialTheme.typography.labelMedium)
+    Picture(icon, Modifier.size(16.dp))
+}
+
 @Composable
 private fun Labeled(text: String, @DrawableRes icon: Int?) {
     if (icon != null) {
@@ -217,36 +285,103 @@ private fun Labeled(text: String, @DrawableRes icon: Int?) {
 }
 
 @Composable
-fun Tool(@DrawableRes icon: Int, about: String, enabled: Boolean = true, color: Color = WhiteR.colors.secondary, onClick: () -> Unit) =
-    IconButton(onClick, enabled = enabled) {
+fun Tool(
+    @DrawableRes icon: Int,
+    about: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    color: Color = WhiteR.colors.secondary,
+    onClick: () -> Unit,
+) =
+    IconButton(onClick, modifier, enabled) {
         Icon(painterResource(icon), about, Modifier.size(20.dp), tint = if (enabled) color else WhiteR.colors.platinum)
     }
 
+/** Something in a menu. */
+class Choice(val text: String, @param:DrawableRes val icon: Int, val isDangerous: Boolean = false, val run: () -> Unit)
+
+/** What is not needed often enough for a button. Lines are drawn between the groups. */
+@Composable
+fun More(about: String, groups: List<List<Choice>>, modifier: Modifier = Modifier) {
+    val shown = groups.filter { it.isNotEmpty() }
+    if (shown.isEmpty()) return
+    var isOpen by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Tool(R.drawable.ic_ellipsis, about) { isOpen = true }
+        DropdownMenu(
+            isOpen,
+            { isOpen = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = WhiteR.colors.elevated,
+            border = BorderStroke(1.dp, WhiteR.colors.platinum),
+        ) {
+            shown.forEachIndexed { index, choices ->
+                if (index > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = WhiteR.colors.platinum)
+                choices.forEach { choice ->
+                    val color = if (choice.isDangerous) WhiteR.colors.err else WhiteR.colors.text
+                    DropdownMenuItem(
+                        { Text(choice.text, color = color, style = MaterialTheme.typography.bodyMedium) },
+                        {
+                            isOpen = false
+                            choice.run()
+                        },
+                        leadingIcon = { Picture(choice.icon, tint = if (choice.isDangerous) color else WhiteR.colors.muted) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** One of a few, all of which are visible. */
 @Composable
-fun <T> Pills(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+fun <T> Segments(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
     val colors = WhiteR.colors
     Row(
-        modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier
+            .clip(MaterialTheme.shapes.small)
+            .border(1.dp, colors.border, MaterialTheme.shapes.small)
+            .horizontalScroll(rememberScrollState())
+            .padding(3.dp)
+            .selectableGroup(),
     ) {
+        options.forEach { (value, label) ->
+            val isChosen = value == chosen
+            val shape = MaterialTheme.shapes.extraSmall
+            Box(
+                Modifier
+                    .heightIn(min = 42.dp)
+                    .clip(shape)
+                    .then(if (isChosen) Modifier.background(colors.elevated).border(1.dp, colors.platinum, shape) else Modifier)
+                    .selectable(isChosen, role = Role.RadioButton) { onChoose(value) }
+                    .padding(horizontal = 13.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (isChosen) colors.text else colors.muted, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+/** Parts of a page, one of which is shown. */
+@Composable
+fun <T> Tabs(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, onChoose: (T) -> Unit) = Box(modifier) {
+    val colors = WhiteR.colors
+    HorizontalDivider(Modifier.align(Alignment.BottomStart), color = colors.border)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).selectableGroup()) {
         options.forEach { (value, label) ->
             val isChosen = value == chosen
             Box(
                 Modifier
-                    .heightIn(min = 36.dp)
-                    .clip(CircleShape)
-                    .background(if (isChosen) colors.accent else colors.surface)
-                    .border(1.dp, if (isChosen) colors.accent else colors.border, CircleShape)
-                    .selectable(isChosen, role = Role.RadioButton) { onChoose(value) }
-                    .padding(horizontal = 14.dp),
+                    .heightIn(min = 48.dp)
+                    .selectable(isChosen, role = Role.Tab) { onChoose(value) }
+                    .drawBehind {
+                        if (isChosen) drawRect(colors.text, Offset(8.dp.toPx(), size.height - 2.dp.toPx()), Size(size.width - 16.dp.toPx(), 2.dp.toPx()))
+                    }
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    label,
-                    color = if (isChosen) colors.onAccent else colors.secondary,
-                    style = MaterialTheme.typography.labelLarge,
-                )
+                Text(label, color = if (isChosen) colors.text else colors.muted, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -316,6 +451,20 @@ fun Field(
         keyboardOptions = options,
     )
 }
+
+/** Looks for something in what is shown below it. */
+@Composable
+fun Search(text: String, onChange: (String) -> Unit) = OutlinedTextField(
+    text,
+    onChange,
+    Modifier.fillMaxWidth(),
+    placeholder = { Text(stringResource(R.string.search), color = WhiteR.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    leadingIcon = { Picture(R.drawable.ic_search) },
+    trailingIcon = if (text.isEmpty()) null else ({ Tool(R.drawable.ic_x, stringResource(R.string.clear)) { onChange("") } }),
+    singleLine = true,
+    shape = MaterialTheme.shapes.small,
+    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+)
 
 /** Hidden, and never part of what Android saves about the app. */
 @Composable
@@ -398,20 +547,23 @@ fun <T> Chooser(
 @Composable
 fun Question(
     title: String,
-    confirm: String,
+    /** Without it, there is another way to confirm. */
+    confirm: String?,
     onClose: () -> Unit,
     isDangerous: Boolean = false,
     canConfirm: Boolean = true,
-    onConfirm: () -> Unit,
+    onConfirm: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) = AlertDialog(
     onDismissRequest = onClose,
     title = { Text(title, style = MaterialTheme.typography.titleLarge) },
     text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp), content = content) },
     confirmButton = {
-        val color = if (isDangerous) WhiteR.colors.err else WhiteR.colors.accent
-        val onColor = if (isDangerous) Color.White else WhiteR.colors.onAccent
-        Primary(confirm, enabled = canConfirm, color = color, onColor = onColor, onClick = onConfirm)
+        if (confirm != null) {
+            val color = if (isDangerous) WhiteR.colors.err else WhiteR.colors.accent
+            val onColor = if (isDangerous) WhiteR.colors.surface else WhiteR.colors.onAccent
+            Primary(confirm, enabled = canConfirm, color = color, onColor = onColor, onClick = onConfirm)
+        }
     },
     dismissButton = {
         TextButton(onClose) { Text(stringResource(R.string.cancel), color = WhiteR.colors.secondary) }
@@ -427,36 +579,49 @@ fun Entry(
     title: String,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    onClick: (() -> Unit)? = null,
     left: @Composable () -> Unit = {},
     right: @Composable RowScope.() -> Unit = {},
 ) = Row(
-    modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp),
+    modifier
+        .fillMaxWidth()
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .heightIn(min = 48.dp)
+        .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     left()
     Column(Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        detail?.let { Muted(it, lines = 3) }
+        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        detail?.let { Muted(it, lines = 4) }
     }
     right()
 }
 
+/** A line between entries. */
+@Composable
+fun Line(modifier: Modifier = Modifier) = HorizontalDivider(modifier, color = WhiteR.colors.border)
+
 /** A name and a value. */
 @Composable
-fun Fact(name: String, value: String) = Row(
-    Modifier.fillMaxWidth().padding(vertical = 5.dp),
+fun Fact(name: String, value: String, isCode: Boolean = false, color: Color = WhiteR.colors.text) = Row(
+    Modifier.fillMaxWidth().padding(vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
-    Muted(name, Modifier.weight(0.42f))
-    Number(value, Modifier.weight(0.58f), WhiteR.colors.secondary)
+    Text(name, Modifier.weight(0.42f), WhiteR.colors.muted, style = MaterialTheme.typography.bodyMedium)
+    if (isCode) {
+        Code(value, Modifier.weight(0.58f), color)
+    } else {
+        Text(value, Modifier.weight(0.58f), color, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** Why something could not be loaded, in place of it or next to what was known before. */
 @Composable
 fun Trouble(problem: String?) {
     if (problem == null) return
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Picture(R.drawable.ic_triangle_alert, Modifier.size(15.dp), WhiteR.colors.warn)
         Muted(problem, color = WhiteR.colors.warn)
     }

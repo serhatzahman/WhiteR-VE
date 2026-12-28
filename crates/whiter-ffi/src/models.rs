@@ -2,16 +2,17 @@
 
 use whiter_client::{
     AppOffer, AppSetting, AppSettingKind, BackupPoint, ClusterOverview, Details, Energy,
-    HostHealth, InstalledApp, NetworkState, NodeOverview, Recovery, Repository, ServerTask,
-    StoredBackups, TaskState, TokenState, TunnelState, UserPublicView, UserRole, Words,
+    HostHealth, InstalledApp, NetworkState, NodeOverview, Recovery, Repository, RouteState,
+    ServerTask, StoredBackups, TaskState, TokenState, TunnelState, UserPublicView, UserRole, Words,
 };
 use whiter_core::{
-    AlertMetric, AlertRule, ClusterNode, HistoryRange, HistoryView, JitApproval, Segment, Snapshot,
-    SnapshotContent, SnapshotState, StoragePoolStatus, TailnetStatus, Workload, WorkloadKind,
-    WorkloadStatus,
+    AlertMetric, AlertRule, ClusterNode, HistoryRange, HistoryView, JitApproval, NicNetwork,
+    Segment, Snapshot, SnapshotContent, SnapshotState, StoragePoolStatus, TailnetStatus, Workload,
+    WorkloadKind, WorkloadStatus,
 };
 
 const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Role {
@@ -142,6 +143,12 @@ impl From<WorkloadStatus> for Status {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DiskItem {
+    pub size: u64,
+    pub pool: String,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct WorkloadItem {
     pub id: String,
@@ -158,11 +165,56 @@ pub struct WorkloadItem {
     pub tailnet_name: Option<String>,
     pub has_vtpm: bool,
     pub is_template: bool,
+    pub disks: Vec<DiskItem>,
+    /// Names of the networks that it is connected to, each one once.
+    pub networks: Vec<String>,
+    /// Without a network of its own, it may still use the one of the host.
+    pub uses_host_network: bool,
+}
+
+/// Names of the networks, and whether the one of the host is used.
+fn networks_of(workload: &Workload) -> (Vec<String>, bool) {
+    let mut networks: Vec<String> = Vec::new();
+    // Applications publish their ports on the host.
+    let mut uses_host = workload.stack.is_some();
+    let containers = workload.container.iter().flat_map(|one| &one.nics);
+    let mut bridges: Vec<&String> = containers.map(|nic| &nic.bridge).collect();
+    for nic in workload.vm.iter().flat_map(|vm| &vm.nics) {
+        match &nic.network {
+            NicNetwork::Bridge { bridge, .. } => bridges.push(bridge),
+            NicNetwork::User => uses_host = true,
+            NicNetwork::Isolated => {}
+        }
+    }
+    for bridge in bridges {
+        if !networks.contains(bridge) {
+            networks.push(bridge.clone());
+        }
+    }
+    (networks, uses_host)
+}
+
+fn disks_of(workload: &Workload) -> Vec<DiskItem> {
+    let machine = workload.vm.iter().flat_map(|vm| &vm.disks);
+    let machine = machine.map(|disk| (disk.size_gib, &disk.pool));
+    let container = workload.container.iter().map(|one| &one.disk);
+    let roots = container.chain(workload.stack.iter().map(|one| &one.disk));
+    machine
+        .chain(roots.map(|disk| (disk.size_gib, &disk.pool)))
+        .map(|(size_gib, pool)| DiskItem {
+            size: u64::from(size_gib) * GIB,
+            pool: pool.clone(),
+        })
+        .collect()
 }
 
 impl From<Workload> for WorkloadItem {
     fn from(workload: Workload) -> Self {
+        let (networks, uses_host_network) = networks_of(&workload);
         Self {
+            disks: disks_of(&workload),
+            networks,
+            uses_host_network,
             id: workload.id.to_string(),
             vmid: workload.vmid,
             name: workload.name,
@@ -813,14 +865,50 @@ pub struct LeaseItem {
     pub address: String,
 }
 
+/// What a network is connected to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum NetworkLink {
+    /// Nothing outside of the host.
+    Internal,
+    /// A network card of the host.
+    Uplink {
+        card: String,
+    },
+    Vlan {
+        card: String,
+        number: u16,
+    },
+    /// Other hosts.
+    Vxlan {
+        number: u32,
+    },
+}
+
+impl From<Segment> for NetworkLink {
+    fn from(segment: Segment) -> Self {
+        match segment {
+            Segment::Internal => Self::Internal,
+            Segment::Uplink { interface } => Self::Uplink { card: interface },
+            Segment::Vlan { interface, vlan } => Self::Vlan {
+                card: interface,
+                number: vlan,
+            },
+            Segment::Vxlan { vni, .. } => Self::Vxlan { number: vni },
+        }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct NetworkItem {
     pub name: String,
     pub description: String,
     pub project: Option<String>,
-    /// `internal`, `uplink`, `VLAN 20`, or `VXLAN 100`.
-    pub segment: String,
+    pub link: NetworkLink,
     pub address: Option<String>,
+    /// Lets its workloads reach other networks with the address of the host.
+    pub has_nat: bool,
+    /// Lets workloads choose a VLAN within it.
+    pub is_vlan_aware: bool,
     /// Gives addresses and names to its workloads.
     pub has_dhcp: bool,
     pub leases: Vec<LeaseItem>,
@@ -831,12 +919,6 @@ pub struct NetworkItem {
 impl From<NetworkState> for NetworkItem {
     fn from(state: NetworkState) -> Self {
         let network = state.network;
-        let segment = match &network.segment {
-            Segment::Internal => "internal".to_owned(),
-            Segment::Uplink { interface } => format!("uplink {interface}"),
-            Segment::Vlan { vlan, .. } => format!("VLAN {vlan}"),
-            Segment::Vxlan { vni, .. } => format!("VXLAN {vni}"),
-        };
         let leases = state.leases.into_iter().map(|lease| LeaseItem {
             vmid: lease.vmid,
             name: lease.name,
@@ -846,13 +928,36 @@ impl From<NetworkState> for NetworkItem {
             name: network.name,
             description: network.description,
             project: network.project_id,
-            segment,
+            link: network.segment.into(),
+            has_nat: network.nat,
+            is_vlan_aware: network.vlan_aware,
             address: network.address.map(|address| address.to_string()),
             has_dhcp: network.dhcp.is_some(),
             leases: leases.collect(),
             active: state.active,
             error: state.error,
         }
+    }
+}
+
+/// Where a workload can be reached from outside.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Publication {
+    pub vmid: u32,
+    /// A domain, or a port in the tailnet.
+    pub address: String,
+}
+
+impl Publication {
+    pub(crate) fn of(state: RouteState) -> Option<Self> {
+        let route = state.route;
+        let tailnet = route
+            .tailnet
+            .map(|known| format!("Tailscale :{}", known.port));
+        Some(Self {
+            vmid: route.vmid,
+            address: route.domain.or(tailnet)?,
+        })
     }
 }
 

@@ -4,18 +4,21 @@
 
 <table><tr>
 <td width="25%" align="center"><img src="images/tr/phone-overview.webp" alt="Genel Bakış"><br><sub>Genel Bakış</sub></td>
-<td width="25%" align="center"><img src="images/tr/phone-workloads.webp" alt="VM / CT"><br><sub>VM / CT</sub></td>
-<td width="25%" align="center"><img src="images/tr/phone-network.webp" alt="Ağ ve DR"><br><sub>Ağ ve DR</sub></td>
+<td width="25%" align="center"><img src="images/tr/phone-topology.webp" alt="Topoloji"><br><sub>Topoloji</sub></td>
+<td width="25%" align="center"><img src="images/tr/phone-network.webp" alt="Ağ"><br><sub>Ağ</sub></td>
 <td width="25%" align="center"><img src="images/tr/phone-settings.webp" alt="Ayarlar"><br><sub>Ayarlar</sub></td>
 </tr></table>
 
 Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İçinde tarayıcı yoktur. Sunucuyla konuşan kısım masaüstü uygulamasındaki Rust kodunun aynısıdır.
 
-- **Genel Bakış**: kümenin yükü, dikkat isteyenler, bekleyen onaylar, konsollar ve **Acil yalıtım**. Kaydırınca konuk sistemin bütün ağ bağlantısı anında kesilir.
-- **VM / CT**: başlatma, durdurma, grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler, denetim kaydı ve konsollar. Yeni makine ve konteyner üstteki düğmeyle oluşturulur.
-- **Mağaza**: [uygulama mağazası](Uygulamalar.md) ve kurulu olanların sayfaları.
-- **Ağ ve DR**: Tailscale ve Headscale, WireGuard, ağlar ve dağıttıkları adresler, yedekler, kurtarma açılışı, yapay zekâ asistanlarının onayları, depolama, enerji ve grafikleriyle sunucular.
-- **Ayarlar**: hesap, kümeler, [bildirimler](Bildirimler.md#telefonda), uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
+- **Genel bakış**: bekleyen onaylar, kümenin yükü, sunucular ve konsollarıyla bütün iş yükleri. İş yükünün yanındaki menüden başlatılır, durdurulur ve yedeklenir. **Yalıt**, konuk sistemin bütün ağ bağlantısını anında keser; yanlışlıkla olmasın diye kaydırarak onaylanır.
+- Her iş yükünün kendi sayfası vardır: grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Yeni makine ve konteyner üstteki **+** ile oluşturulur.
+- **Uygulamalar**: [uygulama mağazası](Uygulamalar.md) ve kurulu olanların sayfaları.
+- **Yedekleme**: depolar, geri yükleme noktaları ve anında kurtarma.
+- **Ağ**: ağlar ve dağıttıkları adresler, WireGuard, Tailscale ve Headscale, yayımlanan servisler.
+- **Menü > Topoloji**: neyin neye bağlı olduğunu gösteren harita. Yolunu görmek için bir iş yüküne, ağa veya sunucuya dokunun.
+- **Menü > Sunucular**: bakım, diskler ve enerji. **Menü > MCP ve anahtarlar**: yapay zekâ asistanlarının erişimi ve onayları.
+- **Menü > Ayarlar**: hesap, kümeler, [bildirimler](Bildirimler.md#telefonda), uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
 - Ana ekran widget'ı iş yüklerini, yükü ve bekleyen onayları gösterir.
 - Giriş bilgileri ve tüneller telefonun anahtar deposuyla şifrelenir. **Parmak izi veya yüzle kilitle** açıkken bu denetim yapılmadan giriş okunamaz. Zarar verebilecek işlemler parmak izi, yüz veya ekran kilidini yeniden sorar.
 
@@ -36,7 +39,7 @@ Ekran, kabuk, seri konsol ve uzak masaüstü vardır. Ek tuş satırında `Ctrl`
 
 WireGuard uygulamanın içindedir. VPN izni istemez, tüneli yalnızca bu uygulama kullanır.
 
-- **Ağ ve DR > WireGuard > Bu telefonu bağla** telefonu kümenin bir tüneline ekler. Anahtar telefonda üretilir ve orada kalır. Tünelin UDP portu internetten sunucuya yönlenmelidir.
+- **Ağ > WireGuard > Bu telefonu bağla** telefonu kümenin bir tüneline ekler. Anahtar telefonda üretilir ve orada kalır. Tünelin UDP portu internetten sunucuya yönlenmelidir.
 - Giriş ekranındaki **WireGuard ile bağlan**, `wg-quick` için hazırlanmış `.conf` dosyasını okur.
 - Tünelin içinde API aynı portu dinlemelidir.
 

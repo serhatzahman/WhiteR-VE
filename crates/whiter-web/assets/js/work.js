@@ -1,25 +1,32 @@
 // Runs what someone has asked for, and says what became of it.
 
 import { ApiError, call, guarded } from './api.js';
-import { button, dot, fill, h } from './dom.js';
+import { button, dot, fill, h, iconButton } from './dom.js';
 import { Form } from './form.js';
 import { t } from './i18n.js';
 import { finished, load } from './store.js';
 
-const bar = h('div', { class: 'feedback-bar', role: 'status', 'aria-live': 'polite', hidden: true });
+const bar = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
 export const feedback = bar;
 
+/** Good news needs no answer. */
+const GOOD_NEWS = 6000;
+let quiet = null;
+
 export function hush() {
+  clearTimeout(quiet);
   bar.hidden = true;
   fill(bar);
 }
 
 export function announce(text, { tone = 'ok', stop } = {}) {
+  clearTimeout(quiet);
+  if (tone === 'ok') quiet = setTimeout(hush, GOOD_NEWS);
   const giveUp = stop && button(t('cancel'), () => {
     stop();
     hush();
   });
-  fill(bar, h('span', { class: 'feedback-text' }, dot(tone), h('span', null, text)), h('div', { class: 'line-actions' }, giveUp, button(t('close'), hush, { kind: 'btn btn-ghost btn-sm' })));
+  fill(bar, dot(tone), h('span', { class: 'toast-text' }, text), giveUp, iconButton('x', t('close'), hush));
   bar.hidden = false;
 }
 
@@ -89,7 +96,7 @@ export function open(title, build, { onclose } = {}) {
   let began = null;
   dialog.addEventListener('pointerdown', (event) => { began = event.target; });
   dialog.addEventListener('click', (event) => event.target === dialog && began === dialog && close());
-  append(dialog, h('div', { class: 'sheet-body' }, h('h2', { class: 'section-title' }, title), build(close)));
+  append(dialog, h('div', { class: 'sheet-body' }, h('h2', null, title), build(close)));
   document.body.append(dialog);
   dialog.showModal();
   return { close, element: dialog };
@@ -104,7 +111,7 @@ const append = (parent, child) => parent.append(child);
 export function ask({ title, note, fields = [], submit, danger = false, run }) {
   const form = new Form(fields);
   const problem = h('div', { class: 'form-error', role: 'alert', hidden: true });
-  const go = h('button', { type: 'submit', class: danger ? 'btn btn-danger' : 'btn-main' }, submit);
+  const go = h('button', { type: 'submit', class: danger ? 'btn btn-danger' : 'btn btn-main' }, submit);
   let dialog = null;
   const send = async (event) => {
     event.preventDefault();
@@ -141,7 +148,7 @@ export function askGuarded({ guard, method, path, body, label, topics, done, ...
 
 /** What the server only shows once. `next` is called when it has been closed. */
 export function reveal(note, value, next) {
-  const field = h('textarea', { class: 'field-input mono secret', readonly: true, rows: Math.min(8, Math.ceil(value.length / 44)), value, 'aria-label': t('secret-title') });
+  const field = h('textarea', { class: 'field mono secret', readonly: true, rows: Math.min(8, Math.ceil(value.length / 44)), value, 'aria-label': t('secret-title') });
   const copy = async () => {
     field.select();
     try {
@@ -151,5 +158,5 @@ export function reveal(note, value, next) {
     }
   };
   open(t('secret-title'), (close) => h('div', { class: 'form-stack' }, h('p', { class: 'note' }, note), field,
-    h('div', { class: 'sheet-actions' }, button(t('secret-kept'), close, { kind: 'btn-main' }), button(t('web-copy'), copy, { kind: 'btn', symbol: 'copy' }))), { onclose: next });
+    h('div', { class: 'sheet-actions' }, button(t('secret-kept'), close, { kind: 'btn btn-main' }), button(t('web-copy'), copy, { symbol: 'copy' }))), { onclose: next });
 }

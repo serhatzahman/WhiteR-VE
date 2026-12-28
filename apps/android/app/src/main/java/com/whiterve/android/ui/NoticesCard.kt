@@ -39,7 +39,7 @@ private data class Permissions(val canNotify: Boolean, val canListen: Boolean) {
 
 /** Whether and how this phone tells about problems of the cluster. */
 @Composable
-fun NoticesCard(model: AppModel, session: Session) = Card {
+fun NoticesCard(model: AppModel, session: Session) = Card(title = stringResource(R.string.notices)) {
     val preferences by model.preferences.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -52,7 +52,7 @@ fun NoticesCard(model: AppModel, session: Session) = Card {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissions = Permissions(context) }
     val mode = preferences.notices(session.saved.name)
-    Pills(
+    Segments(
         listOf(
             NoticeMode.OFF to stringResource(R.string.notices_off),
             NoticeMode.SOMETIMES to stringResource(R.string.notices_sometimes),

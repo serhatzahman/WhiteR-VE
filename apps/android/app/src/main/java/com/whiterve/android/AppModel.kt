@@ -26,6 +26,7 @@ import com.whiterve.android.data.explain
 import com.whiterve.android.ui.Answers
 import com.whiterve.android.ui.Draft
 import com.whiterve.android.ui.Guard
+import com.whiterve.android.ui.MenuPage
 import com.whiterve.android.ui.Tab
 import com.whiterve.android.ui.console.ConsoleSession
 import com.whiterve.android.widget.Snapshot
@@ -53,6 +54,7 @@ sealed interface Page {
     data class Workload(val vmid: UInt) : Page
     data object Create : Page
     data class Install(val app: StoreApp) : Page
+    data object Notices : Page
 }
 
 sealed interface Progress {
@@ -81,6 +83,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var notice by mutableStateOf<Int?>(null)
         private set
     var tab by mutableStateOf(Tab.OVERVIEW)
+
+    /** What is open in the menu, `null` for the menu itself. */
+    var menu by mutableStateOf<MenuPage?>(null)
     var page by mutableStateOf<Page?>(null)
     var console by mutableStateOf<ConsoleSession?>(null)
         private set
@@ -189,6 +194,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** For someone who has read a notice about it. The overview has the problems and the approvals. */
     fun show(cluster: String) {
         tab = Tab.OVERVIEW
+        page = null
         val preferences = store.state.value
         if (preferences.current != cluster && preferences.clusters.any { it.name == cluster }) switchTo(cluster)
     }
@@ -259,6 +265,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         draft = null
         answers = null
         page = null
+        menu = null
+        tab = Tab.OVERVIEW
         notice = why
         phase = Phase.LoggedOut
     }

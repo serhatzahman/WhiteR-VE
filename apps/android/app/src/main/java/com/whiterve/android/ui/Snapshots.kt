@@ -20,11 +20,25 @@ import com.whiterve.android.data.Session
 import com.whiterve.android.ui.theme.WhiteR
 
 @Composable
-fun SnapshotsCard(model: AppModel, session: Session, workload: WorkloadItem, details: WorkloadDetails?) = Card {
-    details?.restoring?.let { Trouble(stringResource(R.string.snapshot_restoring, it)) }
-    val snapshots = details?.snapshots.orEmpty()
-    if (snapshots.isEmpty()) Muted(stringResource(if (details == null) R.string.loading else R.string.snapshots_empty))
-    snapshots.forEach { SnapshotEntry(model, session, workload, it) }
+fun SnapshotsCard(model: AppModel, session: Session, workload: WorkloadItem, details: WorkloadDetails?) {
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    Card(
+        title = stringResource(R.string.snapshots),
+        right = {
+            if (session.canOperate && !workload.isTemplate) {
+                Secondary(stringResource(R.string.snapshot), icon = R.drawable.ic_camera) { isAsking = true }
+            }
+        },
+    ) {
+        details?.restoring?.let { Trouble(stringResource(R.string.snapshot_restoring, it)) }
+        val snapshots = details?.snapshots.orEmpty()
+        if (snapshots.isEmpty()) Muted(stringResource(if (details == null) R.string.loading else R.string.snapshots_empty))
+        snapshots.forEachIndexed { index, snapshot ->
+            if (index > 0) Line()
+            SnapshotEntry(model, session, workload, snapshot)
+        }
+    }
+    if (isAsking) SnapshotQuestion(model, session, workload) { isAsking = false }
 }
 
 @Composable
@@ -40,11 +54,11 @@ private fun SnapshotEntry(model: AppModel, session: Session, workload: WorkloadI
         else -> R.string.snapshot_power_loss
     }
     val facts = listOf(formatTime(snapshot.createdUtc), snapshot.createdBy, stringResource(quality))
-    val about = listOf(snapshot.description, facts.joinToString(", ")).filter { it.isNotBlank() }
+    val about = listOf(snapshot.description, facts.joinToString(" \u00B7 ")).filter { it.isNotBlank() }
     Entry(snapshot.name, detail = about.joinToString("\n")) {
         if (session.canOperate) {
-            if (isReady) Tool(R.drawable.ic_rotate_ccw, stringResource(R.string.snapshot_restore)) { isRestoring = true }
-            Tool(R.drawable.ic_trash_2, stringResource(R.string.delete)) { isDeleting = true }
+            if (isReady) Tool(R.drawable.ic_rotate_ccw, "${stringResource(R.string.snapshot_restore)}: ${snapshot.name}") { isRestoring = true }
+            Tool(R.drawable.ic_trash_2, "${stringResource(R.string.delete)}: ${snapshot.name}") { isDeleting = true }
         }
     }
     if (isRestoring) {

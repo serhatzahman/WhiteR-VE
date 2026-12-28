@@ -166,7 +166,7 @@ impl Cells<'_> {
             size: FONT.into(),
             line_height: iced::Pixels(CELL.height).into(),
             font: if look.is_bold {
-                theme::MONO_STRONG
+                theme::MONO_BOLD
             } else {
                 theme::MONO
             },

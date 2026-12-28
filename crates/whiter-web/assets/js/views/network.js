@@ -1,7 +1,8 @@
 // Networks, the ways into them, published services, and tokens for programs.
 
 import { call, session } from '../api.js';
-import { button, dot, fill, h, heading, list, row } from '../dom.js';
+import { address as pageAddress } from '../app.js';
+import { button, fill, h, heading, list, menu, pageHead, row, showTabs, state } from '../dom.js';
 import { optional, parts } from '../form.js';
 import { bytes, time } from '../format.js';
 import { t } from '../i18n.js';
@@ -18,10 +19,10 @@ function drop(name, path, topics, note = t('remove-note')) {
   ask({ title: label, note, submit: t('remove'), danger: true, run: (_, dialog) => operate(label, () => call('DELETE', path), { dialog, topics }) });
 }
 
-const removal = (...about) => button(t('remove'), () => drop(...about), { kind: 'btn btn-sm btn-ghost' });
-const line = (tone, name, text) => h('span', { class: 'with-dot' }, dot(tone), h('strong', null, name), text && h('span', { class: `state-text-${tone}` }, text));
+const removal = (...about) => button(t('remove'), () => drop(...about), { kind: 'btn btn-ghost' });
+const line = (tone, name, text) => [h('span', null, name), text && state([tone, text])];
 const nothing = (topic, key) => (errors[topic] ? t(errors[topic].status === 403 ? 'web-not-allowed' : 'web-unavailable') : data[topic] === undefined ? t('loading') : t(key));
-const problem = (text) => text && h('div', { class: 'state-text-err' }, text);
+const problem = (text) => text && h('div', { class: 'err-text' }, text);
 
 function addNetwork() {
   const is = (...types) => (values) => types.includes(values.type);
@@ -74,7 +75,7 @@ function networkRow(network) {
   const { segment } = network;
   const kinds = { internal: t('segment-internal'), uplink: `${t('segment-uplink')} ${segment.interface}`, vlan: `VLAN ${segment.vlan}, ${segment.interface}`, vxlan: `VXLAN ${segment.vni}` };
   const about = [network.address ?? t('web-no-address'), network.nat && 'NAT', network.dhcp && t('dhcp-leases', { count: network.leases?.length ?? 0 }), network.vlan_aware && t('vlan-aware'), network.project_id ?? t('all-projects')].filter(Boolean).join(' · ');
-  return row(line(network.active ? 'ok' : 'err', network.name), [`${kinds[segment.type]} · ${about}`, network.description && h('div', { class: 'detail' }, network.description), problem(network.error)],
+  return row(line(network.active ? 'ok' : 'err', network.name, t(network.active ? 'web-active' : 'web-inactive')), [`${kinds[segment.type]} · ${about}`, network.description && h('div', { class: 'detail' }, network.description), problem(network.error)],
     session.isAdmin && removal(network.name, ['networks', network.name], ['networks']));
 }
 
@@ -133,17 +134,19 @@ function dropPeer(tunnel, peer) {
 
 function tunnelRows(tunnel) {
   const copy = () => navigator.clipboard?.writeText(tunnel.public_key).catch(() => {});
-  const own = row(line(tunnel.active ? 'ok' : 'err', tunnel.name, ''), [`${tunnel.address} · UDP ${tunnel.listen_port}`, h('div', { class: 'mono detail' }, tunnel.public_key), problem(tunnel.error)],
+  const own = row(line(tunnel.active ? 'ok' : 'err', tunnel.name, t(tunnel.active ? 'web-active' : 'web-inactive')), [`${tunnel.address} · UDP ${tunnel.listen_port}`, h('div', { class: 'mono detail' }, tunnel.public_key), problem(tunnel.error)],
     button(t('web-peer-add'), () => addPeer(tunnel), { symbol: 'plus' }),
-    window.isSecureContext && button(t('copy-public-key'), copy, { symbol: 'copy' }),
-    removal(tunnel.name, ['wireguard', tunnel.name], ['tunnels'], t('web-tunnel-remove-note')));
+    menu(`${t('web-more')}: ${tunnel.name}`, () => [
+      window.isSecureContext && { label: t('copy-public-key'), symbol: 'copy', run: copy },
+      { label: t('remove'), symbol: 'trash-2', danger: true, run: () => drop(tunnel.name, ['wireguard', tunnel.name], ['tunnels'], t('web-tunnel-remove-note')) },
+    ]));
   const peers = tunnel.peers.map((peer) => {
-    const state = tunnel.status.find((one) => one.name === peer.name);
+    const known = tunnel.status.find((one) => one.name === peer.name);
     // Seconds since 1970, not milliseconds.
-    const seen = state?.last_handshake && state.last_handshake * 1000;
+    const seen = known?.last_handshake && known.last_handshake * 1000;
     const isRecent = seen && Date.now() - seen < 180000;
-    const about = [peer.allowed_ips.join(', '), seen ? t('web-last-seen', { time: time(seen) }) : t('web-never-seen'), state && seen && `${bytes(state.received_bytes)} / ${bytes(state.sent_bytes)}`].filter(Boolean).join(' · ');
-    return row(h('span', { class: 'with-dot indent' }, dot(isRecent ? 'ok' : 'muted'), peer.name), about, button(t('remove'), () => dropPeer(tunnel, peer), { kind: 'btn btn-sm btn-ghost' }));
+    const about = [peer.allowed_ips.join(', '), seen ? t('web-last-seen', { time: time(seen) }) : t('web-never-seen'), known && seen && `${bytes(known.received_bytes)} / ${bytes(known.sent_bytes)}`].filter(Boolean).join(' · ');
+    return h('div', { class: 'indent' }, row(line(isRecent ? 'ok' : 'muted', peer.name, isRecent && t('connected')), about, button(t('remove'), () => dropPeer(tunnel, peer), { kind: 'btn btn-ghost' })));
   });
   return [own, peers];
 }
@@ -185,7 +188,7 @@ function tailnetRow(status) {
   return row(line(isRunning ? 'ok' : 'warn', data.health?.node ?? nodes()[0]?.name ?? location.hostname, isRunning ? t('connected') : status.state === 'NeedsLogin' ? t('web-tailnet-login') : status.state),
     [about, isRunning && `${t('peers-online')}: ${status.peers_online} / ${status.peers_total}`, ...(status.warnings ?? []).map(problem)],
     session.isAdmin && button(t('tailnet-join'), joinTailnet, { symbol: 'settings' }),
-    session.isAdmin && isRunning && button(t('tailnet-leave'), () => drop('Tailscale', ['tailscale'], ['tailnet'], t('web-tailnet-leave-note')), { kind: 'btn btn-sm btn-ghost' }));
+    session.isAdmin && isRunning && button(t('tailnet-leave'), () => drop('Tailscale', ['tailscale'], ['tailnet'], t('web-tailnet-leave-note')), { kind: 'btn btn-ghost' }));
 }
 
 function addRoute() {
@@ -247,7 +250,7 @@ function addToken() {
 function tokenRow(token) {
   const scopes = { read_only: 'role-read-only', operator: 'role-operator', admin: 'role-admin', notices: 'scope-notices' };
   const about = [token.username, t(scopes[token.scope]), token.projects.length ? token.projects.join(', ') : t('all-projects'), t('valid-until', { time: time(token.expires_utc) })].join(' · ');
-  return row(h('span', { class: 'with-dot' }, h('strong', null, token.name), token.mcp && h('span', { class: 'tag' }, 'MCP')), about, removal(token.name, ['auth', 'tokens', token.id], ['tokens']));
+  return row(token.name, [about, token.mcp && t('token-mcp')], removal(token.name, ['auth', 'tokens', token.id], ['tokens']));
 }
 
 const PARTS = {
@@ -263,11 +266,11 @@ const PARTS = {
     label: 'web-vpn',
     topics: ['tunnels', 'tailnet'],
     show: () => [
-      h('p', { class: 'form-hint' }, t('web-vpn-note')),
-      heading('Tailscale', session.isAdmin && !data.tailnet && button(t('tailnet-join'), joinTailnet)),
-      list(data.tailnet ? [tailnetRow(data.tailnet)] : [], nothing('tailnet', 'web-unavailable')),
+      h('p', { class: 'note' }, t('web-vpn-note')),
       heading('WireGuard', session.isAdmin && button(t('add'), addTunnel, { symbol: 'plus' })),
       list((data.tunnels ?? []).map(tunnelRows), nothing('tunnels', 'tunnels-empty')),
+      heading('Tailscale', session.isAdmin && !data.tailnet && button(t('tailnet-join'), joinTailnet)),
+      list(data.tailnet ? [tailnetRow(data.tailnet)] : [], nothing('tailnet', 'web-unavailable')),
     ],
   },
   routes: {
@@ -278,23 +281,23 @@ const PARTS = {
   tokens: {
     label: 'web-tokens',
     topics: ['tokens'],
-    show: () => [heading(t('tokens'), button(t('add'), addToken, { symbol: 'plus' })), h('p', { class: 'form-hint' }, t('mcp-note')), list((data.tokens ?? []).map(tokenRow), nothing('tokens', 'tokens-empty'))],
+    show: () => [h('p', { class: 'note' }, t('mcp-note')), heading(t('tokens'), button(t('add'), addToken, { symbol: 'plus' })), list((data.tokens ?? []).map(tokenRow), nothing('tokens', 'tokens-empty'))],
   },
 };
 
 function build() {
-  const body = h('div', { class: 'stack tight' });
-  const tabs = Object.entries(PARTS).map(([id, { label }]) => h('button', { type: 'button', 'aria-pressed': 'false', 'data-part': id, onclick: () => {
-    part = id;
-    view.update();
-  } }, t(label)));
+  const tabs = h('nav', { class: 'tabs', 'aria-label': t('web-tab-network') });
+  const body = h('div', { class: 'tab-body' });
   let seen = '';
   view = {
-    element: h('section', { class: 'stack' }, h('div', { class: 'sub-nav', role: 'group', 'aria-label': t('web-tab-network') }, tabs), body),
+    element: h('div', { class: 'view' }, pageHead(t('web-tab-network')), tabs, body),
+    shown([id]) {
+      part = Object.hasOwn(PARTS, id) ? id : 'networks';
+    },
     update() {
       const { topics, show } = PARTS[part];
       need(...topics);
-      for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.part === part));
+      showTabs(tabs, Object.entries(PARTS).map(([id, { label }]) => [id, pageAddress('network', ...(id === 'networks' ? [] : [id])), t(label)]), part);
       const now = JSON.stringify([part, scope.project, topics.map((topic) => [data[topic] ?? null, data[topic] === undefined, errors[topic]?.status]), part === 'routes' && data.workloads?.length]);
       if (now === seen) return;
       seen = now;

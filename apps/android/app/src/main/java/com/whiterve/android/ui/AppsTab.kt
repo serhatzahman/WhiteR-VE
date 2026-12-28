@@ -2,12 +2,12 @@ package com.whiterve.android.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.whiterve.android.AppModel
@@ -85,47 +87,26 @@ fun AppsTab(model: AppModel, session: Session) {
     val installed = session.installed.value.orEmpty()
     val shown = apps.filter { category == null || it.kind == category }
     Refreshed(session, setOf(Topic.APPS, Topic.INSTALLED, Topic.WORKLOADS)) {
+        item(key = "head") { PageHead(stringResource(R.string.tab_apps)) }
         if (installed.isNotEmpty()) {
-            item(key = "installed") { Heading(stringResource(R.string.apps_installed), R.drawable.ic_circle_check) }
-            items(installed.size, key = { "vm-${installed[it].vmid}" }) { index ->
-                val known = installed[index]
-                InstalledCard(model, session, known, apps.find { it.id == known.app })
+            item(key = "installed") {
+                Card(title = stringResource(R.string.apps_installed)) {
+                    installed.forEachIndexed { index, known ->
+                        if (index > 0) Line()
+                        InstalledEntry(model, session, known, apps.find { it.id == known.app })
+                    }
+                }
             }
         }
         item(key = "store") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Heading(stringResource(R.string.apps_store), R.drawable.ic_store)
+            Card(title = stringResource(R.string.apps_store)) {
                 val used = Category.entries.filter { one -> apps.any { it.kind == one } }
                 val all = listOf<Pair<Category?, String>>(null to stringResource(R.string.filter_all))
-                Pills(all + used.map { it to stringResource(it.label) }, category) { category = it }
+                Segments(all + used.map { it to stringResource(it.label) }, category, Modifier.padding(bottom = 6.dp)) { category = it }
                 Trouble(session.apps.problem)
-            }
-        }
-        items(shown.size, key = { shown[it].id }) { StoreCard(model, session, shown[it]) }
-    }
-}
-
-@Composable
-private fun InstalledCard(model: AppModel, session: Session, known: StoreInstallation, app: StoreApp?) {
-    val workload = session.workload(known.vmid) ?: return
-    val open = rememberBrowser()
-    Card(onClick = { model.page = Page.Workload(known.vmid) }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Picture((app?.kind ?: Category.OTHER).icon, Modifier.size(20.dp), WhiteR.colors.secondary)
-            Column(Modifier.weight(1f)) {
-                Text(workload.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                known.links.forEach { Muted(it.address, lines = 1) }
-            }
-            Badge(name(workload.status), color(workload.status, WhiteR.colors))
-        }
-        val pages = known.links.filter { it.isPage }
-        if (pages.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pages.forEach { link ->
-                    val label = link.name?.let { words(it) } ?: stringResource(R.string.apps_open)
-                    Secondary(label, Modifier.weight(1f), R.drawable.ic_external_link, enabled = workload.isRunning) {
-                        open(link.address)
-                    }
+                shown.forEachIndexed { index, app ->
+                    if (index > 0) Line()
+                    StoreEntry(model, session, app)
                 }
             }
         }
@@ -133,23 +114,60 @@ private fun InstalledCard(model: AppModel, session: Session, known: StoreInstall
 }
 
 @Composable
-private fun StoreCard(model: AppModel, session: Session, app: StoreApp) = Card {
+private fun InstalledEntry(model: AppModel, session: Session, known: StoreInstallation, app: StoreApp?) {
+    val workload = session.workload(known.vmid) ?: return
     val open = rememberBrowser()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Picture(app.kind.icon, Modifier.size(24.dp), WhiteR.colors.accent)
+    Row(
+        Modifier.fillMaxWidth().clickable { model.page = Page.Workload(known.vmid) }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Symbol((app?.kind ?: Category.OTHER).icon)
         Column(Modifier.weight(1f)) {
-            Text(app.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Muted(stringResource(app.kind.label))
+            Text(workload.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            known.links.forEach { Muted(it.address, lines = 1) }
+            Condition(name(workload.status), color(workload.status, WhiteR.colors))
         }
-        Tool(R.drawable.ic_external_link, "${app.name}: ${stringResource(R.string.apps_website)}") { open(app.website) }
-    }
-    Muted(words(app.about), Modifier.padding(top = 6.dp, bottom = 8.dp), WhiteR.colors.secondary)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Muted(stringResource(R.string.apps_size, formatBytes(app.memory.toLong()), app.diskGib.toInt()), Modifier.weight(1f))
-        if (session.canOperate) {
-            Primary(stringResource(R.string.apps_install), icon = R.drawable.ic_download) { model.page = Page.Install(app) }
+        val pages = known.links.filter { it.isPage }
+        if (!workload.isRunning || pages.isEmpty()) return@Row
+        val title = stringResource(R.string.apps_open)
+        if (pages.size == 1) {
+            Secondary(title, icon = R.drawable.ic_external_link) { open(pages.first().address) }
+        } else {
+            val choices = pages.map { link ->
+                Choice(link.name?.let { words(it) } ?: link.address, R.drawable.ic_external_link) { open(link.address) }
+            }
+            More("${workload.name}: $title", listOf(choices))
         }
     }
+}
+
+@Composable
+private fun StoreEntry(model: AppModel, session: Session, app: StoreApp) = Row(
+    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Symbol(app.kind.icon)
+    Column(Modifier.weight(1f)) {
+        Text(app.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(words(app.about), color = WhiteR.colors.secondary, style = MaterialTheme.typography.bodySmall)
+        Muted(stringResource(R.string.apps_size, formatBytes(app.memory.toLong()), app.diskGib.toInt()))
+    }
+    if (session.canOperate) {
+        val title = stringResource(R.string.apps_install)
+        val about = "$title: ${app.name}"
+        Secondary(title, Modifier.semantics { contentDescription = about }) { model.page = Page.Install(app) }
+    } else {
+        Website(app)
+    }
+}
+
+/** Where the people who make the app tell more about it. */
+@Composable
+fun Website(app: StoreApp) {
+    val open = rememberBrowser()
+    Tool(R.drawable.ic_external_link, "${app.name}: ${stringResource(R.string.apps_website)}") { open(app.website) }
 }
 
 /** The services start again with the newest images. */

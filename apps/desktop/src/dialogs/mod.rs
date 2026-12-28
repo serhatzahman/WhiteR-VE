@@ -295,7 +295,7 @@ impl<'a> Maker<'a> {
     fn pools(&self) -> Vec<Choice> {
         let pools = self.app.data.pools.all().iter().filter(|pool| pool.online);
         let pools = pools.map(|pool| {
-            let free = crate::ui::bytes(pool.available_bytes);
+            let free = self.ui.bytes(pool.available_bytes);
             choice(
                 pool.name.clone(),
                 say!(self.ui, "pool-free", name = pool.name, free = free),

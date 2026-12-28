@@ -20,7 +20,7 @@ use crate::data::{Data, Details, Loaded, Topic};
 use crate::dialogs::{self, Dialog};
 use crate::form::{Edit, Form};
 use crate::i18n::{Language, Translator};
-use crate::pages::{login, network, overview, settings, topology};
+use crate::pages::{login, network, overview, settings, topology, workload};
 use crate::palette::{self, Palette};
 use crate::past::{self, Past, Subject};
 use crate::prefs::Preferences;
@@ -41,6 +41,8 @@ const RECONNECT: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Overview,
+    /// The selected one.
+    Workload,
     Topology,
     Consoles,
     Backup,
@@ -50,6 +52,7 @@ pub enum Page {
 }
 
 impl Page {
+    /// Those that are in the sidebar.
     pub const ALL: [Self; 7] = [
         Self::Overview,
         Self::Topology,
@@ -63,8 +66,9 @@ impl Page {
     /// What it shows.
     fn topics(self) -> &'static [Topic] {
         match self {
-            Self::Overview => &[Topic::Pools, Topic::Health, Topic::Energy],
-            Self::Topology => &[Topic::Networks],
+            Self::Overview => &[Topic::Pools, Topic::Energy, Topic::Networks],
+            Self::Workload => &[Topic::Networks],
+            Self::Topology => &[Topic::Networks, Topic::Routes, Topic::Health],
             Self::Consoles => &[],
             Self::Backup => &[Topic::Repositories, Topic::Plans, Topic::Recoveries],
             Self::Network => &[
@@ -105,12 +109,21 @@ pub const COMMON: [Topic; 9] = [
     Topic::Secrets,
 ];
 
-/// A small list below a button of the header.
+/// Where the button of a menu is, if there is more than one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Sidebar,
+    Page,
+}
+
+/// A small list beside the button that opens it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
-    Create,
+    Create(Place),
     Alerts,
     Account,
+    Workload(u32),
+    Host(String),
 }
 
 pub enum Overlay {
@@ -182,10 +195,10 @@ pub enum Message {
     Go(Page),
     /// A page of the internet, or of an application.
     Visit(String),
-    /// A workload on the overview.
-    Show(u32),
     Project(Option<String>),
+    /// Shows a workload.
     Select(u32),
+    Tab(workload::Tab),
     Overview(overview::Message),
     Past(past::Message),
     Topology(topology::Message),
@@ -249,6 +262,7 @@ pub struct App {
     pub selected: Option<u32>,
     pub details: Option<(u32, Details)>,
     pub overview: overview::Overview,
+    pub tab: workload::Tab,
     pub past: Past,
     pub topology: topology::Topology,
     pub network: network::Section,
@@ -288,6 +302,7 @@ impl App {
             selected: None,
             details: None,
             overview: overview::Overview::default(),
+            tab: workload::Tab::default(),
             past: Past::default(),
             topology: topology::Topology::default(),
             network: network::Section::Networks,
@@ -417,7 +432,7 @@ impl App {
                     Topic::Tunnels,
                 ])
             }));
-            if self.page == Page::Overview {
+            if matches!(self.page, Page::Overview | Page::Workload) {
                 let ticks = iced::time::every(PAST_REFRESH);
                 all.push(ticks.map(|_| Message::Past(past::Message::Refresh)));
             }
@@ -431,6 +446,8 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // The map shows a little of everything.
+        self.topology.repaint();
         match message {
             Message::Nothing => {}
             Message::WindowClosed(id) if Some(id) == self.main => return iced::exit(),
@@ -501,20 +518,14 @@ impl App {
                     warn!(%err, "the browser does not start");
                 }
             }
-            Message::Show(vmid) => {
-                self.page = Page::Overview;
-                self.overlay = None;
-                return Task::batch([self.load(Page::Overview.topics()), self.select(vmid)]);
-            }
             Message::Project(project) => self.project = project,
             Message::Select(vmid) => return self.select(vmid),
-            Message::Overview(message) => {
-                let is_tab = matches!(message, overview::Message::Tab(_));
-                self.overview.update(message);
-                if is_tab {
-                    return self.load_past();
-                }
+            Message::Tab(tab) => {
+                self.tab = tab;
+                self.overlay = None;
+                return self.load_past();
             }
+            Message::Overview(message) => self.overview.update(message),
             Message::Past(past::Message::Loaded(epoch, ..)) if epoch != self.epoch => {}
             Message::Past(message) => {
                 let is_answer = matches!(message, past::Message::Loaded(..));
@@ -550,8 +561,8 @@ impl App {
                 if menu == Menu::Alerts {
                     self.data.live.unheard = 0;
                 }
-                self.overlay = match self.overlay {
-                    Some(Overlay::Menu(open)) if open == menu => None,
+                self.overlay = match &self.overlay {
+                    Some(Overlay::Menu(open)) if *open == menu => None,
                     _ => Some(Overlay::Menu(menu)),
                 };
             }
@@ -625,7 +636,6 @@ impl App {
 
     fn repaint(&mut self) {
         self.tokens = Tokens::new(self.prefs.theme, self.system_is_dark, self.prefs.accent);
-        self.topology.repaint();
     }
 
     fn change(&mut self, preference: Preference) {
@@ -656,6 +666,7 @@ impl App {
             }
         }
         match key {
+            Key::Named(Named::Escape) if self.overlay.is_none() => self.topology.clear(),
             Key::Named(Named::Escape) => self.overlay = None,
             Key::Named(Named::Tab) if modifiers.shift() => return operation::focus_previous(),
             Key::Named(Named::Tab) => return operation::focus_next(),
@@ -757,7 +768,6 @@ impl App {
             }
             Link::Event(event) => {
                 let outdated = self.data.note(*event);
-                self.topology.repaint();
                 self.expire(outdated)
             }
         }
@@ -831,8 +841,11 @@ impl App {
     }
 
     fn select(&mut self, vmid: u32) -> Task<Message> {
+        if self.selected != Some(vmid) {
+            self.tab = workload::Tab::default();
+        }
         self.selected = Some(vmid);
-        self.page = Page::Overview;
+        self.page = Page::Workload;
         self.overlay = None;
         if self
             .details
@@ -841,16 +854,16 @@ impl App {
         {
             self.details = None;
         }
-        Task::batch([self.load_details(), self.load_past()])
+        Task::batch([
+            self.load(self.page.topics()),
+            self.load_details(),
+            self.load_past(),
+        ])
     }
 
     /// Loads the graphs that are visible.
     fn load_past(&self) -> Task<Message> {
-        let Some(session) = self
-            .session
-            .as_ref()
-            .filter(|_| self.page == Page::Overview)
-        else {
+        let Some(session) = &self.session else {
             return Task::none();
         };
         let mut tasks = Vec::new();
@@ -874,10 +887,12 @@ impl App {
                 }
             }));
         };
-        if let Some(vmid) = self.selected.filter(|_| self.overview.shows_graphs()) {
+        let has_graphs = self.page == Page::Workload && self.tab == workload::Tab::Summary;
+        if let Some(vmid) = self.selected.filter(|_| has_graphs) {
             load(Subject::Workload(vmid), self.past.range);
         }
-        if let Some(range) = self.past.host_range.filter(|_| self.is_admin()) {
+        let has_hosts = self.page == Page::Overview && self.is_admin();
+        if let Some(range) = self.past.host_range.filter(|_| has_hosts) {
             load(Subject::Hosts, range);
         }
         Task::batch(tasks)

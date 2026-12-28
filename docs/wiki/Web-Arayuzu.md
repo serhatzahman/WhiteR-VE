@@ -65,7 +65,7 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 
 ## Neler yapılabilir
 
-- **Ana sayfa**: kullanım, iş yükleri, başlatma ve durdurma, anlık görüntü, yedek, kopyalama, yalıtma, denetim kaydı; yeni makine, konteyner ve stack.
+- **Genel bakış**: kullanım, iş yükleri, başlatma ve durdurma, anlık görüntü, yedek, kopyalama, yalıtma, denetim kaydı; yeni makine, konteyner ve stack.
 - **Konsol**: konteyner ve stack'lerin kabuğu, sanal makinelerin seri konsolu ve ekranı.
 - **Topoloji**: sunucular, iş yükleri ve köprüler; iş yükünü başka sunucuya taşıma.
 - **Uygulamalar**: [uygulama mağazasından](Uygulamalar.md) kurma ve güncelleme.
@@ -73,9 +73,11 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 - **Ağ**: köprüler, WireGuard, Tailscale, yayınlanan servisler ve erişim anahtarları.
 - **Ayarlar**: görünüm, dil, parola, ikinci adım ve projeler.
 
+![Tarayıcıda topoloji](images/tr/web-topology.webp)
+
 <table><tr>
 <td width="40%" align="center"><img src="images/tr/web-create.webp" alt="İş yükü oluşturma"><br><sub>İş yükü oluşturma</sub></td>
-<td width="40%" align="center"><img src="images/tr/web-console.webp" alt="Bir konteynerin kabuğu"><br><sub>Bir konteynerin kabuğu</sub></td>
+<td width="40%" align="center"><img src="images/tr/web-console.webp" alt="Bir sanal makinenin seri konsolu"><br><sub>Bir sanal makinenin seri konsolu</sub></td>
 <td width="20%" align="center"><img src="images/tr/web-phone.webp" alt="Telefonda"><br><sub>Telefonda</sub></td>
 </tr></table>
 

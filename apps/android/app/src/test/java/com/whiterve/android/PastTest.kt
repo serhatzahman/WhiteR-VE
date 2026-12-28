@@ -6,6 +6,7 @@ import com.whiterve.android.ui.PastMetric
 import com.whiterve.android.ui.amount
 import com.whiterve.android.ui.isSnapshotName
 import com.whiterve.android.ui.partsOf
+import com.whiterve.android.ui.perProcessor
 import com.whiterve.android.ui.spread
 import com.whiterve.android.ui.topOf
 import java.util.Locale
@@ -36,6 +37,13 @@ class PastTest {
         assertEquals(listOf(1f, null, 3f, null, null), values)
         assertEquals(listOf(listOf(0 to 1f), listOf(2 to 3f)), partsOf(values))
         assertEquals(emptyList<Any>(), partsOf(listOf(null, null)))
+    }
+
+    @Test
+    fun `a workload is measured by all of its processors`() {
+        val point = PastPoint(600u, 300f, 400f, 5f, null, null, null, null, null)
+        val past = perProcessor(Past(600u, 660u, 60u, listOf(point)), 4)
+        assertEquals(listOf(point.copy(cpuPct = 75f, cpuMaxPct = 100f)), past.points)
     }
 
     @Test

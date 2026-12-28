@@ -113,7 +113,7 @@ fun LoginScreen(model: AppModel) {
     Welcome {
         model.notice?.let { Text(stringResource(it), color = WhiteR.colors.warn, style = MaterialTheme.typography.bodyMedium) }
         if (preferences.clusters.size > 1 || (known == null && preferences.clusters.isNotEmpty())) {
-            Pills(preferences.clusters.map { it.name to it.name }, known?.name) { model.switchTo(it) }
+            Segments(preferences.clusters.map { it.name to it.name }, known?.name) { model.switchTo(it) }
         }
         val missing = stringResource(R.string.field_required)
         Card {

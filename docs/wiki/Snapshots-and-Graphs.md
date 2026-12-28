@@ -38,7 +38,7 @@ In the desktop app they are in the tab **Snapshots** of a workload, in the Andro
 
 ![What a virtual machine has used within a day](images/en/desktop-graphs.webp)
 
-Every host records once a minute what it and its workloads use: processor, memory, disks, network, and the power of the host if it can be measured. The desktop app shows it in the tab **Graphs** of a workload and on the card of the hosts, the Android app on the page of a workload and in **Net & DR**. Point at a graph, or touch it, for the values at that moment.
+Every host records once a minute what it and its workloads use: processor, memory, disks, network, and the power of the host if it can be measured. The apps show it under **Measurements**, on the page of a workload and in the overview. The CPU of a workload is a share of all its processors. Point at a graph, or touch it, for the values at that moment.
 
 ```bash
 whiterctl history 120 --range week       # hour, day, week, month, year

@@ -1,6 +1,6 @@
 //! Repositories, what is in them, plans, and machines that run from a backup.
 
-use iced::widget::{column, container, row, space};
+use iced::widget::{column, container, responsive, row, space};
 use iced::{Alignment, Length, Padding};
 use serde_json::Value;
 use whiter_client::{ApiRequest, BackupPoint, BackupRef, Method, StoredBackups};
@@ -11,28 +11,37 @@ use crate::dialogs::Dialog;
 use crate::form::object;
 use crate::i18n::Translator;
 use crate::icons::Icon;
-use crate::ui::{Kind, Tone, View, bytes, local_time, share};
+use crate::ui::{GAP, Kind, Tone, View, local_time, share};
 use crate::work::{Call, Operation};
 use crate::{key, say};
 
+/// Below this width both columns are too narrow for what is in them.
+const TWO_COLUMNS: f32 = 960.0;
+
 pub fn view(app: &App) -> View<'_> {
-    let left = column![view_repositories(app), view_plans(app)].spacing(14);
-    let mut right = column![].spacing(14);
+    responsive(move |size| view_page(app, size.width)).into()
+}
+
+fn view_page(app: &App, width: f32) -> View<'_> {
+    let left = column![view_repositories(app), view_plans(app)].spacing(GAP);
+    let mut right = column![].spacing(GAP);
     if !app.data.recoveries.all().is_empty() {
         right = right.push(view_recoveries(app));
     }
     right = right.push(view_content(app));
     let ui = app.ui();
-    row![
-        ui.scroll(left)
-            .width(Length::FillPortion(5))
-            .height(Length::Fill),
-        ui.scroll(right)
-            .width(Length::FillPortion(6))
-            .height(Length::Fill),
-    ]
-    .spacing(14)
-    .into()
+    let content: View<'_> = if width < TWO_COLUMNS {
+        column![left, right].spacing(GAP).into()
+    } else {
+        row![
+            left.width(Length::FillPortion(5)),
+            right.width(Length::FillPortion(6)),
+        ]
+        .spacing(GAP)
+        .into()
+    };
+    let head = ui.page_head(say!(ui, "tab-backup"), None, Vec::new());
+    column![head, ui.page(content)].spacing(20).into()
 }
 
 /// A backup with everything that can be done with it.
@@ -44,10 +53,10 @@ pub fn point<'a>(
     vmid: u32,
 ) -> View<'a> {
     let ui = app.ui();
-    let mut detail = format!("{} - {}", backup.repository, bytes(point.disk_bytes));
+    let mut detail = format!("{} · {}", backup.repository, ui.bytes(point.disk_bytes));
     if let Some(until) = &point.protected_until_utc {
         let until = say!(ui, "protected-until", time = local_time(until));
-        detail = format!("{detail} - {until}");
+        detail = format!("{detail} · {until}");
     }
     let mut right = Vec::new();
     if app.can_operate() {
@@ -132,8 +141,7 @@ fn view_repositories(app: &App) -> View<'_> {
     } else {
         space::horizontal().width(0).into()
     };
-    ui.section(Icon::Database, say!(ui, "repositories"), add, content)
-        .into()
+    ui.section(say!(ui, "repositories"), add, content).into()
 }
 
 fn view_repository<'a>(app: &'a App, known: &'a Repository) -> View<'a> {
@@ -153,11 +161,11 @@ fn view_repository<'a>(app: &'a App, known: &'a Repository) -> View<'a> {
         badges = badges.push(ui.badge(kind, Tone::Neutral));
     }
     if known.immutable {
-        badges = badges.push(ui.badge(say!(ui, "immutable"), Tone::Accent));
+        badges = badges.push(ui.badge(say!(ui, "immutable"), Tone::Neutral));
     }
     if known.protect_days > 0 {
         let days = say!(ui, "protected-days", count = known.protect_days);
-        badges = badges.push(ui.badge(days, Tone::Accent));
+        badges = badges.push(ui.badge(days, Tone::Neutral));
     }
     let place = match &known.node {
         Some(node) => format!("{node}:{}", known.path),
@@ -166,10 +174,10 @@ fn view_repository<'a>(app: &'a App, known: &'a Repository) -> View<'a> {
     let mut about = column![badges.align_y(Alignment::Center).wrap(), ui.small(place)].spacing(5);
     if let (Some(total), Some(free)) = (known.total_bytes, known.free_bytes) {
         let used = total.saturating_sub(free);
-        let label = format!("{} / {}", bytes(used), bytes(total));
+        let label = format!("{} / {}", ui.bytes(used), ui.bytes(total));
         let bar = row![
             ui.bar(share(used as f64, total as f64), Length::Fill),
-            ui.mono(label).size(11),
+            ui.small(label),
         ];
         about = about.push(bar.spacing(9).align_y(Alignment::Center));
     }
@@ -209,9 +217,9 @@ fn view_plans(app: &App) -> View<'_> {
         .all()
         .iter()
         .map(|plan| {
-            let mut detail = format!("{} - {} {}", plan.repository, plan.calendar, plan.timezone);
+            let mut detail = format!("{} · {} {}", plan.repository, plan.calendar, plan.timezone);
             if let Some(copy) = &plan.copy_to {
-                detail = format!("{detail} -> {copy}");
+                detail = format!("{detail} → {copy}");
             }
             let mut right = Vec::new();
             if !plan.enabled {
@@ -246,8 +254,7 @@ fn view_plans(app: &App) -> View<'_> {
     let can_add = app.is_admin() && !app.data.repositories.all().is_empty();
     let add = can_add.then_some(Message::Ask(Dialog::Plan));
     let add = ui.button(Some(Icon::Plus), say!(ui, "add"), Kind::Secondary, add);
-    ui.section(Icon::Calendar, say!(ui, "plans"), add, content)
-        .into()
+    ui.section(say!(ui, "plans"), add, content).into()
 }
 
 fn view_recoveries(app: &App) -> View<'_> {
@@ -261,7 +268,7 @@ fn view_recoveries(app: &App) -> View<'_> {
         };
         let detail = match &recovery.last_error {
             Some(error) => error.clone(),
-            None => format!("{state} - {}", recovery.repository),
+            None => format!("{state} · {}", recovery.repository),
         };
         let tone = if recovery.last_error.is_some() {
             Tone::Err
@@ -282,8 +289,7 @@ fn view_recoveries(app: &App) -> View<'_> {
     });
     let nothing = space::horizontal().width(0);
     let content = ui.list(entries.collect());
-    ui.section(Icon::LifeBuoy, say!(ui, "recoveries"), nothing, content)
-        .into()
+    ui.section(say!(ui, "recoveries"), nothing, content).into()
 }
 
 fn view_content(app: &App) -> View<'_> {
@@ -291,9 +297,7 @@ fn view_content(app: &App) -> View<'_> {
     let nothing = || space::horizontal().width(0);
     let Some((name, content)) = &app.repository else {
         let hint = ui.empty(Icon::MousePointer2, say!(ui, "select-repository"));
-        return ui
-            .section(Icon::ArchiveRestore, say!(ui, "backups"), nothing(), hint)
-            .into();
+        return ui.section(say!(ui, "backups"), nothing(), hint).into();
     };
     let title = say!(ui, "backups-in", name = name);
     let content = match content {
@@ -305,16 +309,15 @@ fn view_content(app: &App) -> View<'_> {
         Some(Ok(stored)) => {
             let shown = stored.iter().filter(|stored| app.shows(&stored.project_id));
             let groups = shown.map(|stored| view_stored(app, name, stored));
-            column(groups).spacing(14).into()
+            column(groups).spacing(GAP).into()
         }
     };
-    ui.section(Icon::ArchiveRestore, title, nothing(), content)
-        .into()
+    ui.section(title, nothing(), content).into()
 }
 
 fn view_stored<'a>(app: &'a App, repository: &'a str, stored: &'a StoredBackups) -> View<'a> {
     let ui = app.ui();
-    let size = say!(ui, "stored-size", size = bytes(stored.stored_bytes));
+    let size = say!(ui, "stored-size", size = ui.bytes(stored.stored_bytes));
     let head = row![
         ui.name(format!("{} {}", stored.vmid, stored.name)),
         ui.badge(stored.project_id.as_str(), Tone::Neutral),

@@ -34,8 +34,8 @@ export function time(value) {
   return date.toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
 }
 
-export function clock(value) {
-  return new Date(value).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+export function clock(value, seconds = false) {
+  return new Date(value).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined });
 }
 
 export function minutesUntil(value) {

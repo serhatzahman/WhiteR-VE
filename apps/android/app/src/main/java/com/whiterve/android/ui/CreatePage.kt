@@ -119,11 +119,11 @@ fun CreatePage(model: AppModel, session: Session) {
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(session) { session.ask({ options = session.cluster.createOptions() }) { problem = it } }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        PageBar(stringResource(R.string.create_title)) { model.page = null }
+        PageBar(stringResource(R.string.create_title), { model.page = null })
         val known = options
         if (known == null) {
             if (problem == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Column(Modifier.padding(14.dp)) { Trouble(problem) }
+            Column(Modifier.padding(16.dp)) { Trouble(problem) }
         } else {
             Form(model, session, known)
         }
@@ -145,13 +145,12 @@ private fun Form(model: AppModel, session: Session, options: CreateOptions) {
     val resources = LocalResources.current
     fun <T> missing(value: T?) = missing.takeIf { isChecked && value == null }
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Heading(stringResource(R.string.section_source), R.drawable.ic_disc_3)
-        Card {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pills(
+        Card(title = stringResource(R.string.section_source)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Segments(
                     listOf(false to stringResource(R.string.create_vm), true to stringResource(R.string.create_ct)),
                     draft.isContainer,
                 ) { draft.isContainer = it }
@@ -166,7 +165,7 @@ private fun Form(model: AppModel, session: Session, options: CreateOptions) {
                         draft.template = it
                     }
                 } else {
-                    Pills(
+                    Segments(
                         listOf(
                             Origin.IMAGE to stringResource(R.string.source_image),
                             Origin.ISO to stringResource(R.string.source_iso),
@@ -181,7 +180,7 @@ private fun Form(model: AppModel, session: Session, options: CreateOptions) {
                         Origin.EMPTY -> {}
                     }
                     Muted(stringResource(R.string.guest_system))
-                    Pills(listOf(false to "Linux", true to "Windows"), draft.isWindows) { draft.isWindows = it }
+                    Segments(listOf(false to "Linux", true to "Windows"), draft.isWindows) { draft.isWindows = it }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
@@ -205,10 +204,8 @@ private fun Form(model: AppModel, session: Session, options: CreateOptions) {
                 }
             }
         }
-        Heading(stringResource(R.string.section_size), R.drawable.ic_cpu)
-        Card { SizeFields(draft, options, isChecked) }
-        Heading(stringResource(R.string.section_access), R.drawable.ic_network)
-        Card { AccessFields(draft, options) }
+        Card(title = stringResource(R.string.section_size)) { SizeFields(draft, options, isChecked) }
+        Card(title = stringResource(R.string.section_access)) { AccessFields(draft, options) }
         if (isChecked && draft.isUnreachable) {
             val reasons = listOfNotNull(R.string.access_missing, R.string.access_missing_vm.takeIf { !draft.isContainer })
             Trouble(reasons.map { stringResource(it) }.joinToString(". "))
@@ -232,7 +229,7 @@ private fun SizeFields(draft: Draft, options: CreateOptions, isChecked: Boolean)
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val noNumber = stringResource(R.string.field_number)
-    Pills(Size.entries.map { it to stringResource(it.label) }, draft.size) { draft.size = it }
+    Segments(Size.entries.map { it to stringResource(it.label) }, draft.size) { draft.size = it }
     if (draft.size == Size.CUSTOM) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable
@@ -250,7 +247,7 @@ private fun SizeFields(draft: Draft, options: CreateOptions, isChecked: Boolean)
         }
     } else {
         val size = draft.size
-        Number("${size.cpus} vCPU, ${formatBytes(size.memory * 1024 * 1024)}, ${size.disk} GB")
+        Number("${size.cpus} vCPU \u00B7 ${formatBytes(size.memory * 1024 * 1024)} \u00B7 ${size.disk} GB")
     }
     Chooser(
         stringResource(R.string.pool),

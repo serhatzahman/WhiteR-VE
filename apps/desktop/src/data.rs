@@ -1,7 +1,7 @@
 //! What is known about the cluster. Every part is loaded on its own, because not everybody may
 //! see everything, and a part that is missing must not hide the others.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use whiter_client::{
     ApiRequest, ClientError, ClusterOverview, LiveEvent, ObservedFlow, WhiteRClient,
@@ -183,19 +183,6 @@ impl Data {
     pub fn open_approvals(&self) -> impl Iterator<Item = &JitApproval> {
         let all = self.approvals.all().iter();
         all.filter(|ticket| ticket.status == JitApprovalStatus::Pending)
-    }
-
-    /// By project, in the order of their names.
-    pub fn projects(&self) -> BTreeMap<&str, Vec<&Workload>> {
-        let mut projects: BTreeMap<&str, Vec<&Workload>> = BTreeMap::new();
-        for workload in self.workloads.all() {
-            let project = projects.entry(&workload.project_id).or_default();
-            project.push(workload);
-        }
-        for workloads in projects.values_mut() {
-            workloads.sort_by_key(|workload| workload.vmid);
-        }
-        projects
     }
 
     /// Names of all projects, including those without workloads.

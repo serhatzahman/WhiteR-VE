@@ -2,14 +2,14 @@
 
 use chrono::Utc;
 use iced::widget::{column, row, space};
-use iced::{Alignment, Length};
+use iced::{Alignment, Length, Padding};
 use whiter_core::{FlowDirection, FlowVerdict, LOCAL_DOMAIN, Segment};
 
 use crate::app::{App, Message};
 use crate::data::{AuditRecord, Certificate, NetworkState, RouteState, TunnelState};
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
-use crate::ui::{Kind, Tone, View, bytes, local_time};
+use crate::ui::{GAP, Kind, Tone, Ui, View, local_time};
 use crate::{say, shell};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub fn view(app: &App) -> View<'_> {
     let ui = app.ui();
     let sections = [
         (say!(ui, "networks"), Section::Networks),
-        ("WireGuard & Tailscale".to_owned(), Section::Private),
+        (say!(ui, "private-networks"), Section::Private),
         (say!(ui, "routes"), Section::Routes),
         (say!(ui, "traffic"), Section::Traffic),
         (say!(ui, "assistants"), Section::Assistants),
@@ -34,17 +34,18 @@ pub fn view(app: &App) -> View<'_> {
     let content = match app.network {
         Section::Networks => view_networks(app),
         Section::Private => column![view_tailnet(app), view_tunnels(app)]
-            .spacing(14)
+            .spacing(GAP)
             .into(),
         Section::Routes => view_routes(app),
         Section::Traffic => view_traffic(app),
         Section::Assistants => view_assistants(app),
     };
     column![
-        row![ui.pills(sections.into())],
-        ui.scroll(content).height(Length::Fill),
+        ui.page_head(say!(ui, "tab-network"), None, Vec::new()),
+        ui.tabs(sections.into()),
+        ui.page(content),
     ]
-    .spacing(14)
+    .spacing(20)
     .into()
 }
 
@@ -86,8 +87,7 @@ fn view_networks(app: &App) -> View<'_> {
     let empty = (Icon::Network, say!(ui, "networks-empty"));
     let content = list(app, slot.error.as_ref(), entries, empty);
     let add = add(app, app.is_admin(), Dialog::Network);
-    ui.section(Icon::Network, say!(ui, "networks"), add, content)
-        .into()
+    ui.section(say!(ui, "networks"), add, content).into()
 }
 
 fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
@@ -96,15 +96,15 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
     let segment = match &network.segment {
         Segment::Internal => say!(ui, "segment-internal"),
         Segment::Uplink { interface } => format!("{} {interface}", say!(ui, "segment-uplink")),
-        Segment::Vlan { interface, vlan } => format!("VLAN {vlan} - {interface}"),
-        Segment::Vxlan { vni, peers, .. } => format!("VXLAN {vni} - {}", peers.len() + 1),
+        Segment::Vlan { interface, vlan } => format!("VLAN {vlan} · {interface}"),
+        Segment::Vxlan { vni, peers, .. } => format!("VXLAN {vni} · {}", peers.len() + 1),
     };
     let mut detail = segment;
     if let Some(address) = &network.address {
-        detail = format!("{detail} - {address}");
+        detail = format!("{detail} · {address}");
     }
     if !network.description.is_empty() {
-        detail = format!("{detail} - {}", network.description);
+        detail = format!("{detail} · {}", network.description);
     }
     if let Some(error) = &state.error {
         detail.clone_from(error);
@@ -112,11 +112,11 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
     let tone = state_tone(state.active, state.error.as_ref());
     let mut right = Vec::new();
     if network.nat {
-        right.push(ui.badge("NAT", Tone::Accent));
+        right.push(ui.badge("NAT", Tone::Neutral));
     }
     if network.dhcp.is_some() {
         let count = say!(ui, "dhcp-leases", count = state.leases.len());
-        right.push(ui.badge(count, Tone::Accent));
+        right.push(ui.badge(count, Tone::Neutral));
     }
     if network.vlan_aware {
         right.push(ui.badge(say!(ui, "vlan-aware"), Tone::Neutral));
@@ -141,14 +141,15 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
         let line = row![
             space::horizontal().width(22),
             ui.body(name).width(Length::Fill),
-            ui.mono(lease.mac.as_str()).size(11).width(150),
-            ui.mono(lease.address.to_string()).size(11).width(110),
+            ui.mono(lease.mac.as_str()).size(12).width(150),
+            ui.mono(lease.address.to_string()).size(12).width(110),
         ]
         .spacing(9)
         .align_y(Alignment::Center);
         lines = lines.push(line);
     }
-    lines.into()
+    // The line below does not touch the last of them.
+    lines.push(space::vertical().height(5)).into()
 }
 
 fn state_tone(is_active: bool, error: Option<&String>) -> Tone {
@@ -168,7 +169,7 @@ fn view_tailnet(app: &App) -> View<'_> {
         .is_some_and(|tailnet| tailnet.state == "Running");
     let mut actions = row![].spacing(7);
     if app.is_admin() {
-        actions = actions.push(ui.primary(
+        actions = actions.push(ui.secondary(
             Icon::Waypoints,
             say!(ui, "tailnet-join"),
             Message::Ask(Dialog::Tailnet),
@@ -203,13 +204,8 @@ fn view_tailnet(app: &App) -> View<'_> {
     } else {
         ui.empty(Icon::Loader, say!(ui, "loading"))
     };
-    ui.section(
-        Icon::Waypoints,
-        "Tailscale / Headscale".to_owned(),
-        actions,
-        content,
-    )
-    .into()
+    ui.section("Tailscale / Headscale".to_owned(), actions, content)
+        .into()
 }
 
 fn view_tunnels(app: &App) -> View<'_> {
@@ -223,8 +219,7 @@ fn view_tunnels(app: &App) -> View<'_> {
     let empty = (Icon::Shield, say!(ui, "tunnels-empty"));
     let content = list(app, slot.error.as_ref(), entries, empty);
     let add = add(app, app.is_admin(), Dialog::Tunnel);
-    ui.section(Icon::Shield, "WireGuard".to_owned(), add, content)
-        .into()
+    ui.section("WireGuard".to_owned(), add, content).into()
 }
 
 fn view_tunnel<'a>(app: &'a App, state: &'a TunnelState) -> View<'a> {
@@ -232,7 +227,7 @@ fn view_tunnel<'a>(app: &'a App, state: &'a TunnelState) -> View<'a> {
     let tunnel = &state.tunnel;
     let detail = match &state.error {
         Some(error) => error.clone(),
-        None => format!("{} - UDP {}", tunnel.address, tunnel.listen_port),
+        None => format!("{} · UDP {}", tunnel.address, tunnel.listen_port),
     };
     let tone = state_tone(state.active, state.error.as_ref());
     let copy = Some(Message::Copy(tunnel.public_key.clone()));
@@ -255,8 +250,8 @@ fn view_tunnel<'a>(app: &'a App, state: &'a TunnelState) -> View<'a> {
         let traffic = status.map_or_else(String::new, |status| {
             format!(
                 "{} / {}",
-                bytes(status.received_bytes),
-                bytes(status.sent_bytes)
+                ui.bytes(status.received_bytes),
+                ui.bytes(status.sent_bytes)
             )
         });
         let color = ui.tone(if is_alive { Tone::Ok } else { Tone::Neutral });
@@ -266,8 +261,8 @@ fn view_tunnel<'a>(app: &'a App, state: &'a TunnelState) -> View<'a> {
             space::horizontal().width(22),
             ui.dot(color),
             ui.body(peer.name.as_str()).width(150),
-            ui.mono(endpoint).size(11).width(Length::Fill),
-            ui.mono(traffic).size(11),
+            ui.mono(endpoint).size(12).width(Length::Fill),
+            ui.mono(traffic).size(12),
         ]
         .spacing(9)
         .align_y(Alignment::Center);
@@ -288,8 +283,7 @@ fn view_routes(app: &App) -> View<'_> {
     let content = list(app, slot.error.as_ref(), entries, empty);
     let can_add = app.can_operate() && !app.data.workloads.all().is_empty();
     let add = add(app, can_add, Dialog::Route);
-    ui.section(Icon::Globe, say!(ui, "routes"), add, content)
-        .into()
+    ui.section(say!(ui, "routes"), add, content).into()
 }
 
 fn view_route<'a>(app: &'a App, state: &'a RouteState) -> View<'a> {
@@ -304,7 +298,7 @@ fn view_route<'a>(app: &'a App, state: &'a RouteState) -> View<'a> {
     let workload = app.data.workload(route.vmid);
     let workload = workload.map_or_else(|| route.vmid.to_string(), |known| known.name.clone());
     let upstream = state.upstream.as_deref().unwrap_or("-");
-    let mut detail = format!("{workload}:{} - {upstream}", route.port);
+    let mut detail = format!("{workload}:{} · {upstream}", route.port);
     let mut right = Vec::new();
     match &state.certificate {
         Some(Certificate::Valid { expires_utc }) => {
@@ -372,16 +366,17 @@ fn view_traffic(app: &App) -> View<'_> {
                 .map(|known| known.name.as_str());
             row![
                 ui.mono(local_time(&event.timestamp_utc))
-                    .size(11)
+                    .size(12)
                     .width(130),
                 ui.name(name.unwrap_or("?")).width(140),
                 ui.small(direction).width(60),
                 ui.mono(event.protocol.as_str()).width(50),
-                ui.mono(format!("{source} -> {destination}"))
+                ui.mono(format!("{source} → {destination}"))
                     .width(Length::Fill),
                 ui.badge(verdict, tone),
             ]
             .spacing(10)
+            .padding(Padding::from([7, 0]))
             .align_y(Alignment::Center)
             .into()
         })
@@ -389,8 +384,7 @@ fn view_traffic(app: &App) -> View<'_> {
     let empty = (Icon::Activity, say!(ui, "traffic-empty"));
     let content = list(app, None, entries, empty);
     let nothing = space::horizontal().width(0);
-    ui.section(Icon::Activity, say!(ui, "traffic"), nothing, content)
-        .into()
+    ui.section(say!(ui, "traffic"), nothing, content).into()
 }
 
 fn view_assistants(app: &App) -> View<'_> {
@@ -402,7 +396,7 @@ fn view_assistants(app: &App) -> View<'_> {
         let expires = local_time(&token.expires_utc.to_rfc3339());
         let until = say!(ui, "valid-until", time = expires);
         let projects = token.projects.join(", ");
-        let detail = format!("{} - {projects} - {until}", token.username);
+        let detail = format!("{} · {projects} · {until}", token.username);
         let scope = match token.scope.as_str() {
             "admin" => say!(ui, "role-admin"),
             "operator" => say!(ui, "role-operator"),
@@ -411,7 +405,7 @@ fn view_assistants(app: &App) -> View<'_> {
         };
         let mut right = vec![ui.badge(scope, Tone::Neutral)];
         if token.mcp {
-            right.push(ui.badge("MCP", Tone::Accent));
+            right.push(ui.badge("MCP", Tone::Neutral));
         }
         right.extend(remove(
             app,
@@ -429,7 +423,7 @@ fn view_assistants(app: &App) -> View<'_> {
         tokens
     ];
     let add = add(app, true, Dialog::Token);
-    let tokens = ui.section(Icon::Bot, say!(ui, "tokens"), add, tokens.spacing(8));
+    let tokens = ui.section(say!(ui, "tokens"), add, tokens.spacing(8));
 
     let open = app
         .data
@@ -442,7 +436,7 @@ fn view_assistants(app: &App) -> View<'_> {
         open.collect(),
         empty,
     );
-    let approvals = ui.section(Icon::ShieldAlert, say!(ui, "approvals"), nothing(), open);
+    let approvals = ui.section(say!(ui, "approvals"), nothing(), open);
 
     let slot = &app.data.audit;
     let records = slot
@@ -457,32 +451,42 @@ fn view_assistants(app: &App) -> View<'_> {
     let records = records.map(|record| view_record(app, record)).collect();
     let empty = (Icon::History, say!(ui, "audit-empty"));
     let audit = list(app, slot.error.as_ref(), records, empty);
-    let audit = ui.section(Icon::History, say!(ui, "detail-audit"), nothing(), audit);
+    let audit = ui.section(say!(ui, "detail-audit"), nothing(), audit);
     row![
         column![tokens, approvals]
-            .spacing(14)
+            .spacing(GAP)
             .width(Length::FillPortion(1)),
         column![audit].width(Length::FillPortion(1)),
     ]
-    .spacing(14)
+    .spacing(GAP)
     .into()
+}
+
+/// Only what has not worked needs a word.
+pub fn failure<'a>(ui: Ui<'a>, outcome: &str) -> Option<View<'a>> {
+    let word = match outcome {
+        "succeeded" => return None,
+        "denied" => say!(ui, "outcome-denied"),
+        _ => say!(ui, "outcome-failed"),
+    };
+    Some(ui.badge(word, Tone::Err))
 }
 
 fn view_record<'a>(app: &'a App, record: &'a AuditRecord) -> View<'a> {
     let ui = app.ui();
     let mut right = Vec::new();
     if record.via_mcp {
-        right.push(ui.badge("MCP", Tone::Accent));
+        right.push(ui.badge("MCP", Tone::Neutral));
     }
     if record.jit_approved {
         right.push(ui.badge("JIT", Tone::Warn));
     }
-    let is_ok = record.outcome == "succeeded";
-    let tone = if is_ok { Tone::Neutral } else { Tone::Err };
-    right.push(ui.badge(record.outcome.as_str(), tone));
+    let failure = failure(ui, &record.outcome);
+    let tone = failure.as_ref().map_or(Tone::Neutral, |_| Tone::Err);
+    right.extend(failure);
     let time = local_time(&record.timestamp_utc);
     let detail = format!(
-        "{} - {time} - {}",
+        "{} · {time} · {}",
         record.actor,
         app.describe_target(&record.target)
     );

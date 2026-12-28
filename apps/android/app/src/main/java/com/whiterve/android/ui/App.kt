@@ -1,41 +1,66 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.whiterve.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,10 +79,10 @@ import com.whiterve.android.ui.theme.WhiteR
 
 enum class Tab(@param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     OVERVIEW(R.string.tab_overview, R.drawable.ic_layout_dashboard),
-    WORKLOADS(R.string.tab_workloads, R.drawable.ic_monitor),
     APPS(R.string.tab_apps, R.drawable.ic_store),
-    NETWORK(R.string.tab_network, R.drawable.ic_waypoints),
-    SETTINGS(R.string.tab_settings, R.drawable.ic_settings),
+    BACKUP(R.string.tab_backup, R.drawable.ic_archive_restore),
+    NETWORK(R.string.network, R.drawable.ic_network),
+    MENU(R.string.tab_menu, R.drawable.ic_menu),
 }
 
 @Composable
@@ -83,21 +108,17 @@ fun App(model: AppModel) {
 private fun Main(model: AppModel, session: Session) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.follow() } }
+    // Whoever comes back finds a page as it was.
+    val states = rememberSaveableStateHolder()
 
-    when (val page = model.page) {
-        is Page.Workload -> {
-            BackHandler { model.page = null }
-            WithJobs(model) { WorkloadPage(model, session, page.vmid) }
-        }
-        is Page.Create -> {
-            BackHandler { model.page = null }
-            CreatePage(model, session)
-        }
-        is Page.Install -> {
-            BackHandler { model.page = null }
-            InstallPage(model, session, page.app)
-        }
-        null -> Tabs(model, session)
+    val page = model.page
+    BackHandler(page != null) { model.page = null }
+    when (page) {
+        is Page.Workload -> WithJobs(model) { WorkloadPage(model, session, page.vmid) }
+        is Page.Create -> CreatePage(model, session)
+        is Page.Install -> InstallPage(model, session, page.app)
+        is Page.Notices -> WithJobs(model) { NoticesPage(model, session) }
+        null -> Tabs(model, session, states)
     }
 }
 
@@ -108,86 +129,167 @@ private fun WithJobs(model: AppModel, content: @Composable () -> Unit) = Column(
 }
 
 @Composable
-private fun Tabs(model: AppModel, session: Session) {
+private fun Tabs(model: AppModel, session: Session, states: SaveableStateHolder) {
     val tab = model.tab
-    BackHandler(tab != Tab.OVERVIEW) { model.tab = Tab.OVERVIEW }
-    Scaffold(
-        containerColor = WhiteR.colors.canvas,
-        topBar = { TopBar(model, session) { model.tab = Tab.NETWORK } },
-        bottomBar = {
-            Column {
-                Jobs(model)
-                HorizontalDivider(color = WhiteR.colors.border)
-                NavigationBar(containerColor = WhiteR.colors.canvas) {
-                    Tab.entries.forEach { entry ->
-                        NavigationBarItem(
-                            selected = tab == entry,
-                            onClick = { model.tab = entry },
-                            icon = { Icon(painterResource(entry.icon), null, Modifier.size(21.dp)) },
-                            label = {
-                                Text(
-                                    stringResource(entry.label),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = WhiteR.colors.onAccent,
-                                selectedTextColor = WhiteR.colors.text,
-                                indicatorColor = WhiteR.colors.accent,
-                                unselectedIconColor = WhiteR.colors.muted,
-                                unselectedTextColor = WhiteR.colors.muted,
-                            ),
-                        )
-                    }
+    val menu = model.menu.takeIf { tab == Tab.MENU }
+    BackHandler(tab != Tab.OVERVIEW) { if (menu != null) model.menu = null else model.tab = Tab.OVERVIEW }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(model, session)
+        val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+        Box(Modifier.weight(1f).windowInsetsPadding(sides)) {
+            states.SaveableStateProvider("$tab $menu") {
+                when (tab) {
+                    Tab.OVERVIEW -> OverviewTab(model, session)
+                    Tab.APPS -> AppsTab(model, session)
+                    Tab.BACKUP -> BackupTab(model, session)
+                    Tab.NETWORK -> NetworkTab(model, session)
+                    Tab.MENU -> MenuTab(model, session, menu)
                 }
             }
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
-            when (tab) {
-                Tab.OVERVIEW -> OverviewTab(model, session)
-                Tab.WORKLOADS -> WorkloadsTab(model, session)
-                Tab.APPS -> AppsTab(model, session)
-                Tab.NETWORK -> NetworkTab(model, session)
-                Tab.SETTINGS -> SettingsTab(model, session)
+        }
+        Jobs(model)
+        // The keyboard needs the room more than the bar does.
+        if (!WindowInsets.isImeVisible) BottomBar(tab) { chosen ->
+            // Another tap leads back to its beginning.
+            if (chosen == Tab.MENU && tab == Tab.MENU) model.menu = null
+            model.tab = chosen
+        } else Spacer(Modifier.imePadding())
+    }
+}
+
+@Composable
+private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.background(WhiteR.colors.surface)) {
+    Line()
+    Row(Modifier.navigationBarsPadding().selectableGroup()) {
+        Tab.entries.forEach { entry ->
+            val isHere = entry == tab
+            val color = if (isHere) WhiteR.colors.text else WhiteR.colors.muted
+            Column(
+                Modifier.weight(1f).selectable(isHere, role = Role.Tab) { onChoose(entry) }.heightIn(min = 60.dp).padding(horizontal = 2.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+            ) {
+                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), color)
+                Text(
+                    stringResource(entry.label),
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TopBar(model: AppModel, session: Session, onTailnet: () -> Unit) = Column(
+private fun TopBar(model: AppModel, session: Session) = Column(
     Modifier.fillMaxWidth().background(WhiteR.colors.canvas).statusBarsPadding(),
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Lockup()
-        Spacer(Modifier.weight(1f))
-        val isConnected = session.tailnet.value?.state == TAILNET_RUNNING
-        val color = if (isConnected) WhiteR.colors.ok else WhiteR.colors.muted
-        val state = stringResource(if (isConnected) R.string.tailnet_connected else R.string.tailnet_disconnected)
-        Badge(
-            "ts0",
-            color,
-            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = state, onClick = onTailnet).padding(vertical = 6.dp),
-        )
+        if (session.projects.size > 1) {
+            Emblem(30.dp)
+            ProjectChooser(session, Modifier.weight(1f))
+        } else {
+            Lockup()
+            Spacer(Modifier.weight(1f))
+        }
+        Bell(session) { model.page = Page.Notices }
         if (session.canOperate) {
-            Primary(stringResource(R.string.create_short), icon = R.drawable.ic_plus) { model.page = Page.Create }
+            val colors = IconButtonDefaults.filledIconButtonColors(WhiteR.colors.accent, WhiteR.colors.onAccent)
+            FilledIconButton({ model.page = Page.Create }, Modifier.size(44.dp), shape = MaterialTheme.shapes.small, colors = colors) {
+                Icon(painterResource(R.drawable.ic_plus), stringResource(R.string.create_title), Modifier.size(20.dp))
+            }
         }
     }
-    HorizontalDivider(color = WhiteR.colors.border)
+    Line()
     if (session.isLive == false) {
+        Row(
+            Modifier.fillMaxWidth().background(WhiteR.colors.surface).padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Dot(WhiteR.colors.warn)
+            Muted(stringResource(R.string.connection_lost), color = WhiteR.colors.text)
+        }
+        Line()
+    }
+}
+
+/** Shows all projects, or only one of them. */
+@Composable
+private fun ProjectChooser(session: Session, modifier: Modifier) = Box(modifier) {
+    var isOpen by remember { mutableStateOf(false) }
+    val colors = WhiteR.colors
+    val shape = MaterialTheme.shapes.small
+    val all = stringResource(R.string.all_projects)
+    val about = "${stringResource(R.string.project)}: ${session.project ?: all}"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.platinum, shape)
+            .clickable(role = Role.DropdownList) { isOpen = true }
+            .clearAndSetSemantics {
+                contentDescription = about
+                role = Role.DropdownList
+                onClick {
+                    isOpen = true
+                    true
+                }
+            }
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(session.project ?: all, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        Picture(R.drawable.ic_chevron_down)
+    }
+    DropdownMenu(
+        isOpen,
+        { isOpen = false },
+        shape = MaterialTheme.shapes.medium,
+        containerColor = colors.elevated,
+        border = BorderStroke(1.dp, colors.platinum),
+    ) {
+        (listOf<String?>(null) + session.projects).forEach { project ->
+            DropdownMenuItem(
+                { Text(project ?: all, style = MaterialTheme.typography.bodyMedium) },
+                {
+                    session.project = project
+                    isOpen = false
+                },
+                trailingIcon = { if (project == session.project) Picture(R.drawable.ic_circle_check, tint = colors.text) },
+            )
+        }
+    }
+}
+
+/** What needs someone's attention: open approvals, and problems of the cluster. */
+@Composable
+private fun Bell(session: Session, onOpen: () -> Unit) = Box {
+    val count = session.approvals.value.orEmpty().size + session.state.value?.problems.orEmpty().size
+    val name = stringResource(R.string.notices)
+    Tool(R.drawable.ic_bell, if (count > 0) "$name: $count" else name, onClick = onOpen)
+    if (count > 0) {
         Text(
-            stringResource(R.string.connection_lost),
-            Modifier.fillMaxWidth().background(WhiteR.colors.warn.copy(alpha = 0.14f)).padding(6.dp),
-            color = WhiteR.colors.warn,
+            count.coerceAtMost(99).toString(),
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 4.dp, end = 2.dp)
+                .clearAndSetSemantics {}
+                .clip(CircleShape)
+                .background(WhiteR.colors.err)
+                .defaultMinSize(minWidth = 18.dp)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+            color = WhiteR.colors.canvas,
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
         )
     }
 }
@@ -208,9 +310,9 @@ private fun JobLine(job: Job, onDismiss: () -> Unit) {
         is Progress.Done -> colors.ok to (progress.answer ?: stringResource(R.string.job_done))
         is Progress.Failed -> colors.err to progress.reason
     }
-    HorizontalDivider(color = colors.border)
+    Line()
     Row(
-        Modifier.fillMaxWidth().background(colors.surface).padding(start = 14.dp),
+        Modifier.fillMaxWidth().background(colors.surface).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

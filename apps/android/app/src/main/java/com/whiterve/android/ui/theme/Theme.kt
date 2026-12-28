@@ -43,16 +43,14 @@ data class Tokens(
     val accent: Color,
     /** Tells a second line in a graph from one in the accent color. */
     val second: Color,
+    /** Tells the networks on the map from each other. Further ones have no color. */
+    val networks: List<Color>,
 ) {
     /** Text on the accent. */
     val onAccent get() = if (accent.luminance() > 0.35f) Color.Black else Color.White
 
     /** Color of a load between 0 and 1. */
-    fun load(share: Float) = when {
-        share >= 0.9f -> err
-        share >= 0.75f -> warn
-        else -> accent
-    }
+    fun load(share: Float) = if (share > 0.85f) warn else accent
 }
 
 fun accentColor(accent: Accent, isDark: Boolean) = when (accent) {
@@ -71,9 +69,6 @@ private fun secondColor(accent: Accent, isDark: Boolean) = when (accent) {
     else -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
 }
 
-/** Only for what cuts something off or destroys it. */
-val Crimson = Color(0xFFF43F5E)
-
 fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
     Tokens(
         isDark = true,
@@ -84,12 +79,13 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
         platinum = Color(0xFF3A3A3A),
         text = Color(0xFFFAFAFA),
         secondary = Color(0xFFD4D4D4),
-        muted = Color(0xFF8A8A8A),
+        muted = Color(0xFF9E9E9E),
         ok = Color(0xFF10B981),
         warn = Color(0xFFF59E0B),
-        err = Color(0xFFEF4444),
+        err = Color(0xFFF87171),
         accent = accentColor(accent, true),
         second = secondColor(accent, true),
+        networks = listOf(0xFF38BDF8, 0xFFA78BFA, 0xFFF472B6, 0xFFFACC15, 0xFF2DD4BF).map(::Color),
     )
 } else {
     Tokens(
@@ -97,27 +93,28 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
         canvas = Color(0xFFF2F5F9),
         surface = Color(0xFFFFFFFF),
         elevated = Color(0xFFEEF2F7),
-        border = Color(0xFFDCE3EC),
-        platinum = Color(0xFFB6C3D4),
+        border = Color(0xFFD6DFEB),
+        platinum = Color(0xFFA8B8CC),
         text = Color(0xFF0B1220),
         secondary = Color(0xFF334155),
-        muted = Color(0xFF64748B),
-        ok = Color(0xFF059669),
-        warn = Color(0xFFD97706),
-        err = Color(0xFFDC2626),
+        muted = Color(0xFF52637A),
+        ok = Color(0xFF047857),
+        warn = Color(0xFFB45309),
+        err = Color(0xFFB91C1C),
         accent = accentColor(accent, false),
         second = secondColor(accent, false),
+        networks = listOf(0xFF0369A1, 0xFF6D28D9, 0xFFBE185D, 0xFFA16207, 0xFF0F766E).map(::Color),
     )
 }
 
-val Inter = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
+val PublicSans = FontFamily(
+    Font(R.font.publicsans_regular, FontWeight.Normal),
+    Font(R.font.publicsans_medium, FontWeight.Medium),
+    Font(R.font.publicsans_semibold, FontWeight.SemiBold),
+    Font(R.font.publicsans_bold, FontWeight.Bold),
 )
 
-/** For numbers, which keep their width while they change. */
+/** For addresses and keys, where every character counts. */
 val Mono = FontFamily(
     Font(R.font.jetbrainsmono_regular, FontWeight.Normal),
     Font(R.font.jetbrainsmono_bold, FontWeight.Bold),
@@ -138,25 +135,25 @@ fun isDark(mode: ThemeMode) = when (mode) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
 }
 
-private val text = TextStyle(fontFamily = Inter)
+private val text = TextStyle(fontFamily = PublicSans)
 private val typography = Typography(
-    headlineSmall = text.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    headlineSmall = text.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
     titleLarge = text.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = text.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = text.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = text.copy(fontSize = 15.sp, lineHeight = 21.sp),
+    titleMedium = text.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = text.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = text.copy(fontSize = 16.sp, lineHeight = 23.sp),
     bodyMedium = text.copy(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = text.copy(fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = text.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelMedium = text.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = text.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+    bodySmall = text.copy(fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = text.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = text.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    labelSmall = text.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
 )
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(10.dp),
+    extraLarge = RoundedCornerShape(14.dp),
 )
 
 @Composable

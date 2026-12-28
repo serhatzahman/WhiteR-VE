@@ -323,7 +323,7 @@ impl Maker<'_> {
         let title = say!(ui, "job-memory", name = workload.name);
         let dynamic = workload.vm.as_ref()?.dynamic_memory.as_ref()?;
         let current = Input::Memory(dynamic.target_mib.to_string(), false);
-        let most = crate::ui::mebibytes(dynamic.max_mib);
+        let most = ui.mebibytes(dynamic.max_mib);
         let field = Field::new("memory", say!(ui, "memory"), current).hint(say!(
             ui,
             "memory-most",

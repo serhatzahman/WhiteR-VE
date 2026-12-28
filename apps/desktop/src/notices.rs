@@ -23,19 +23,18 @@ pub fn entry<'a>(ui: Ui<'a>, notice: &Notice) -> View<'a> {
     let time = local_time(&notice.time_utc);
     let (title, reason) = describe(ui, &notice.what);
     let detail = match reason {
-        Some(reason) => format!("{time} - {reason}"),
+        Some(reason) => format!("{time} · {reason}"),
         None => time,
     };
     ui.entry(icon, tone, title, detail, vec![])
 }
 
-fn measured(ui: Ui<'_>, metric: AlertMetric, value: f32) -> (String, String) {
-    let (name, unit) = match metric {
-        AlertMetric::CpuPct => (say!(ui, "metric-cpu"), "%"),
-        AlertMetric::ZfsCapacityPct => (say!(ui, "metric-storage"), "%"),
-        AlertMetric::NvmeTempC => (say!(ui, "metric-temperature"), " °C"),
-    };
-    (name, format!("{value:.0}{unit}"))
+pub fn measured(ui: Ui<'_>, metric: AlertMetric, value: f32) -> (String, String) {
+    match metric {
+        AlertMetric::CpuPct => (say!(ui, "metric-cpu"), ui.percent(value)),
+        AlertMetric::ZfsCapacityPct => (say!(ui, "metric-storage"), ui.percent(value)),
+        AlertMetric::NvmeTempC => (say!(ui, "metric-temperature"), format!("{value:.0} °C")),
+    }
 }
 
 /// What has happened, and why if that is known.

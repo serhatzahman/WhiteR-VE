@@ -4,14 +4,15 @@ use chrono::{DateTime, Local};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{column, container, row, space};
 use iced::{Alignment, Color, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
-use whiter_core::{HistoryPoint, HistoryRange, HistoryView};
+use whiter_core::{HistoryPoint, HistoryRange, HistoryView, Workload};
 
 use crate::app::{self, App};
 use crate::chart::{self, round_top};
+use crate::i18n::Language;
 use crate::icons::Icon;
 use crate::say;
 use crate::theme::{self, faded};
-use crate::ui::{Tone, Ui, View, bytes, mebibytes};
+use crate::ui::{INSET, Tone, Ui, View, bytes, mebibytes, percent, whole_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Metric {
@@ -117,33 +118,36 @@ fn metric_name(ui: Ui<'_>, metric: Metric) -> String {
     }
 }
 
-pub fn view_workload(app: &App, vmid: u32) -> View<'_> {
+pub fn view_workload<'a>(app: &'a App, workload: &Workload) -> View<'a> {
     let ui = app.ui();
     let state = &app.past;
     let ranges = HistoryRange::ALL.map(|range| {
         let message = app::Message::Past(Message::Range(range));
         (range_name(ui, range), range == state.range, message)
     });
-    let content = match state.answer(Subject::Workload(vmid), state.range) {
+    let content = match state.answer(Subject::Workload(workload.vmid), state.range) {
         None => ui.empty(Icon::Loader, say!(ui, "loading")),
         Some((_, _, Err(error))) => ui.notice(Icon::TriangleAlert, Tone::Err, error.clone()),
         Some((_, _, Ok(view))) if view.points.is_empty() => {
             ui.empty(Icon::Activity, say!(ui, "history-empty"))
         }
         Some((_, _, Ok(view))) => {
-            let graph = |metric| container(graph(ui, view, metric, None)).height(118);
+            // The server counts every processor on its own.
+            let whole = f32::from(workload.vcpus.max(1));
+            let graph = |metric| container(graph(ui, view, metric, whole, None)).height(150);
             column![
-                row![graph(Metric::Cpu), graph(Metric::Memory)].spacing(18),
-                row![graph(Metric::Disk), graph(Metric::Network)].spacing(18),
+                row![graph(Metric::Cpu), graph(Metric::Memory)].spacing(2.0 * INSET),
+                row![graph(Metric::Disk), graph(Metric::Network)].spacing(2.0 * INSET),
             ]
-            .spacing(12)
+            .spacing(INSET)
             .into()
         }
     };
-    column![row![ui.pills(ranges.into())], content]
-        .spacing(12)
+    ui.section(say!(ui, "measurements"), ui.pills(ranges.into()), content)
         .into()
 }
+
+const HEIGHT: f32 = 190.0;
 
 /// The hosts right now or, for administrators, in the past.
 pub fn view_hosts(app: &App) -> View<'_> {
@@ -152,11 +156,12 @@ pub fn view_hosts(app: &App) -> View<'_> {
     let send = |message| app::Message::Past(message);
     let Some(range) = state.host_range.filter(|_| app.is_admin()) else {
         let live = view_live(app);
-        if !app.is_admin() {
-            return live;
-        }
-        let head = row![space::horizontal(), view_host_ranges(app)].align_y(Alignment::Center);
-        return column![head, live].spacing(8).into();
+        let ranges: View<'_> = if app.is_admin() {
+            view_host_ranges(app)
+        } else {
+            space::horizontal().width(0).into()
+        };
+        return ui.section(say!(ui, "measurements"), ranges, live).into();
     };
     let metrics = [
         Metric::Cpu,
@@ -170,9 +175,6 @@ pub fn view_hosts(app: &App) -> View<'_> {
         let is_chosen = metric == state.host_metric;
         (metric_name(ui, metric), is_chosen, message)
     });
-    let head = row![ui.pills(metrics.into()), view_host_ranges(app)]
-        .spacing(8)
-        .wrap();
     let content = match state.answer(Subject::Hosts, range) {
         None => ui.empty(Icon::Loader, say!(ui, "loading")),
         Some((_, _, Err(error))) => ui.notice(Icon::TriangleAlert, Tone::Err, error.clone()),
@@ -181,10 +183,16 @@ pub fn view_hosts(app: &App) -> View<'_> {
         }
         Some((_, _, Ok(view))) => {
             let top = (state.host_metric == Metric::Cpu).then_some(100.0);
-            graph(ui, view, state.host_metric, top)
+            graph(ui, view, state.host_metric, 1.0, top)
         }
     };
-    column![head, content].spacing(8).into()
+    let content = column![
+        row![ui.pills(metrics.into())],
+        container(content).height(HEIGHT - 48.0)
+    ];
+    let ranges = view_host_ranges(app);
+    ui.section(say!(ui, "measurements"), ranges, content.spacing(14))
+        .into()
 }
 
 fn view_host_ranges(app: &App) -> View<'_> {
@@ -206,9 +214,11 @@ fn view_live(app: &App) -> View<'_> {
     let iops = history.iter().map(|sample| sample.iops).collect();
     let places = crate::data::HISTORY;
     let name = say!(ui, "chart-cpu");
-    let cpu = chart::line(ui, name, cpu, places, Some(100.0), "%");
-    let iops = chart::line(ui, say!(ui, "chart-iops"), iops, places, None, "");
-    row![cpu, iops].spacing(18).into()
+    let (accent, second) = (ui.tokens.accent, ui.tokens.second);
+    let cpu = chart::line(ui, (name, accent), cpu, places, Some(100.0), percent);
+    let name = say!(ui, "chart-iops");
+    let iops = chart::line(ui, (name, second), iops, places, None, whole_number);
+    row![cpu, iops].spacing(2.0 * INSET).height(HEIGHT).into()
 }
 
 struct Line {
@@ -225,6 +235,7 @@ struct Graph {
     step: u64,
     lines: Vec<Line>,
     top: f32,
+    language: Language,
     ui: Colors,
 }
 
@@ -237,11 +248,14 @@ struct Colors {
     frame: Color,
 }
 
-fn amount(metric: Metric, value: f32) -> String {
+fn amount(language: Language, metric: Metric, value: f32) -> String {
     match metric {
-        Metric::Cpu => format!("{value:.0}%"),
-        Metric::Memory => mebibytes(value as u64),
-        Metric::Disk | Metric::Network => format!("{}/s", bytes(value as u64)),
+        Metric::Cpu => percent(language, value),
+        Metric::Memory => mebibytes(language, value as u64),
+        Metric::Disk | Metric::Network => match language {
+            Language::Tr => format!("{}/sn", bytes(language, value as u64)),
+            Language::En => format!("{}/s", bytes(language, value as u64)),
+        },
         Metric::Power => format!("{value:.0} W"),
     }
 }
@@ -261,7 +275,14 @@ fn top_of(metric: Metric, highest: f32) -> f32 {
     round_top(highest / unit, least) * unit
 }
 
-fn graph<'a>(ui: Ui<'a>, view: &HistoryView, metric: Metric, top: Option<f32>) -> View<'a> {
+/// `whole` is how many times over the CPU was counted.
+fn graph<'a>(
+    ui: Ui<'a>,
+    view: &HistoryView,
+    metric: Metric,
+    whole: f32,
+    top: Option<f32>,
+) -> View<'a> {
     type Read = fn(&HistoryPoint) -> Option<f32>;
     let tokens = ui.tokens;
     let (accent, second) = (tokens.accent, tokens.second);
@@ -285,6 +306,8 @@ fn graph<'a>(ui: Ui<'a>, view: &HistoryView, metric: Metric, top: Option<f32>) -
         ],
         Metric::Power => vec![(String::new(), accent, |point| point.watts)],
     };
+    let scale = if metric == Metric::Cpu { whole } else { 1.0 };
+    let language = ui.text.language();
     let step = view.step_secs.max(1);
     let count = usize::try_from(view.until.saturating_sub(view.since) / step).unwrap_or(0);
     let lines: Vec<Line> = lines
@@ -295,7 +318,7 @@ fn graph<'a>(ui: Ui<'a>, view: &HistoryView, metric: Metric, top: Option<f32>) -
                 let index = point.at.saturating_sub(view.since) / step;
                 let index = usize::try_from(index).unwrap_or(usize::MAX);
                 if let Some(value) = values.get_mut(index) {
-                    *value = read(point);
+                    *value = read(point).map(|value| value / scale);
                 }
             }
             Line {
@@ -322,12 +345,13 @@ fn graph<'a>(ui: Ui<'a>, view: &HistoryView, metric: Metric, top: Option<f32>) -
     for line in &lines {
         // Not every host has a fresh value at every moment.
         let latest = line.values.iter().rev().take(3).flatten().next();
-        let latest = latest.map_or_else(|| "-".to_owned(), |value| amount(metric, *value));
+        let latest =
+            latest.map_or_else(|| "–".to_owned(), |value| amount(language, metric, *value));
         if !line.name.is_empty() {
             let name = row![ui.dot(line.color), ui.small(line.name.clone())];
             head = head.push(name.spacing(5).align_y(Alignment::Center));
         }
-        head = head.push(ui.number(latest, 12.0));
+        head = head.push(ui.number(latest, 13.0));
     }
     let graph = Graph {
         metric,
@@ -336,6 +360,7 @@ fn graph<'a>(ui: Ui<'a>, view: &HistoryView, metric: Metric, top: Option<f32>) -
         step,
         lines,
         top: top.unwrap_or_else(|| top_of(metric, highest)),
+        language,
         ui: Colors {
             grid: tokens.border,
             text: tokens.muted,
@@ -385,7 +410,7 @@ impl Graph {
         const HEAD: f32 = 5.0;
         let size = frame.size();
         let count = self.lines.first().map_or(0, |line| line.values.len());
-        let left = 66.0;
+        let left = 70.0;
         let (width, height) = (size.width - left - 4.0, size.height - HEAD - 18.0);
         if width < 40.0 || height < 20.0 || count == 0 {
             return;
@@ -394,8 +419,8 @@ impl Graph {
             content,
             position: Point::new(x, y),
             color,
-            size: 10.0.into(),
-            font: theme::MONO,
+            size: 11.0.into(),
+            font: theme::TEXT,
             align_x: side,
             align_y: iced::alignment::Vertical::Center,
             ..canvas::Text::default()
@@ -405,7 +430,7 @@ impl Graph {
             let grid = Path::line(Point::new(left, y), Point::new(size.width, y));
             let stroke = Stroke::default().with_color(self.ui.grid).with_width(1.0);
             frame.stroke(&grid, stroke);
-            let name = amount(self.metric, self.top * share);
+            let name = amount(self.language, self.metric, self.top * share);
             frame.fill_text(text(name, left - 8.0, y, self.ui.text, Side::Right));
         }
         let place = |index: usize| left + width * (index as f32 + 0.5) / count as f32;
@@ -470,7 +495,10 @@ impl Graph {
         let mut lines = vec![(self.moment(time(index)), self.ui.strong)];
         for line in &self.lines {
             let value = line.values.get(index).copied().flatten();
-            let name = value.map_or_else(|| "-".to_owned(), |value| amount(self.metric, value));
+            let name = value.map_or_else(
+                || "–".to_owned(),
+                |value| amount(self.language, self.metric, value),
+            );
             let name = format!("{} {name}", line.name);
             lines.push((name.trim().to_owned(), line.color));
             if let Some(value) = value {
@@ -547,20 +575,21 @@ mod tests {
     #[test]
     fn scales_are_round_in_their_unit() {
         assert_eq!(
-            amount(Metric::Memory, top_of(Metric::Memory, 1700.0)),
+            amount(Language::En, Metric::Memory, top_of(Metric::Memory, 1700.0)),
             "2.0 GB"
         );
         assert_eq!(
-            amount(Metric::Memory, top_of(Metric::Memory, 130.0)),
+            amount(Language::En, Metric::Memory, top_of(Metric::Memory, 130.0)),
             "200 MB"
         );
         assert_eq!(
-            amount(Metric::Network, top_of(Metric::Network, 0.0)),
-            "10.0 KB/s"
+            amount(Language::En, Metric::Network, top_of(Metric::Network, 0.0)),
+            "10 KB/s"
         );
         let top = top_of(Metric::Disk, 3.4e6);
-        assert_eq!(amount(Metric::Disk, top), "5.0 MB/s");
-        assert_eq!(amount(Metric::Cpu, top_of(Metric::Cpu, 0.0)), "10%");
+        assert_eq!(amount(Language::Tr, Metric::Disk, top), "5,0 MB/sn");
+        let top = top_of(Metric::Cpu, 0.0);
+        assert_eq!(amount(Language::Tr, Metric::Cpu, top), "%10");
     }
 
     #[test]

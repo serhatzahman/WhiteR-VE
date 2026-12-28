@@ -5,6 +5,7 @@ use iced::widget::{column, row, space};
 use iced::{Alignment, Color, Length, Point, Rectangle, Renderer, Theme, mouse};
 
 use crate::app::Message;
+use crate::i18n::Language;
 use crate::theme::{self, faded};
 use crate::ui::{Ui, View};
 
@@ -17,8 +18,12 @@ struct Chart {
     color: Color,
     grid: Color,
     text: Color,
-    unit: &'static str,
+    language: Language,
+    write: Write,
 }
+
+/// How a value is shown to people.
+type Write = fn(Language, f32) -> String;
 
 /// A round number that no value exceeds.
 pub fn round_top(highest: f32, least: f32) -> f32 {
@@ -33,22 +38,24 @@ pub fn round_top(highest: f32, least: f32) -> f32 {
 
 pub fn line<'a>(
     ui: Ui<'a>,
-    name: String,
+    (name, color): (String, Color),
     values: Vec<f32>,
     places: usize,
     top: Option<f32>,
-    unit: &'static str,
+    write: Write,
 ) -> View<'a> {
+    let language = ui.text.language();
     let latest = values.last().copied();
-    let latest = latest.map_or_else(|| "-".to_owned(), |value| format!("{value:.0}{unit}"));
+    let latest = latest.map_or_else(|| "–".to_owned(), |value| write(language, value));
     let highest = values.iter().copied().fold(0.0, f32::max);
     let chart = Chart {
         places,
         top: top.unwrap_or_else(|| round_top(highest, 10.0)),
-        color: ui.tokens.accent,
+        color,
         grid: ui.tokens.border,
         text: ui.tokens.muted,
-        unit,
+        language,
+        write,
         values,
     };
     let head = row![ui.small(name), space::horizontal(), ui.number(latest, 13.0)]
@@ -65,7 +72,7 @@ pub fn line<'a>(
 impl Chart {
     fn draw_all(&self, frame: &mut Frame, pointer: Option<Point>) {
         let size = frame.size();
-        let left = 40.0;
+        let left = 46.0;
         // The last point is a whole circle.
         let right = size.width - 4.0;
         let (width, height) = (right - left, size.height - 10.0);
@@ -80,11 +87,11 @@ impl Chart {
                 Stroke::default().with_color(self.grid).with_width(1.0),
             );
             frame.fill_text(canvas::Text {
-                content: format!("{:.0}", self.top * share),
+                content: (self.write)(self.language, self.top * share),
                 position: Point::new(left - 8.0, y),
                 color: self.text,
-                size: 10.0.into(),
-                font: theme::MONO,
+                size: 11.0.into(),
+                font: theme::TEXT,
                 align_x: iced::advanced::text::Alignment::Right,
                 align_y: iced::alignment::Vertical::Center,
                 ..canvas::Text::default()
@@ -133,11 +140,11 @@ impl Chart {
             frame.fill(&Path::circle(point, 3.2), self.color);
             let is_right = point.x > size.width / 2.0;
             frame.fill_text(canvas::Text {
-                content: format!("{value:.0}{}", self.unit),
+                content: (self.write)(self.language, *value),
                 position: Point::new(point.x + if is_right { -8.0 } else { 8.0 }, 14.0),
                 color: self.color,
-                size: 11.0.into(),
-                font: theme::MONO_STRONG,
+                size: 12.0.into(),
+                font: theme::STRONG,
                 align_x: if is_right {
                     iced::advanced::text::Alignment::Right
                 } else {

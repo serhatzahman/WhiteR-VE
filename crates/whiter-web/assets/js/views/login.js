@@ -1,8 +1,8 @@
 // Signing in, and choosing a password of one's own the first time.
 
-import { brand, enter, lookButtons, render } from '../app.js';
+import { brand, enter, lookMenu, render } from '../app.js';
 import { call, session } from '../api.js';
-import { dot, h } from '../dom.js';
+import { h, state } from '../dom.js';
 import { Form } from '../form.js';
 import { t } from '../i18n.js';
 import { explain } from '../work.js';
@@ -12,7 +12,7 @@ let lastUser = '';
 function card(note, fields, submit, send) {
   const form = new Form(fields);
   const problem = h('div', { class: 'form-info', role: 'alert', hidden: !note }, note);
-  const go = h('button', { type: 'submit', class: 'btn-main' }, submit);
+  const go = h('button', { type: 'submit', class: 'btn btn-main' }, submit);
   const onsubmit = async (event) => {
     event.preventDefault();
     const values = form.check();
@@ -32,10 +32,10 @@ function card(note, fields, submit, send) {
   const isEncrypted = location.protocol === 'https:';
   return h('main', { class: 'login-page' },
     h('form', { class: 'login-wrap', novalidate: true, onsubmit },
-      h('div', { class: 'login-brand' }, brand('large')),
-      h('div', { class: 'login-host' }, h('span', { class: 'mono' }, location.host), h('span', { class: 'with-dot' }, dot(isEncrypted ? 'ok' : 'warn'), t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted'))),
-      problem, form.element, go),
-    lookButtons());
+      h('h1', null, brand('large')),
+      problem, form.element, go,
+      h('div', { class: 'login-foot' }, h('span', null, location.host), state([isEncrypted ? 'ok' : 'warn', t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted')]))),
+    lookMenu());
 }
 
 function newPassword() {

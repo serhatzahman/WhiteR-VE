@@ -12,9 +12,9 @@ use whiter_client::{ApiRequest, Method};
 
 use common::{Server, TestResult, approve_everything, run};
 use whiter_ffi::{
-    Action, ActionWatcher, BridgeError, Change, Happening, Kind, Metric, NewWorkload, PastRange,
-    Profile, QuestionKind, Role, SnapshotPhase, SourceFile, Status, Urgency, WorkloadSource,
-    check_tunnel, log_in, resume,
+    Action, ActionWatcher, BridgeError, Change, Happening, Kind, Metric, NetworkLink, NewWorkload,
+    PastRange, Profile, QuestionKind, Role, SnapshotPhase, SourceFile, Status, Urgency,
+    WorkloadSource, check_tunnel, log_in, resume,
 };
 
 #[derive(Default)]
@@ -202,6 +202,12 @@ fn workloads_are_made_and_controlled() -> TestResult {
             kinds,
             [(100, Kind::Vm), (101, Kind::Container), (102, Kind::Vm)]
         );
+        for one in &made {
+            assert_eq!(one.networks, ["vmbr0"], "{}", one.name);
+            assert!(!one.uses_host_network);
+            let disks: Vec<_> = one.disks.iter().map(|disk| disk.size >> 30).collect();
+            assert_eq!(disks, [20]);
+        }
         // Other things happen as well.
         while !matches!(live.next().await?, Some(Change::Workloads)) {}
 
@@ -342,7 +348,19 @@ fn settings_are_changed() -> TestResult {
         assert!(cluster.projects().await?.contains(&"web".to_owned()));
         assert!(cluster.tokens().await?.is_empty());
         assert!(cluster.repositories().await?.is_empty());
-        cluster.networks().await?;
+        let body = Value::from_iter([
+            ("description", Value::from("lab")),
+            ("address", Value::from("10.20.0.1/24")),
+            ("nat", Value::from(true)),
+        ]);
+        let request = ApiRequest::new(Method::PUT, &["networks", "vmbr9"]).body(body);
+        server.client.call(&request).await?;
+        let networks = cluster.networks().await?;
+        let made = networks.iter().find(|network| network.name == "vmbr9");
+        assert!(made.is_some_and(|network| {
+            network.link == NetworkLink::Internal && network.has_nat && !network.is_vlan_aware
+        }));
+        assert!(cluster.publications().await?.is_empty());
         cluster.tunnels().await?;
         cluster.tasks().await?;
         cluster.energy().await?;

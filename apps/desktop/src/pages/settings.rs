@@ -3,7 +3,7 @@
 use iced::widget::{button, column, container, row, space};
 use iced::{Alignment, Border, Length, Padding};
 use whiter_client::{ApiRequest, Method};
-use whiter_core::{AccentColor, AlertMetric, SecretKind, ThemeMode};
+use whiter_core::{AccentColor, SecretKind, ThemeMode};
 
 use crate::app::{App, Message, Preference};
 use crate::data::{BootEnvironment, CatalogItem, LibraryItem, Topic};
@@ -13,7 +13,7 @@ use crate::i18n::Language;
 use crate::icons::Icon;
 use crate::say;
 use crate::theme::{ACCENTS, accent_color};
-use crate::ui::{Kind, Tone, Ui, View, bytes, local_time, mebibytes};
+use crate::ui::{CONTROL_RADIUS, GAP, Kind, Tone, Ui, View, local_time};
 use crate::work::{Call, Operation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,10 +53,11 @@ pub fn view(app: &App) -> View<'_> {
         Section::Hosts => view_hosts(app),
     };
     column![
-        row![ui.pills(sections.collect())],
-        ui.scroll(content).height(Length::Fill),
+        ui.page_head(say!(ui, "tab-settings"), None, Vec::new()),
+        ui.tabs(sections.collect()),
+        ui.page(content),
     ]
-    .spacing(14)
+    .spacing(20)
     .into()
 }
 
@@ -114,29 +115,32 @@ fn view_appearance(app: &App) -> View<'_> {
         let is_active = accent == prefs.accent;
         let name = accent_name(ui, accent);
         let swatch = container(space::horizontal())
-            .width(18)
-            .height(18)
+            .width(14)
+            .height(14)
             .style(move |_| container::Style {
                 background: Some(color.into()),
-                border: Border::default().rounded(9),
+                border: Border::default().rounded(4),
                 ..container::Style::default()
             });
-        let line = row![swatch, ui.body(name).size(12.5)]
+        let line = row![swatch, ui.body(name).size(13)]
             .spacing(8)
             .align_y(Alignment::Center);
         let tokens = ui.tokens;
         button(line)
-            .padding(Padding::from([7, 11]))
+            .padding(Padding::from([6, 11]))
             .style(move |_, status| {
                 let is_hot = matches!(status, button::Status::Hovered);
                 let line = match (is_active, is_hot) {
-                    (true, _) => color,
-                    (false, true) => tokens.platinum,
-                    (false, false) => tokens.border,
+                    (true, _) => tokens.accent,
+                    (false, true) => tokens.muted,
+                    (false, false) => tokens.platinum,
                 };
                 button::Style {
-                    background: Some(tokens.elevated.into()),
-                    border: Border::default().rounded(8).width(1).color(line),
+                    background: Some(tokens.surface.into()),
+                    border: Border::default()
+                        .rounded(CONTROL_RADIUS)
+                        .width(1)
+                        .color(line),
                     ..button::Style::default()
                 }
             })
@@ -157,7 +161,7 @@ fn view_appearance(app: &App) -> View<'_> {
     });
     let sizes = [90, 100, 110, 125, 150].map(|zoom| {
         (
-            format!("{zoom}%"),
+            ui.percent(f32::from(zoom)),
             zoom == prefs.zoom,
             change(Preference::Zoom(zoom)),
         )
@@ -173,7 +177,7 @@ fn view_appearance(app: &App) -> View<'_> {
         view_line(ui, say!(ui, "zoom"), ui.pills(sizes.into())),
     ]
     .spacing(16);
-    let looks = ui.section(Icon::Palette, say!(ui, "appearance"), nothing(), looks);
+    let looks = ui.section(say!(ui, "appearance"), nothing(), looks);
 
     let mut session = column![tick(
         ui,
@@ -203,18 +207,13 @@ fn view_appearance(app: &App) -> View<'_> {
         )
     });
     session = session.push(ui.list(clusters.collect()));
-    let session = ui.section(
-        Icon::KeyRound,
-        say!(ui, "saved-clusters"),
-        nothing(),
-        session,
-    );
-    column![looks, session].spacing(14).max_width(920).into()
+    let session = ui.section(say!(ui, "saved-clusters"), nothing(), session);
+    column![looks, session].spacing(GAP).max_width(920).into()
 }
 
 fn view_line<'a>(ui: Ui<'a>, name: String, content: View<'a>) -> View<'a> {
     row![ui.body(name).width(170), content]
-        .spacing(14)
+        .spacing(GAP)
         .align_y(Alignment::Center)
         .into()
 }
@@ -231,10 +230,10 @@ fn view_access(app: &App) -> View<'_> {
         let vcpus: u32 = used.iter().map(|known| u32::from(known.vcpus)).sum();
         let memory: u64 = used.iter().map(|known| known.memory.to_mib()).sum();
         let detail = format!(
-            "{vcpus} / {} vCPU - {} / {} RAM - {} GB",
+            "{vcpus} / {} vCPU · {} / {} RAM · {} GB",
             quota.max_vcpus,
-            mebibytes(memory),
-            mebibytes(quota.max_memory_mib),
+            ui.mebibytes(memory),
+            ui.mebibytes(quota.max_memory_mib),
             quota.max_storage_gib,
         );
         let mut right = Vec::new();
@@ -252,7 +251,7 @@ fn view_access(app: &App) -> View<'_> {
     let empty = (Icon::FolderKanban, say!(ui, "projects-empty"));
     let projects = list(ui, slot.error.as_ref(), entries.collect(), empty);
     let add = add(ui, is_admin, Dialog::Quota(None));
-    let projects = ui.section(Icon::FolderKanban, say!(ui, "projects"), add, projects);
+    let projects = ui.section(say!(ui, "projects"), add, projects);
 
     let mut own = column![].spacing(12);
     if let Some(session) = &app.session {
@@ -278,13 +277,13 @@ fn view_access(app: &App) -> View<'_> {
         ]
         .spacing(8),
     );
-    let own = ui.section(Icon::User, say!(ui, "account"), nothing(), own);
-    let mut right = column![own].spacing(14).width(Length::FillPortion(1));
+    let own = ui.section(say!(ui, "account"), nothing(), own);
+    let mut right = column![own].spacing(GAP).width(Length::FillPortion(1));
     if is_admin {
         let people = column![
             ui.body(say!(ui, "users-note")),
             row![
-                ui.primary(Icon::Plus, say!(ui, "user-add"), Message::Ask(Dialog::User)),
+                ui.secondary(Icon::Plus, say!(ui, "user-add"), Message::Ask(Dialog::User)),
                 ui.danger(
                     Icon::Ban,
                     say!(ui, "user-disable"),
@@ -294,10 +293,10 @@ fn view_access(app: &App) -> View<'_> {
             .spacing(8),
         ]
         .spacing(12);
-        right = right.push(ui.section(Icon::Users, say!(ui, "users"), nothing(), people));
+        right = right.push(ui.section(say!(ui, "users"), nothing(), people));
     }
     row![column![projects].width(Length::FillPortion(1)), right]
-        .spacing(14)
+        .spacing(GAP)
         .into()
 }
 
@@ -323,7 +322,7 @@ fn view_vault(app: &App) -> View<'_> {
         .filter(|secret| app.shows(&secret.project_id));
     let entries = shown.map(|secret| {
         let detail = format!(
-            "{} - {}",
+            "{} · {}",
             secret.project_id,
             local_time(&secret.created_utc)
         );
@@ -346,26 +345,17 @@ fn view_vault(app: &App) -> View<'_> {
     let content = list(ui, slot.error.as_ref(), entries.collect(), empty);
     let note = ui.notice(Icon::Lock, Tone::Neutral, say!(ui, "vault-note"));
     let add = add(ui, app.can_operate(), Dialog::Secret);
-    ui.section(
-        Icon::FileKey,
-        say!(ui, "vault"),
-        add,
-        column![note, content].spacing(8),
-    )
-    .into()
+    ui.section(say!(ui, "vault"), add, column![note, content].spacing(8))
+        .into()
 }
 
 fn view_alerts(app: &App) -> View<'_> {
     let ui = app.ui();
     let slot = &app.data.alerts;
     let entries = slot.all().iter().map(|rule| {
-        let (name, unit) = match rule.metric {
-            AlertMetric::CpuPct => (say!(ui, "metric-cpu"), "%"),
-            AlertMetric::ZfsCapacityPct => (say!(ui, "metric-storage"), "%"),
-            AlertMetric::NvmeTempC => (say!(ui, "metric-temperature"), " °C"),
-        };
+        let (name, limit) = crate::notices::measured(ui, rule.metric, rule.threshold);
         let seconds = say!(ui, "for-seconds", count = rule.duration_secs);
-        let detail = format!("{seconds} - {}", rule.project_id);
+        let detail = format!("{seconds} · {}", rule.project_id);
         let mut right = Vec::new();
         if !rule.enabled {
             right.push(ui.badge(say!(ui, "disabled"), Tone::Warn));
@@ -373,22 +363,25 @@ fn view_alerts(app: &App) -> View<'_> {
         if app.can_operate() {
             right.push(trash(ui, Dialog::DeleteAlert(rule.id)));
         }
-        let name = format!("{name} > {}{unit}", rule.threshold);
+        let name = format!("{name} > {limit}");
         ui.entry(Icon::Bell, Tone::Accent, name, detail, right)
     });
     let empty = (Icon::Bell, say!(ui, "alert-rules-empty"));
     let rules = list(ui, slot.error.as_ref(), entries.collect(), empty);
     let add = add(ui, app.can_operate(), Dialog::Alert);
-    let rules = ui.section(Icon::Bell, say!(ui, "alert-rules"), add, rules);
+    let rules = ui.section(say!(ui, "alert-rules"), add, rules);
 
     let energy = &app.data.energy;
     let content = if let Some(known) = &energy.value {
         let watts = known
             .watts
-            .map_or_else(|| "-".to_owned(), |watts| format!("{watts:.0} W"));
+            .map_or_else(|| "–".to_owned(), |watts| format!("{watts:.0} W"));
         let mut facts = vec![
             (say!(ui, "power-now"), watts),
-            (say!(ui, "energy-used"), format!("{:.1} kWh", known.kwh)),
+            (
+                say!(ui, "energy-used"),
+                format!("{} kWh", ui.decimal(known.kwh, 1)),
+            ),
             (
                 say!(ui, "since"),
                 known.since.format("%d.%m.%Y").to_string(),
@@ -398,9 +391,9 @@ fn view_alerts(app: &App) -> View<'_> {
             let cost = known.cost.unwrap_or(0.0);
             facts.push((
                 say!(ui, "energy-cost"),
-                format!("{cost:.2} {}", price.currency),
+                format!("{} {}", ui.decimal(cost, 2), price.currency),
             ));
-            let price = format!("{} {} / kWh", price.per_kwh, price.currency);
+            let price = format!("{} {} / kWh", ui.decimal(price.per_kwh, 2), price.currency);
             facts.push((say!(ui, "energy-price"), price));
         }
         ui.facts(facts)
@@ -419,12 +412,12 @@ fn view_alerts(app: &App) -> View<'_> {
         Kind::Secondary,
         price,
     );
-    let energy = ui.section(Icon::Leaf, say!(ui, "energy"), price, content);
+    let energy = ui.section(say!(ui, "energy"), price, content);
     row![
         column![rules].width(Length::FillPortion(3)),
         column![energy].width(Length::FillPortion(2)),
     ]
-    .spacing(14)
+    .spacing(GAP)
     .into()
 }
 
@@ -445,14 +438,14 @@ fn view_schedules(app: &App) -> View<'_> {
             "power_on_node" => say!(ui, "do-power-on"),
             other => other.to_owned(),
         };
-        let mut detail = format!("{what} - {}", schedule.calendar);
+        let mut detail = format!("{what} · {}", schedule.calendar);
         if let Some(next) = &schedule.next_run_local {
             let next = say!(ui, "next-run", time = local_time(next));
-            detail = format!("{detail} - {next}");
+            detail = format!("{detail} · {next}");
         }
         let mut tone = Tone::Accent;
         if let Some(error) = &schedule.last_error {
-            detail = format!("{detail} - {error}");
+            detail = format!("{detail} · {error}");
             tone = Tone::Err;
         }
         let mut right = Vec::new();
@@ -479,8 +472,7 @@ fn view_schedules(app: &App) -> View<'_> {
     let empty = (Icon::Calendar, say!(ui, "schedules-empty"));
     let content = list(ui, slot.error.as_ref(), entries.collect(), empty);
     let add = add(ui, app.can_operate(), Dialog::Schedule);
-    ui.section(Icon::Calendar, say!(ui, "schedules"), add, content)
-        .into()
+    ui.section(say!(ui, "schedules"), add, content).into()
 }
 
 /// Which host the lists below are about.
@@ -521,22 +513,22 @@ fn view_images(app: &App) -> View<'_> {
         Kind::Primary,
         upload,
     );
-    let files = ui.section(Icon::Library, say!(ui, "library"), upload, files);
+    let files = ui.section(say!(ui, "library"), upload, files);
 
     let slot = &app.data.catalog;
     let entries = slot.all().iter().map(|item| view_offer(app, item));
     let empty = (Icon::Download, say!(ui, "catalog-empty"));
     let offers = list(ui, slot.error.as_ref(), entries.collect(), empty);
-    let offers = ui.section(Icon::Download, say!(ui, "catalog"), nothing(), offers);
+    let offers = ui.section(say!(ui, "catalog"), nothing(), offers);
     column![
         view_host_choice(app),
         row![
             column![files].width(Length::FillPortion(1)),
             column![offers].width(Length::FillPortion(1)),
         ]
-        .spacing(14),
+        .spacing(GAP),
     ]
-    .spacing(14)
+    .spacing(GAP)
     .into()
 }
 
@@ -545,11 +537,11 @@ fn view_file<'a>(app: &'a App, item: &'a LibraryItem) -> View<'a> {
     let (icon, kind) = match item.kind.as_str() {
         "iso" => (Icon::Disc3, "ISO".to_owned()),
         "image" => (Icon::HardDrive, say!(ui, "file-image")),
-        "container_template" => (Icon::Box, say!(ui, "file-template")),
+        "container_template" => (Icon::Container, say!(ui, "file-template")),
         "container_image" => (Icon::Container, say!(ui, "file-container-image")),
         other => (Icon::Library, other.to_owned()),
     };
-    let detail = format!("{kind} - {}", bytes(item.size_bytes));
+    let detail = format!("{kind} · {}", ui.bytes(item.size_bytes));
     let mut right = Vec::new();
     if app.is_admin() {
         right.push(trash(
@@ -563,8 +555,8 @@ fn view_file<'a>(app: &'a App, item: &'a LibraryItem) -> View<'a> {
 fn view_offer<'a>(app: &'a App, item: &'a CatalogItem) -> View<'a> {
     let ui = app.ui();
     let digest = item.sha256.get(..16).unwrap_or(&item.sha256);
-    let size = bytes(item.size_bytes);
-    let detail = format!("{} - {size} - SHA-256 {digest}", item.arch);
+    let size = ui.bytes(item.size_bytes);
+    let detail = format!("{} · {size} · SHA-256 {digest}", item.arch);
     let right = if item.in_library {
         ui.badge(say!(ui, "in-library"), Tone::Ok)
     } else {
@@ -578,7 +570,7 @@ fn view_offer<'a>(app: &'a App, item: &'a CatalogItem) -> View<'a> {
     };
     let name = format!("{} {}", item.name, item.version);
     let icon = if item.kind == "container_template" {
-        Icon::Box
+        Icon::Container
     } else {
         Icon::HardDrive
     };
@@ -593,14 +585,14 @@ fn view_hosts(app: &App) -> View<'_> {
         .iter()
         .flat_map(|health| &health.disks)
         .map(|disk| {
-            let mut detail = format!("{} - {}", disk.device, bytes(disk.capacity_bytes));
+            let mut detail = format!("{} · {}", disk.device, ui.bytes(disk.capacity_bytes));
             if let Some(degrees) = disk.temperature_c {
-                detail = format!("{detail} - {degrees} °C");
+                detail = format!("{detail} · {degrees} °C");
             }
             let (tone, state) = match (disk.failing, disk.remaining_pct) {
                 (true, _) => (Tone::Err, say!(ui, "disk-failing")),
-                (false, Some(left)) if left < 20 => (Tone::Warn, format!("{left}%")),
-                (false, Some(left)) => (Tone::Ok, format!("{left}%")),
+                (false, Some(left)) if left < 20 => (Tone::Warn, ui.percent(f32::from(left))),
+                (false, Some(left)) => (Tone::Ok, ui.percent(f32::from(left))),
                 (false, None) => (Tone::Ok, say!(ui, "disk-healthy")),
             };
             let right = vec![ui.badge(state, tone)];
@@ -611,20 +603,17 @@ fn view_hosts(app: &App) -> View<'_> {
     let state = slot.value.as_ref().map(|health| {
         let watts = health
             .watts
-            .map_or_else(String::new, |watts| format!(" - {watts:.0} W"));
-        ui.small(format!("S.M.A.R.T. {}%{watts}", health.score))
-            .into()
+            .map_or_else(String::new, |watts| format!(" · {watts:.0} W"));
+        {
+            let score = ui.percent(f32::from(health.score));
+            ui.small(format!("SMART {score}{watts}")).into()
+        }
     });
-    let disks = ui.section(
-        Icon::HardDrive,
-        say!(ui, "disks"),
-        state.unwrap_or_else(nothing),
-        disks,
-    );
+    let disks = ui.section(say!(ui, "disks"), state.unwrap_or_else(nothing), disks);
 
     let pools = app.data.pools.all().iter().map(|pool| {
         let used = pool.total_bytes.saturating_sub(pool.available_bytes);
-        let detail = format!("{} / {}", bytes(used), bytes(pool.total_bytes));
+        let detail = format!("{} / {}", ui.bytes(used), ui.bytes(pool.total_bytes));
         let share = crate::ui::share(used as f64, pool.total_bytes as f64);
         let mut right = vec![ui.bar(share, 110)];
         if pool.shared {
@@ -635,7 +624,7 @@ fn view_hosts(app: &App) -> View<'_> {
     });
     let empty = (Icon::Database, say!(ui, "pools-empty"));
     let pools = list(ui, app.data.pools.error.as_ref(), pools.collect(), empty);
-    let pools = ui.section(Icon::Database, say!(ui, "storage-pools"), nothing(), pools);
+    let pools = ui.section(say!(ui, "storage-pools"), nothing(), pools);
 
     let slot = &app.data.environments;
     let entries = slot
@@ -646,25 +635,25 @@ fn view_hosts(app: &App) -> View<'_> {
     let environments = list(ui, slot.error.as_ref(), entries.collect(), empty);
     let add = add(ui, slot.error.is_none(), Dialog::BootEnvironment);
     let title = say!(ui, "boot-environments");
-    let environments = ui.section(Icon::History, title, add, environments);
+    let environments = ui.section(title, add, environments);
 
     let backup = Message::Ask(Dialog::ConfigBackup);
-    let backup = ui.primary(Icon::Download, say!(ui, "config-backup"), backup);
+    let backup = ui.secondary(Icon::Download, say!(ui, "download"), backup);
     let note = ui.body(say!(ui, "config-backup-about"));
-    let config = ui.section(Icon::Save, say!(ui, "config-backup"), backup, note);
+    let config = ui.section(say!(ui, "config-backup"), backup, note);
     column![
         view_host_choice(app),
         row![
             column![disks, pools]
-                .spacing(14)
+                .spacing(GAP)
                 .width(Length::FillPortion(1)),
             column![environments, config]
-                .spacing(14)
+                .spacing(GAP)
                 .width(Length::FillPortion(1)),
         ]
-        .spacing(14),
+        .spacing(GAP),
     ]
-    .spacing(14)
+    .spacing(GAP)
     .into()
 }
 
@@ -708,6 +697,6 @@ fn view_environment<'a>(app: &'a App, environment: &'a BootEnvironment) -> View<
     } else {
         Tone::Neutral
     };
-    let detail = bytes(environment.used_bytes);
+    let detail = ui.bytes(environment.used_bytes);
     ui.entry(Icon::History, tone, name.to_owned(), detail, right)
 }

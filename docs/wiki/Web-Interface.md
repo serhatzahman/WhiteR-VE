@@ -73,9 +73,11 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 - **Network**: bridges, WireGuard, Tailscale, published services, and access tokens.
 - **Settings**: look, language, password, second factor, and projects.
 
+![Topology in the browser](images/en/web-topology.webp)
+
 <table><tr>
 <td width="40%" align="center"><img src="images/en/web-create.webp" alt="Creating a workload"><br><sub>Creating a workload</sub></td>
-<td width="40%" align="center"><img src="images/en/web-console.webp" alt="Shell of a container"><br><sub>Shell of a container</sub></td>
+<td width="40%" align="center"><img src="images/en/web-console.webp" alt="Serial console of a virtual machine"><br><sub>Serial console of a virtual machine</sub></td>
 <td width="20%" align="center"><img src="images/en/web-phone.webp" alt="On a phone"><br><sub>On a phone</sub></td>
 </tr></table>
 

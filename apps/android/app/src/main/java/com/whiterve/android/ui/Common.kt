@@ -2,7 +2,9 @@ package com.whiterve.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -18,13 +20,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.whiterve.android.AppModel
 import com.whiterve.android.R
+import com.whiterve.android.bridge.Host
 import com.whiterve.android.bridge.Kind
+import com.whiterve.android.bridge.NetworkItem
+import com.whiterve.android.bridge.NetworkLink
 import com.whiterve.android.bridge.Status
 import com.whiterve.android.bridge.WorkloadItem
 import com.whiterve.android.data.Session
@@ -47,8 +53,48 @@ val WorkloadItem.icon
     get() = when (kind) {
         Kind.VM -> R.drawable.ic_monitor
         Kind.CONTAINER -> R.drawable.ic_container
-        Kind.STACK -> R.drawable.ic_box
+        Kind.STACK -> R.drawable.ic_layers
     }
+
+/** What it is made of, the same everywhere. */
+val Kind.short
+    get() = when (this) {
+        Kind.VM -> "KVM"
+        Kind.CONTAINER -> "LXC"
+        Kind.STACK -> "OCI"
+    }
+
+/** What someone looks for, without its name. */
+val WorkloadItem.about get() = listOf(vmid, kind.short, project, host).joinToString(" · ")
+
+/** Share of its processors, or `null` while nothing is measured. The server counts in percent of one. */
+fun Session.cpuShare(workload: WorkloadItem): Float? {
+    val used = usage[workload.vmid]?.takeIf { workload.isRunning } ?: return null
+    // The emulation of devices comes on top.
+    return (used.cpuPct / 100 / workload.vcpus.toInt().coerceAtLeast(1)).coerceAtMost(1f)
+}
+
+fun Session.memoryUsed(workload: WorkloadItem): Long? = usage[workload.vmid]?.takeIf { workload.isRunning }?.memory?.toLong()
+
+/** What the cluster knows without asking the guest. */
+fun Session.addressesOf(workload: WorkloadItem): List<String> {
+    val leases = networks.value.orEmpty().flatMap { it.leases }.filter { it.vmid == workload.vmid }
+    return (listOfNotNull(workload.address) + leases.map { it.address }).distinct()
+}
+
+@Composable
+fun condition(host: Host): Pair<String, Color> {
+    val colors = WhiteR.colors
+    val (text, color) = when {
+        host.standby -> R.string.host_standby to colors.muted
+        !host.online -> R.string.host_offline to colors.err
+        host.maintenance -> R.string.host_maintenance to colors.warn
+        else -> R.string.host_online to colors.ok
+    }
+    return stringResource(text) to color
+}
+
+val Host.memoryShare get() = if (memoryTotal > 0uL) memoryUsed.toFloat() / memoryTotal.toFloat() else 0f
 
 fun color(status: Status, colors: Tokens): Color = when (status) {
     Status.RUNNING -> colors.ok
@@ -102,12 +148,13 @@ fun Refreshed(session: Session, topics: Set<Topic>, content: LazyListScope.() ->
             session.refresh(topics)
             isBusy = false
         }
-    }) {
+    }, Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            // Lines stay readable on a tablet.
+            Modifier.fillMaxHeight().widthIn(max = 720.dp),
             list,
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
     }
@@ -166,3 +213,16 @@ fun AppModel.guestKeyboard() = if (preferences.value.hasTurkishGuests) {
 /** The best way to look at something: VMs have a screen, and everything else has a shell. */
 fun AppModel.openBest(session: Session, workload: WorkloadItem) =
     if (workload.isVm) openScreen(session, workload) else openShell(session, workload)
+
+/** What a network does for its workloads. */
+val NetworkItem.badges
+    get() = listOfNotNull("NAT".takeIf { hasNat }, "DHCP".takeIf { hasDhcp }, "VLAN".takeIf { isVlanAware })
+
+/** What a network is connected to. */
+@Composable
+fun describe(link: NetworkLink): String = when (link) {
+    is NetworkLink.Internal -> stringResource(R.string.link_internal)
+    is NetworkLink.Uplink -> stringResource(R.string.link_uplink, link.card)
+    is NetworkLink.Vlan -> stringResource(R.string.link_vlan, link.card, link.number.toInt())
+    is NetworkLink.Vxlan -> stringResource(R.string.link_vxlan, link.number.toInt())
+}

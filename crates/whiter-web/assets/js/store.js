@@ -38,8 +38,9 @@ export const data = {};
 export const errors = {};
 /** Latest measurements by the number of a workload. */
 export const usage = new Map();
-/** Measurements since the page was opened. */
+/** Measurements since the page was opened: of all hosts, and by the number of a workload. */
 export const live = [];
+export const liveOf = new Map();
 export const link = { state: 'connecting' };
 /** Which project all views are about. Empty means all of them. */
 export const scope = { project: '' };
@@ -108,7 +109,14 @@ function loadSoon(...topics) {
 }
 
 export const nodes = () => data.cluster?.nodes ?? [];
+/** Those of the project that has been chosen. */
+export const inScope = () => (data.workloads ?? []).filter((one) => !scope.project || one.project_id === scope.project);
 export const workload = (vmid) => (data.workloads ?? []).find((one) => one.vmid === Number(vmid));
+
+function keep(points, point) {
+  points.push(point);
+  points.splice(0, Math.max(0, points.length - LIVE_POINTS));
+}
 
 function receive(event) {
   switch (event.type) {
@@ -118,14 +126,18 @@ function receive(event) {
         data.cluster.nodes = event.nodes.map((node) => ({ ...known.get(node.name), ...node }));
       }
       usage.clear();
-      for (const one of event.usage ?? []) usage.set(one.vmid, one);
+      const at = Date.parse(event.timestamp_utc);
+      for (const one of event.usage ?? []) {
+        usage.set(one.vmid, one);
+        if (!liveOf.has(one.vmid)) liveOf.set(one.vmid, []);
+        keep(liveOf.get(one.vmid), { at, cpu: one.cpu_pct, memory: one.memory_mib });
+      }
       const count = Math.max(1, event.nodes.length);
-      live.push({
-        at: Date.parse(event.timestamp_utc),
+      keep(live, {
+        at,
         cpu: event.nodes.reduce((sum, node) => sum + node.cpu_usage_pct, 0) / count,
         disk: event.nodes.reduce((sum, node) => sum + (node.disk_iops ?? 0), 0),
       });
-      live.splice(0, Math.max(0, live.length - LIVE_POINTS));
       changed();
       break;
     }
@@ -208,6 +220,7 @@ export function end() {
   for (const known of [data, errors]) for (const topic of Object.keys(known)) delete known[topic];
   usage.clear();
   live.splice(0);
+  liveOf.clear();
   link.state = 'connecting';
   scope.project = '';
 }
