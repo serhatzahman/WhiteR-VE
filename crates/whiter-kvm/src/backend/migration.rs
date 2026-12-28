@@ -171,6 +171,14 @@ impl QmpSession<'_> {
         Ok(())
     }
 
+    /// Since version 10.1 QEMU takes the clipboard along, and crashes if it has been replaced before.
+    /// Older versions refuse to move while they share one.
+    async fn takes_clipboard_along(&mut self) -> CoreResult<bool> {
+        let version = self.query("query-version").await?;
+        let part = |name| version.get("qemu")?.get(name)?.as_u64();
+        Ok((part("major"), part("minor")) >= (Some(10), Some(1)))
+    }
+
     async fn set_migration_options(&mut self) -> CoreResult<()> {
         let capabilities = ["pause-before-switchover", "auto-converge", "return-path"];
         let capabilities = capabilities.map(|name| {
@@ -709,8 +717,9 @@ async fn copy_memory(vm: &Vm, relay: &Relay, progress: &Progress) -> CoreResult<
     {
         let mut qmp = vm.qmp().await?;
         qmp.set_migration_options().await?;
-        // QEMU before 10.1 refuses to move while it shares one.
-        qmp.share_clipboard(false).await?;
+        if !qmp.takes_clipboard_along().await? {
+            qmp.share_clipboard(false).await?;
+        }
         let uri = format!("unix:{}", path_text(relay.socket())?);
         qmp.command("migrate", object([("uri", Value::from(uri))]))
             .await?;
