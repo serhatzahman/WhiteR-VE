@@ -178,7 +178,7 @@ private fun ResourcesCard(model: AppModel, session: Session, workload: WorkloadI
     val total = workload.memory.toLong().coerceAtLeast(1)
     if (cpu != null && used != null) {
         Column(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(14.dp)) {
-            Measure(stringResource(R.string.kpi_cpu), "${formatPercent(cpu * 100)} \u00B7 ${workload.vcpus} vCPU", cpu)
+            Measure(stringResource(R.string.kpi_cpu), "${formatPercent(cpu * 100)}, ${workload.vcpus} vCPU", cpu)
             Measure(stringResource(R.string.memory), "${formatBytes(used)} / ${formatBytes(total)}", used.toFloat() / total)
         }
     } else {
@@ -187,7 +187,7 @@ private fun ResourcesCard(model: AppModel, session: Session, workload: WorkloadI
     }
     workload.disks.forEachIndexed { index, disk ->
         val name = stringResource(R.string.disk) + if (workload.disks.size > 1) " ${index + 1}" else ""
-        val about = "${formatBytes(disk.size.toLong())} \u00B7 ${disk.pool}"
+        val about = "${formatBytes(disk.size.toLong())}, ${disk.pool}"
         if (canGrow) {
             Entry(name, detail = about) {
                 Secondary(stringResource(R.string.grow), icon = R.drawable.ic_hard_drive) { growing = disk.id }
@@ -266,7 +266,7 @@ private fun AuditCard(details: WorkloadDetails?) = Card(title = stringResource(R
             "denied", "rejected" -> R.string.outcome_denied
             else -> R.string.outcome_failed
         }
-        Entry(entry.action, detail = "$who \u00B7 ${formatTime(entry.timeUtc)}") {
+        Entry(entry.action, detail = "$who, ${formatTime(entry.timeUtc)}") {
             failure?.let { Condition(stringResource(it), WhiteR.colors.err) }
         }
     }
@@ -280,9 +280,9 @@ fun PointEntry(model: AppModel, session: Session, set: BackupSet, point: Restore
     val until = point.protectedUntilUtc?.let { stringResource(R.string.protected_until, formatTime(it)) }
     val time = formatTime(point.takenUtc)
     val facts = if (title == null) {
-        listOfNotNull(set.repository, formatBytes(point.diskBytes.toLong()), until).joinToString(" \u00B7 ")
+        listOfNotNull(set.repository, formatBytes(point.diskBytes.toLong()), until).joinToString()
     } else {
-        "$time\n${stringResource(R.string.points, set.points.size)} \u00B7 ${formatBytes(set.storedBytes.toLong())}"
+        "$time\n${stringResource(R.string.points, set.points.size)}, ${formatBytes(set.storedBytes.toLong())}"
     }
     Entry(title ?: time, detail = facts) {
         if (session.canOperate) {

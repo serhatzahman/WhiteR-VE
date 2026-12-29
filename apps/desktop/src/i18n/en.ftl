@@ -162,6 +162,7 @@ close = Close
 cluster = Cluster
 cluster-addresses = Addresses of the hosts
 cluster-forget = Forget this cluster
+cluster-named = Cluster { $name }
 cluster-new = New cluster
 cluster-problem = The cluster needs attention
 config-backup = Save host settings
@@ -260,6 +261,7 @@ flow-accepted = Allowed
 flow-dropped = Blocked
 flow-in = In
 flow-out = Out
+fold = Hide the workloads
 for-seconds = for { $count } seconds
 forecast-full = Full in about { $days ->
         [one] { $days } day
@@ -284,8 +286,13 @@ history-empty = Nothing has been recorded for this time yet
 host = Host
 host-address = Address of the host in this network
 host-address-hint = With the size of the network, such as 10.10.0.1/24
+host-empty = No workloads on this host
 host-name = Host name
 hosts = Hosts
+hosts-count = { $count ->
+        [one] { $count } host
+       *[other] { $count } hosts
+    }
 images = Images
 immutable = Immutable
 immutable-hint = The file system itself refuses to delete protected backups
@@ -346,6 +353,7 @@ keys-palette = Search everything
 keys-screen-fullscreen = Full screen for a remote screen
 keys-tabs = Go to a tab
 keys-terminal-fullscreen = Full screen for a shell
+kind = Kind
 labels = Tags and notes
 language = Language
 last-backup = Last backup
@@ -392,15 +400,24 @@ map-clear = Clear the selection
 map-devices = Devices: { $count }
 map-flows = { $accepted } allowed, { $dropped } blocked
 map-hint = Choose a workload, a network, or a host to see how it is connected
+map-isolated-about = No connection to the outside
+map-management = Management
+map-management-about = Through the VPN only
 map-more = { $count } more
 map-nothing-chosen = Details of what you choose appear here
 map-other-hosts = Between hosts
 map-outside = Outside
 map-problem = Problem
+map-shared-about = Shares the address of the host
+map-tunnel = Tunnel
+map-web-ui = Web interface
 mcp-note = Tokens with MCP can be given to an AI assistant. Dangerous actions still need your approval.
 measurements = Measurements
 memory = Memory
+memory-free = { $size } free
 memory-most = Up to { $most } without a restart
+memory-others = System and others
+memory-system = System
 metric = Measured value
 metric-cpu = CPU usage
 metric-storage = Used storage
@@ -459,6 +476,7 @@ notice-storage-lost = { $host }: storage pool { $name } is not available
 notice-test-failed = Backup of { $name } did not pass its test
 notice-update-undone = The update of { $name } did not work and was taken back
 notice-workload-down = { $name } should run, but has stopped
+number = No.
 optional = Optional
 outcome-denied = Denied
 outcome-failed = Failed
@@ -583,7 +601,6 @@ routes = Published services
 routes-empty = No service is published
 run-now = Run now
 running-of = { $running } / { $all } running
-running-workloads = Running workloads
 s3-access = Access key
 s3-bucket = Bucket
 s3-bucket-hint = It has to exist already
@@ -741,7 +758,6 @@ stop-force = Pull the plug
 stop-graceful = Shut down
 stop-hint = Without a shutdown the guest can lose data
 stop-way = How
-storage = Storage
 storage-pool = Storage pool
 storage-pools = Storage pools
 stored-size = { $size } stored
@@ -790,6 +806,7 @@ traffic-empty = Connections appear here as soon as they are made
 tunnel-add = New tunnel
 tunnel-note = The private key is created on the host and never leaves it
 tunnels-empty = No tunnels yet
+unfold = Show the workloads
 unisolate = End isolation and switch off
 update = Updates
 update-available = Version { $version } is available
@@ -850,18 +867,48 @@ valid-until = valid until { $time }
 vault = Vault
 vault-note = Secrets are stored encrypted and are never shown again
 vcpus = vCPUs
+verdict-calm = { $running ->
+        [one] { $running } workload is
+       *[other] { $running } workloads are
+    } running, nothing needs you
+verdict-waiting = { $running ->
+        [one] { $running } workload is
+       *[other] { $running } workloads are
+    } running, { $waiting ->
+        [one] { $waiting } thing needs
+       *[other] { $waiting } things need
+    } you
 vlan-aware = Several VLANs
 vlan-hint = Empty for none
 vmid = Number
 vtpm = Virtual TPM 2.0
 vxlan-local = Address of this host
 vxlan-peers = Addresses of the other hosts
+wait-host = { $host } cannot be reached
+wait-host-about = The state of its workloads is unknown.
+wait-pool-filling = Pool { $name } will be full in about { $days ->
+        [one] { $days } day
+       *[other] { $days } days
+    }
+wait-pool-lost = Storage pool { $name } cannot be reached
+wait-pool-lost-about = The disks on it cannot be used.
+wait-pool-today = Pool { $name } will be full within a day
+wait-pool-used = { $amount } in use
+wait-update-about = It can be updated on the Apps page.
+wait-workload-error = { $name } has failed
+wait-workload-error-about = Look at its details, then start it again.
+wait-workload-isolated = { $name } is isolated from the network
+wait-workload-isolated-about = Lift the isolation once it has been examined.
 watts-unknown = Power unknown
 windows-empty = No console is open
 windows-open = Open windows
 workload = Workload
 workload-gone = This workload does not exist. It may have been deleted.
 workloads = Workloads
+workloads-count = { $count ->
+        [one] { $count } workload
+       *[other] { $count } workloads
+    }
 workloads-empty = No workloads yet
 yes = Yes
 zoom = Size of everything

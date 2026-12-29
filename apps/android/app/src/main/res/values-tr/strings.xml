@@ -71,8 +71,6 @@
     <string name="asks_backup_forget">Yedek deposunu unut</string>
     <string name="kpi_workloads">Çalışan</string>
     <string name="kpi_memory">Bellek</string>
-    <string name="kpi_storage">Depolama</string>
-    <string name="running_workloads">Çalışan iş yükü</string>
     <string name="kpi_isolated">Yalıtılan: %1$d</string>
     <string name="kpi_of_hosts">Çevrimiçi sunucu: %1$d / %2$d</string>
     <string name="problems">Küme ilgi bekliyor</string>
@@ -435,7 +433,6 @@
     <string name="release_note">İş yükü kapanır. Yeniden başlattığınızda ağ bağlantısı geri gelir, bu yüzden önce temiz olduğundan emin olun.</string>
     <string name="topology">Topoloji</string>
     <string name="topology_hint">Yolunu görmek için bir iş yükü, ağ veya sunucu seçin</string>
-    <string name="map_outside">Dış bağlantılar</string>
     <string name="map_through_host">Sunucu üzerinden</string>
     <string name="map_more">%1$d iş yükü daha</string>
     <string name="map_devices">Cihaz: %1$d</string>
@@ -466,7 +463,7 @@
     <string name="assistants">MCP ve anahtarlar</string>
     <string name="assistants_access">Asistanların erişimi</string>
     <string name="tokens_other">Diğer anahtarlar</string>
-    <string name="menu_topology">Neyin neye bağlı olduğunu gösteren harita</string>
+    <string name="menu_network">Ağlar, tüneller ve Tailscale</string>
     <string name="menu_hosts">Bakım, güncelleme, güç ve diskler</string>
     <string name="menu_assistants">Yapay zekâ asistanlarının erişimi ve onaylar</string>
     <string name="menu_settings">Hesap, görünüm, güvenlik, bildirimler ve e-posta</string>
@@ -640,4 +637,38 @@
     <string name="apps_newer">Yeni sürümü olanlar: %1$s</string>
     <string name="apps_update_safe">Çalışmazsa kendiliğinden geri dön</string>
     <string name="apps_update_safe_hint">Güncellemeden önce anlık görüntü alınır. Servisler üç dakika içinde ayağa kalkmazsa eski hâline döner; o dakikalarda yazılanlar kaybolur.</string>
+    <plurals name="verdict_running">
+        <item quantity="one">%1$d iş yükü çalışıyor</item>
+        <item quantity="other">%1$d iş yükü çalışıyor</item>
+    </plurals>
+    <string name="verdict_calm">Sizi bekleyen bir şey yok</string>
+    <plurals name="verdict_waiting">
+        <item quantity="one">%1$d şey sizi bekliyor</item>
+        <item quantity="other">%1$d şey sizi bekliyor</item>
+    </plurals>
+    <string name="wait_host">%1$s sunucusuna ulaşılamıyor</string>
+    <string name="wait_host_about">Üzerindeki iş yüklerinin durumu bilinmiyor.</string>
+    <string name="wait_workload_error">%1$s hata verdi</string>
+    <string name="wait_workload_error_about">Ayrıntılarına bakıp yeniden başlatabilirsiniz.</string>
+    <string name="wait_workload_isolated">%1$s ağdan yalıtıldı</string>
+    <string name="wait_workload_isolated_about">İncelendikten sonra yalıtımı kaldırabilirsiniz.</string>
+    <string name="wait_pool_lost">%1$s depolama havuzuna ulaşılamıyor</string>
+    <string name="wait_pool_lost_about">Üzerindeki diskler kullanılamıyor.</string>
+    <string name="wait_pool_today">%1$s havuzu bir gün içinde dolacak</string>
+    <plurals name="wait_pool_filling">
+        <item quantity="one">%1$s havuzu yaklaşık %2$d gün içinde dolacak</item>
+        <item quantity="other">%1$s havuzu yaklaşık %2$d gün içinde dolacak</item>
+    </plurals>
+    <string name="wait_pool_used">%1$s dolu</string>
+    <string name="wait_update_about">Uygulamalar sayfasından güncelleyebilirsiniz.</string>
+    <string name="host_empty">Bu sunucuda iş yükü yok</string>
+    <string name="memory_system">Sistem</string>
+    <string name="memory_others">Sistem ve diğerleri</string>
+    <string name="memory_free">%1$s boş</string>
+    <string name="map_shared_about">Sunucunun adresini paylaşır</string>
+    <string name="map_isolated_about">Dışarıya bağlantısı yok</string>
+    <string name="map_management">Yönetim</string>
+    <string name="map_management_about">Yalnızca VPN üzerinden</string>
+    <string name="map_web_ui">Web arayüzü</string>
+    <string name="map_tunnel">Tünel</string>
 </resources>

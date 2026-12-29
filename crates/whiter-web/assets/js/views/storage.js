@@ -116,10 +116,10 @@ function files() {
   return [
     heading(t('in-library'), session.isAdmin && button(t('upload'), add, { symbol: 'upload' })),
     h('p', { class: 'note' }, t('web-files-note')),
-    list(stored.map((file) => row(file.name, [[t(KINDS[file.kind]), file.size_bytes && bytes(file.size_bytes)].filter(Boolean).join(' · ')], session.isAdmin && removal(file.name, ['library', file.kind, file.name], ['library']))), nothing('library', 'library-empty')),
+    list(stored.map((file) => row(file.name, [[t(KINDS[file.kind]), file.size_bytes && bytes(file.size_bytes)].filter(Boolean).join(', ')], session.isAdmin && removal(file.name, ['library', file.kind, file.name], ['library']))), nothing('library', 'library-empty')),
     heading(t('catalog')),
     h('p', { class: 'note' }, t('catalog-hint')),
-    list(offers.map((entry) => row(`${entry.name} ${entry.version}`, [`${t(KINDS[entry.kind] ?? 'file')} · ${bytes(entry.size_bytes)}`], session.isAdmin && button(t('download'), () => download(entry)))), nothing('catalog', 'web-catalog-done')),
+    list(offers.map((entry) => row(`${entry.name} ${entry.version}`, [`${t(KINDS[entry.kind] ?? 'file')}, ${bytes(entry.size_bytes)}`], session.isAdmin && button(t('download'), () => download(entry)))), nothing('catalog', 'web-catalog-done')),
   ];
 }
 
@@ -185,8 +185,8 @@ function shareRow(share) {
   const links = users.flatMap((one, at) => [at > 0 && ', ', h('a', { href: address('workload', one.vmid) }, one.name)]);
   const people = share.accounts.length ? `${share.accounts.join(', ')}${share.read_only ? ` (${t('role-read-only')})` : ''}` : t('share-no-accounts');
   return row(titled(share.accounts.length ? 'ok' : 'muted', share.name, t(share.accounts.length ? 'share-is-drive' : 'share-internal')), [
-    [share.path, share.project_id, nodes().length > 1 && share.node].filter(Boolean).join(' · '),
-    share.accounts.length > 0 && h('div', { class: 'detail' }, h('span', { class: 'mono' }, driveOf(share)), ` · ${people}`),
+    [share.path, share.project_id, nodes().length > 1 && share.node].filter(Boolean).join(', '),
+    share.accounts.length > 0 && h('div', { class: 'detail' }, h('span', { class: 'mono' }, driveOf(share)), `, ${people}`),
     links.length > 0 && h('div', { class: 'detail' }, `${t('share-used-by')}: `, links),
   ], session.isAdmin && button(t('edit'), () => editShare(share)),
   session.isAdmin && menu(`${t('web-more')}: ${share.name}`, () => [

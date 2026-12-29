@@ -10,17 +10,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
@@ -44,9 +45,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.whiterve.android.AppModel
@@ -62,15 +63,15 @@ import com.whiterve.android.ui.Card
 import com.whiterve.android.ui.Condition
 import com.whiterve.android.ui.Dot
 import com.whiterve.android.ui.Fact
+import com.whiterve.android.ui.Line
 import com.whiterve.android.ui.Measure
-import com.whiterve.android.ui.Meter
 import com.whiterve.android.ui.Muted
 import com.whiterve.android.ui.Number
+import com.whiterve.android.ui.PageHead
 import com.whiterve.android.ui.Picture
 import com.whiterve.android.ui.Refreshed
 import com.whiterve.android.ui.Search
 import com.whiterve.android.ui.Secondary
-import com.whiterve.android.ui.SubpageHead
 import com.whiterve.android.ui.Tool
 import com.whiterve.android.ui.Trouble
 import com.whiterve.android.ui.WorkloadMenu
@@ -107,9 +108,9 @@ private class Scene(
     fun isLit(key: Key) = lit == null || key in lit
 }
 
-/** Who is connected to whom. */
+/** Who is connected to whom: one lane for each network, with the hosts below it and their workloads. */
 @Composable
-fun TopologyPage(model: AppModel, session: Session, onBack: () -> Unit) {
+fun TopologyPage(model: AppModel, session: Session) {
     var key by rememberSaveable { mutableStateOf<Key?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     val survey = Survey(
@@ -133,7 +134,7 @@ fun TopologyPage(model: AppModel, session: Session, onBack: () -> Unit) {
     Column {
         Box(Modifier.weight(1f)) {
             Refreshed(session, Topic.MAP) {
-                item(key = "head") { SubpageHead(stringResource(R.string.topology), stringResource(R.string.topology_hint), onBack) }
+                item(key = "head") { PageHead(stringResource(R.string.topology), stringResource(R.string.topology_hint)) }
                 item(key = "search") {
                     Search(search) {
                         search = it
@@ -143,45 +144,17 @@ fun TopologyPage(model: AppModel, session: Session, onBack: () -> Unit) {
                 val problems = listOfNotNull(session.state.problem, session.workloads.problem, session.networks.problem).distinct()
                 if (problems.isNotEmpty()) item(key = "problems") { Column { problems.forEach { Trouble(it) } } }
                 if (lit?.isEmpty() == true) item(key = "nothing") { Muted(stringResource(R.string.nothing_found)) }
-                if (survey.ways.isNotEmpty() || survey.cards.isNotEmpty()) {
-                    item(key = "outside") { Group(stringResource(R.string.map_outside)) { Outside(scene) } }
+                if (survey.hosts.isNotEmpty()) item(key = "hosts") { Hosts(scene) }
+                val links = survey.networks.map { Link.Network(it.name) } + Link.Host + Link.Nowhere
+                links.forEach { link ->
+                    val drops = survey.hosts.mapNotNull { spot -> spot.lanes.find { it.first == link }?.let { spot.known.name to it.second } }
+                    // Every network is there. The other two only while something uses them.
+                    if (link is Link.Network || drops.isNotEmpty()) item(key = "lane $link") { Lane(scene, link, drops) }
                 }
-                if (survey.networks.isNotEmpty()) {
-                    item(key = "networks") {
-                        Group(stringResource(R.string.networks), survey.networks.size) { Networks(scene) }
-                    }
-                }
-                item(key = "hosts") { GroupTitle(stringResource(R.string.hosts), survey.hosts.size) }
-                items(survey.hosts.size, key = { "host ${survey.hosts[it].known.name}" }) { HostBox(scene, survey.hosts[it]) }
+                if (survey.ways.isNotEmpty()) item(key = "management") { Management(scene) }
             }
         }
         if (chosen != null) Dock(model, scene, chosen) { key = null }
-    }
-}
-
-@Composable
-private fun Group(title: String, count: Int? = null, content: @Composable ColumnScope.() -> Unit) = Column(
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-) {
-    GroupTitle(title, count)
-    content()
-}
-
-@Composable
-private fun GroupTitle(title: String, count: Int?) = Row(
-    Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) { heading() },
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-) {
-    Text(title, color = WhiteR.colors.muted, style = MaterialTheme.typography.labelMedium)
-    count?.let { Muted(it.toString()) }
-}
-
-/** Two of them beside each other, as high as the higher one. */
-@Composable
-private fun <T> Pairs(all: List<T>, content: @Composable (T, Modifier) -> Unit) = all.chunked(2).forEach { pair ->
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        pair.forEach { content(it, Modifier.weight(1f).fillMaxHeight()) }
-        if (pair.size == 1) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -198,65 +171,8 @@ private fun Modifier.choosable(scene: Scene, key: Key, behind: Color, border: Co
 }
 
 @Composable
-private fun Spot(
-    scene: Scene,
-    key: Key,
-    name: String,
-    modifier: Modifier,
-    border: Color = WhiteR.colors.platinum,
-    dot: Color? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) = Row(
-    modifier
-        .choosable(scene, key, WhiteR.colors.surface, border, MaterialTheme.shapes.large)
-        .heightIn(min = 60.dp)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-    horizontalArrangement = Arrangement.spacedBy(9.dp),
-) {
-    dot?.let { Dot(it, Modifier.padding(top = 6.dp)) }
-    Column {
-        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        content()
-    }
-}
-
-@Composable
-private fun Outside(scene: Scene) = Pairs<Any>(scene.survey.ways + scene.survey.cards) { spot, modifier ->
-    if (spot is WaySpot) {
-        Spot(scene, Key.Way(spot.name), spot.name, modifier) {
-            if (spot.isActive) {
-                Muted(stringResource(R.string.map_devices, spot.devices))
-            } else {
-                Muted(stringResource(R.string.inactive), color = WhiteR.colors.warn)
-            }
-        }
-    }
-    if (spot is CardSpot) {
-        Spot(scene, Key.Card(spot.name), spot.name, modifier) {
-            Muted(stringResource(if (spot.isTunnel) R.string.map_between_hosts else R.string.map_card))
-        }
-    }
-}
-
-@Composable
 private fun Survey.colorOf(network: String) =
     WhiteR.colors.networks.getOrElse(networks.indexOfFirst { it.name == network }) { WhiteR.colors.muted }
-
-@Composable
-private fun Networks(scene: Scene) = Pairs(scene.survey.networks) { spot, modifier ->
-    val colors = WhiteR.colors
-    val color = scene.survey.colorOf(spot.name)
-    val border = if (spot.isBroken) colors.err else color.copy(alpha = 0.55f).compositeOver(colors.surface)
-    Spot(scene, Key.Network(spot.name), spot.name, modifier, border, color) {
-        if (spot.isBroken) {
-            Muted(stringResource(R.string.inactive), color = colors.err)
-        } else {
-            spot.about?.address?.let { Muted(it, lines = 1) }
-            val badges = spot.about?.badges.orEmpty()
-            if (badges.isNotEmpty()) Muted(badges.joinToString(" \u00B7 "))
-        }
-    }
-}
 
 @Composable
 private fun nameOf(link: Link) = when (link) {
@@ -265,99 +181,178 @@ private fun nameOf(link: Link) = when (link) {
     Link.Nowhere -> stringResource(R.string.network_none)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Every host with its load, to choose all that runs on it at once. */
 @Composable
-private fun HostBox(scene: Scene, spot: HostSpot) {
-    val host = spot.known
-    val key = Key.Host(host.name)
-    val (text, color) = condition(host)
-    val isChosen = scene.chosen == key
-    Card(border = if (isChosen) WhiteR.colors.accent else WhiteR.colors.border, padding = PaddingValues(0.dp)) {
-        Column(
+private fun Hosts(scene: Scene) = Card(padding = PaddingValues(0.dp)) {
+    scene.survey.hosts.forEachIndexed { index, spot ->
+        val host = spot.known
+        val key = Key.Host(host.name)
+        val isChosen = scene.chosen == key
+        val (text, color) = condition(host)
+        if (index > 0) Line()
+        Row(
             Modifier
-                .alpha(if (scene.isLit(key)) 1f else FAINT)
+                .fillMaxWidth()
+                .background(if (isChosen) WhiteR.colors.pressed else Color.Transparent)
                 .selectable(isChosen) { scene.onChoose(key) }
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-            Arrangement.spacedBy(10.dp),
+                .alpha(if (scene.isLit(key)) 1f else FAINT)
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                Arrangement.SpaceBetween,
-                Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        host.name,
-                        Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Condition(text, color)
-                }
-                if (host.online) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Load(stringResource(R.string.kpi_cpu), host.cpuPct)
-                        Load(stringResource(R.string.memory), host.memoryShare * 100)
-                    }
-                }
+            Text(
+                host.name,
+                Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Condition(text, color)
+            Spacer(Modifier.weight(1f))
+            if (host.online) {
+                Load(stringResource(R.string.kpi_cpu), host.cpuPct)
+                Load(stringResource(R.string.memory), host.memoryShare * 100)
             }
-            if (host.online) Meter(host.memoryShare)
         }
-        spot.lanes.forEach { (link, workloads) -> Lane(scene, host.name, link, workloads) }
-        if (spot.lanes.isEmpty()) Muted(stringResource(R.string.workloads_empty), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
 private fun Load(name: String, percent: Float) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
     val colors = WhiteR.colors
-    Muted(name)
-    Number(formatPercent(percent), color = if (colors.isHigh(percent / 100)) colors.warn else colors.text, style = MaterialTheme.typography.labelMedium)
+    Text(name, color = colors.muted, style = MaterialTheme.typography.labelSmall)
+    Number(formatPercent(percent), color = if (colors.isHigh(percent / 100)) colors.warn else colors.text, style = MaterialTheme.typography.labelSmall)
 }
 
+/** The name of a lane on its color, as on the desktop. */
 @Composable
-private fun Lane(scene: Scene, host: String, link: Link, all: List<WorkloadItem>) {
-    var isWhole by rememberSaveable(host, link) { mutableStateOf(false) }
-    val isLong = !isWhole && all.size > MANY + SPARE
-    // Nobody has to look for what is chosen.
-    val shown = if (isLong) all.filterIndexed { index, one -> index < MANY || (scene.chosen != null && scene.isLit(one.key)) } else all
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
-        val color = if (link is Link.Network) scene.survey.colorOf(link.name) else WhiteR.colors.muted
-        Badge("${nameOf(link)}  ${all.size}", Modifier.alpha(if (scene.isLit(Key.Lane(host, link))) 1f else FAINT).padding(bottom = 2.dp), color)
-        shown.forEach { Tile(scene, it) }
-        if (shown.size < all.size) {
-            Box(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { isWhole = true }.heightIn(min = 48.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(stringResource(R.string.map_more, all.size - shown.size), style = MaterialTheme.typography.labelLarge) }
+private fun Plate(name: String, color: Color, modifier: Modifier = Modifier) = Text(
+    name,
+    modifier
+        .clip(MaterialTheme.shapes.extraSmall)
+        .background(color.copy(alpha = 0.16f).compositeOver(WhiteR.colors.surface))
+        .heightIn(min = 34.dp)
+        .wrapContentHeight()
+        .padding(horizontal = 10.dp),
+    color = if (color == WhiteR.colors.muted) WhiteR.colors.text else color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+)
+
+/** What leads out of the cluster, or to its other hosts. */
+@Composable
+private fun Way(scene: Scene, key: Key, icon: Int, name: String, about: String, isWrong: Boolean = false) = Row(
+    Modifier
+        .choosable(scene, key, WhiteR.colors.canvas, WhiteR.colors.border, MaterialTheme.shapes.small)
+        .heightIn(min = 44.dp)
+        .padding(start = 10.dp, end = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Picture(icon, Modifier.size(17.dp))
+    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Muted(about, color = if (isWrong) WhiteR.colors.warn else WhiteR.colors.muted, lines = 1)
+}
+
+/** The workloads of one host hang on the line of their network. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Drop(scene: Scene, host: String, link: Link?, color: Color, content: @Composable () -> Unit) = Column(
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    val isLit = link == null || scene.isLit(Key.Lane(host, link)) || scene.isLit(Key.Host(host))
+    Text(host, Modifier.alpha(if (isLit) 1f else FAINT), WhiteR.colors.muted, style = MaterialTheme.typography.labelSmall)
+    FlowRow(
+        Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(color.copy(alpha = if (isLit) 1f else FAINT), Offset.Zero, Size(2.dp.toPx(), size.height)) }
+            .padding(start = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Lane(scene: Scene, link: Link, drops: List<Pair<String, List<WorkloadItem>>>) {
+    val colors = WhiteR.colors
+    val survey = scene.survey
+    val spot = (link as? Link.Network)?.let { one -> survey.networks.find { it.name == one.name } }
+    val color = if (link is Link.Network) survey.colorOf(link.name) else colors.muted
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (link is Link.Network) {
+                    val key = Key.Network(link.name)
+                    val isChosen = scene.chosen == key
+                    Plate(
+                        link.name,
+                        color,
+                        Modifier
+                            .alpha(if (scene.isLit(key)) 1f else FAINT)
+                            .then(if (isChosen) Modifier.border(2.dp, colors.accent, MaterialTheme.shapes.extraSmall) else Modifier)
+                            .selectable(isChosen) { scene.onChoose(key) },
+                    )
+                } else {
+                    Plate(nameOf(link), color)
+                }
+                Column(Modifier.weight(1f)) {
+                    when {
+                        link == Link.Host -> Muted(stringResource(R.string.map_shared_about))
+                        link == Link.Nowhere -> Muted(stringResource(R.string.map_isolated_about))
+                        spot?.isBroken == true -> Muted(stringResource(R.string.inactive), color = colors.err)
+                        else -> {
+                            val facts = listOfNotNull(spot?.about?.address) + spot?.about?.badges.orEmpty()
+                            if (facts.isNotEmpty()) Muted(facts.joinToString(), lines = 2)
+                        }
+                    }
+                }
+            }
+            val cards = if (link is Link.Network) survey.cards.filter { link.name in it.networks } else emptyList()
+            if (cards.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cards.forEach { card ->
+                        val icon = if (card.isTunnel) R.drawable.ic_workflow else R.drawable.ic_plug
+                        Way(scene, Key.Card(card.name), icon, card.name, stringResource(if (card.isTunnel) R.string.map_tunnel else R.string.map_card))
+                    }
+                }
+            }
+            drops.forEach { (host, workloads) -> Drop(scene, host, link, color) { Chips(scene, host, link, workloads) } }
         }
     }
 }
 
 @Composable
-private fun Tile(scene: Scene, workload: WorkloadItem) = Row(
+private fun Chips(scene: Scene, host: String, link: Link, all: List<WorkloadItem>) {
+    var isWhole by rememberSaveable(host, link) { mutableStateOf(false) }
+    val isLong = !isWhole && all.size > MANY + SPARE
+    // Nobody has to look for what is chosen.
+    val shown = if (isLong) all.filterIndexed { index, one -> index < MANY || (scene.chosen != null && scene.isLit(one.key)) } else all
+    shown.forEach { Chip(scene, it) }
+    if (shown.size < all.size) {
+        Box(
+            Modifier.clip(MaterialTheme.shapes.small).clickable { isWhole = true }.heightIn(min = 44.dp).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(stringResource(R.string.map_more, all.size - shown.size), style = MaterialTheme.typography.labelLarge) }
+    }
+}
+
+@Composable
+private fun Chip(scene: Scene, workload: WorkloadItem) = Row(
     Modifier
-        .choosable(
-            scene,
-            workload.key,
-            if (WhiteR.colors.isDark) WhiteR.colors.elevated else WhiteR.colors.canvas,
-            Color.Transparent,
-            MaterialTheme.shapes.small,
-        )
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .padding(horizontal = 12.dp),
+        .choosable(scene, workload.key, WhiteR.colors.canvas, WhiteR.colors.border, MaterialTheme.shapes.small)
+        .heightIn(min = 44.dp)
+        .padding(start = 10.dp, end = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(9.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val colors = WhiteR.colors
     Picture(workload.icon, Modifier.size(17.dp))
     Text(
         workload.name,
-        Modifier.weight(1f),
+        Modifier.weight(1f, fill = false),
         style = MaterialTheme.typography.titleSmall,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -365,10 +360,45 @@ private fun Tile(scene: Scene, workload: WorkloadItem) = Row(
     if (workload.vmid in scene.survey.published) Picture(R.drawable.ic_globe, Modifier.size(16.dp), about = stringResource(R.string.map_published))
     // Further networks. The first one is above it. They are hollow, because they are not a state.
     workload.networks.drop(1).forEach { Spacer(Modifier.size(9.dp).border(2.dp, scene.survey.colorOf(it), CircleShape)) }
-    val cpu = scene.session.cpuShare(workload)?.takeIf { workload.status == Status.RUNNING }
-    val state = if (workload.isTemplate) stringResource(R.string.template) else name(workload.status)
-    Muted(cpu?.let { formatPercent(it * 100) } ?: state, color = if (workload.status == Status.ISOLATED) colors.err else colors.muted)
-    Dot(if (workload.isTemplate) colors.muted else color(workload.status, colors), Modifier.size(7.dp))
+    val color = if (workload.isTemplate) colors.muted else color(workload.status, colors)
+    Dot(color)
+    // Only what does not run says so in words.
+    if (workload.isTemplate || workload.status != Status.RUNNING) {
+        val state = if (workload.isTemplate) stringResource(R.string.template) else name(workload.status)
+        Muted(state, color = if (color == colors.err || color == colors.warn) color else colors.muted, lines = 1)
+    }
+}
+
+/** The ways in from outside, which lead to the cluster itself and not to a workload. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Management(scene: Scene) = Card {
+    val colors = WhiteR.colors
+    val ways = scene.survey.ways
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Plate(stringResource(R.string.map_management), colors.muted)
+            Muted(stringResource(R.string.map_management_about), Modifier.weight(1f))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ways.forEach { way ->
+                val about = if (way.isActive) stringResource(R.string.map_devices, way.devices) else stringResource(R.string.inactive)
+                Way(scene, Key.Way(way.name), R.drawable.ic_lock, way.name, about, isWrong = !way.isActive)
+            }
+        }
+        ways.map { it.host }.distinct().forEach { host ->
+            Drop(scene, host, null, colors.muted) {
+                Row(
+                    Modifier.heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Picture(R.drawable.ic_globe, Modifier.size(17.dp))
+                    Text(stringResource(R.string.map_web_ui), color = colors.secondary, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
 }
 
 /** More about what is chosen, and what can be done with it. */

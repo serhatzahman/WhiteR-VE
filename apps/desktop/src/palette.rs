@@ -65,7 +65,7 @@ impl Palette {
             entries.push(Entry {
                 icon: kind_icon(workload.kind),
                 name: format!("{} {}", workload.vmid, workload.name),
-                detail: format!("{} · {}", workload.project_id, workload.node),
+                detail: format!("{}, {}", workload.project_id, workload.node),
                 message: app::Message::Select(workload.vmid),
             });
         }

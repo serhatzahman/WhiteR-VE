@@ -38,6 +38,13 @@ export function forecast(pool) {
 
 export const mebibytes = (value) => bytes(value * 1024 * 1024);
 
+/** A part of a whole: `5,6 / 8 GB`, with the unit once where both have the same. */
+export function ofBytes(part, whole) {
+  const [amount, unit] = bytes(part).split(' ');
+  const all = bytes(whole);
+  return all.endsWith(` ${unit}`) ? `${amount} / ${all}` : `${amount} ${unit} / ${all}`;
+}
+
 export function mib(memory) {
   return memory.unit === 'GB' ? memory.value * 1024 : memory.value;
 }
@@ -57,6 +64,8 @@ export function minutesUntil(value) {
 }
 
 export const KINDS = { kvm_vm: 'KVM', lxc_ct: 'LXC', oci_compose: 'OCI' };
+/** The icon of each kind of workload. */
+export const KIND_SYMBOLS = { kvm_vm: 'monitor', lxc_ct: 'container', oci_compose: 'layers' };
 
 /** Tone and text of a workload's state. */
 export function status(workload) {

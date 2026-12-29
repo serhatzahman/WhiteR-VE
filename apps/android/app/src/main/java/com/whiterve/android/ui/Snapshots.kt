@@ -55,7 +55,7 @@ private fun SnapshotEntry(model: AppModel, session: Session, workload: WorkloadI
         else -> R.string.snapshot_power_loss
     }
     val facts = listOf(formatTime(snapshot.createdUtc), snapshot.createdBy, stringResource(quality))
-    val about = listOf(snapshot.description, facts.joinToString(" \u00B7 ")).filter { it.isNotBlank() }
+    val about = listOf(snapshot.description, facts.joinToString()).filter { it.isNotBlank() }
     Entry(snapshot.name, detail = about.joinToString("\n")) {
         if (session.canOperate) {
             val use = listOf(

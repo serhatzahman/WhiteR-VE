@@ -244,11 +244,7 @@ fn view_vault(app: &App) -> View<'_> {
         .iter()
         .filter(|secret| app.shows(&secret.project_id));
     let entries = shown.map(|secret| {
-        let detail = format!(
-            "{} · {}",
-            secret.project_id,
-            local_time(&secret.created_utc)
-        );
+        let detail = format!("{}, {}", secret.project_id, local_time(&secret.created_utc));
         let mut right = vec![ui.badge(secret_name(ui, secret.kind), Tone::Neutral)];
         if app.can_operate() {
             right.push(trash(
@@ -278,7 +274,7 @@ fn view_alerts(app: &App) -> View<'_> {
     let entries = slot.all().iter().map(|rule| {
         let (name, limit) = crate::notices::measured(ui, rule.metric, rule.threshold);
         let seconds = say!(ui, "for-seconds", count = rule.duration_secs);
-        let detail = format!("{seconds} · {}", rule.project_id);
+        let detail = format!("{seconds}, {}", rule.project_id);
         let mut right = Vec::new();
         if !rule.enabled {
             right.push(ui.badge(say!(ui, "disabled"), Tone::Warn));
@@ -365,14 +361,14 @@ fn view_schedules(app: &App) -> View<'_> {
             "power_on_node" => say!(ui, "do-power-on"),
             other => other.to_owned(),
         };
-        let mut detail = format!("{what} · {}", schedule.calendar);
+        let mut detail = format!("{what}, {}", schedule.calendar);
         if let Some(next) = &schedule.next_run_local {
             let next = say!(ui, "next-run", time = local_time(next));
-            detail = format!("{detail} · {next}");
+            detail = format!("{detail}, {next}");
         }
         let mut tone = Tone::Accent;
         if let Some(error) = &schedule.last_error {
-            detail = format!("{detail} · {error}");
+            detail = format!("{detail}, {error}");
             tone = Tone::Err;
         }
         let mut right = Vec::new();
@@ -468,7 +464,7 @@ fn view_file<'a>(app: &'a App, item: &'a LibraryItem) -> View<'a> {
         "container_image" => (Icon::Container, say!(ui, "file-container-image")),
         other => (Icon::Library, other.to_owned()),
     };
-    let detail = format!("{kind} · {}", ui.bytes(item.size_bytes));
+    let detail = format!("{kind}, {}", ui.bytes(item.size_bytes));
     let mut right = Vec::new();
     if app.is_admin() {
         right.push(trash(
@@ -483,7 +479,7 @@ fn view_offer<'a>(app: &'a App, item: &'a CatalogItem) -> View<'a> {
     let ui = app.ui();
     let digest = item.sha256.get(..16).unwrap_or(&item.sha256);
     let size = ui.bytes(item.size_bytes);
-    let detail = format!("{} · {size} · SHA-256 {digest}", item.arch);
+    let detail = format!("{}, {size}, SHA-256 {digest}", item.arch);
     let right = if item.in_library {
         ui.badge(say!(ui, "in-library"), Tone::Ok)
     } else {
@@ -512,9 +508,9 @@ fn view_hosts(app: &App) -> View<'_> {
         .iter()
         .flat_map(|health| &health.disks)
         .map(|disk| {
-            let mut detail = format!("{} · {}", disk.device, ui.bytes(disk.capacity_bytes));
+            let mut detail = format!("{}, {}", disk.device, ui.bytes(disk.capacity_bytes));
             if let Some(degrees) = disk.temperature_c {
-                detail = format!("{detail} · {degrees} °C");
+                detail = format!("{detail}, {degrees} °C");
             }
             let (tone, state) = match (disk.failing, disk.remaining_pct) {
                 (true, _) => (Tone::Err, say!(ui, "disk-failing")),
@@ -530,7 +526,7 @@ fn view_hosts(app: &App) -> View<'_> {
     let state = slot.value.as_ref().map(|health| {
         let watts = health
             .watts
-            .map_or_else(String::new, |watts| format!(" · {watts:.0} W"));
+            .map_or_else(String::new, |watts| format!(", {watts:.0} W"));
         {
             let score = ui.percent(f32::from(health.score));
             ui.small(format!("SMART {score}{watts}")).into()

@@ -79,7 +79,7 @@ function userRow(user) {
   const isOwn = user.username === session.current.user.username;
   const links = (data.ssoLinks ?? []).filter((link) => link.username === user.username);
   return row(titled(tone, user.username, state), [
-    [t(ROLES[user.role]), projects, user.mfa_enabled && t('user-has-factor'), links.length > 0 && data.sso?.settings?.name].filter(Boolean).join(' · '),
+    [t(ROLES[user.role]), projects, user.mfa_enabled && t('user-has-factor'), links.length > 0 && data.sso?.settings?.name].filter(Boolean).join(', '),
   ], !isOwn && button(t('edit'), () => edit(user)),
   !isOwn && menu(`${t('web-more')}: ${user.username}`, () => [
     { label: t('user-reset'), symbol: 'lock', run: () => reset(user) },

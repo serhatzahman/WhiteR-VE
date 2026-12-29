@@ -34,7 +34,7 @@ fun NoticesPage(model: AppModel, session: Session) = Column {
                     tasks.forEachIndexed { index, task ->
                         if (index > 0) Line()
                         val target = session.workloads.value.orEmpty().find { it.id in task.target }?.label
-                        Entry(task.action, detail = listOfNotNull(target, task.host).joinToString(" \u00B7 ")) {
+                        Entry(task.action, detail = listOfNotNull(target, task.host).joinToString()) {
                             task.share?.let { Number(formatPercent(it * 100)) }
                         }
                         task.share?.let { Meter(it, Modifier.padding(bottom = 8.dp), WhiteR.colors.accent) }

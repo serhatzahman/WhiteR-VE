@@ -22,11 +22,10 @@ import com.whiterve.android.R
 import com.whiterve.android.bridge.Role
 import com.whiterve.android.data.Session
 import com.whiterve.android.ui.theme.WhiteR
-import com.whiterve.android.ui.topology.TopologyPage
 
 /** What is not needed often enough for a place of its own at the bottom. */
 enum class MenuPage(@param:StringRes val label: Int, @param:StringRes val about: Int, @param:DrawableRes val icon: Int) {
-    TOPOLOGY(R.string.topology, R.string.menu_topology, R.drawable.ic_waypoints),
+    NETWORK(R.string.network, R.string.menu_network, R.drawable.ic_network),
     HOSTS(R.string.hosts, R.string.menu_hosts, R.drawable.ic_server),
     FOLDERS(R.string.shares, R.string.menu_shares, R.drawable.ic_folder_open),
     USERS(R.string.users, R.string.menu_users, R.drawable.ic_users),
@@ -45,7 +44,7 @@ val Role.label
 fun MenuTab(model: AppModel, session: Session, page: MenuPage?) {
     val back = { model.menu = null }
     when (page) {
-        MenuPage.TOPOLOGY -> TopologyPage(model, session, back)
+        MenuPage.NETWORK -> NetworkTab(model, session, back)
         MenuPage.HOSTS -> HostsPage(model, session, back)
         MenuPage.FOLDERS -> FoldersPage(model, session, back)
         MenuPage.USERS -> UsersPage(model, session, back)
@@ -58,7 +57,7 @@ fun MenuTab(model: AppModel, session: Session, page: MenuPage?) {
 @Composable
 private fun Menu(model: AppModel, session: Session) = Refreshed(session, emptySet()) {
     item(key = "head") {
-        PageHead(session.saved.username, "${stringResource(session.saved.role.label)} \u00B7 ${session.state.value?.name ?: session.saved.name}")
+        PageHead(session.saved.username, "${stringResource(session.saved.role.label)}, ${session.state.value?.name ?: session.saved.name}")
     }
     item(key = "pages") {
         Card(padding = PaddingValues(0.dp)) {

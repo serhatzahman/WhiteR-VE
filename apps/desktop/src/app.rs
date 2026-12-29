@@ -53,7 +53,7 @@ pub enum Page {
 }
 
 impl Page {
-    /// Those that are in the sidebar.
+    /// Those that are in the rail.
     pub const ALL: [Self; 7] = [
         Self::Overview,
         Self::Topology,
@@ -122,7 +122,7 @@ pub const COMMON: [Topic; 9] = [
 /// Where the button of a menu is, if there is more than one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    Sidebar,
+    Top,
     Page,
 }
 

@@ -54,10 +54,10 @@ pub fn point<'a>(
     vmid: u32,
 ) -> View<'a> {
     let ui = app.ui();
-    let mut detail = format!("{} · {}", backup.repository, ui.bytes(point.disk_bytes));
+    let mut detail = format!("{}, {}", backup.repository, ui.bytes(point.disk_bytes));
     if let Some(until) = &point.protected_until_utc {
         let until = say!(ui, "protected-until", time = local_time(until));
-        detail = format!("{detail} · {until}");
+        detail = format!("{detail}, {until}");
     }
     let mut right = Vec::new();
     if app.can_operate() {
@@ -284,7 +284,7 @@ fn view_recoveries(app: &App) -> View<'_> {
         };
         let detail = match &recovery.last_error {
             Some(error) => error.clone(),
-            None => format!("{state} · {}", recovery.repository),
+            None => format!("{state}, {}", recovery.repository),
         };
         let tone = if recovery.last_error.is_some() {
             Tone::Err

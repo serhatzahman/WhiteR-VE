@@ -1,4 +1,4 @@
-//! What is beside the sidebar.
+//! What is beside the rail of pages.
 
 mod access;
 pub mod apps;

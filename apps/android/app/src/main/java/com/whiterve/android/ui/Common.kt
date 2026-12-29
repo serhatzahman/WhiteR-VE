@@ -65,7 +65,7 @@ val Kind.short
     }
 
 /** What someone looks for, without its name. */
-val WorkloadItem.about get() = listOf(vmid, kind.short, project, host).joinToString(" · ")
+val WorkloadItem.about get() = listOf(vmid, kind.short, project, host).joinToString()
 
 /** Share of its processors, or `null` while nothing is measured. The server counts in percent of one. */
 fun Session.cpuShare(workload: WorkloadItem): Float? {

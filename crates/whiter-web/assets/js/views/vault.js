@@ -49,7 +49,7 @@ export default {
     heading(t('vault'), session.canOperate && button(t('add'), add, { symbol: 'plus' })),
     h('p', { class: 'note' }, t('vault-note')),
     list((data.secrets ?? []).filter((secret) => !scope.project || secret.project_id === scope.project).map((secret) => row(secret.name,
-      [t(KINDS[secret.kind] ?? 'secret-kind'), secret.project_id, time(secret.created_utc)].join(' · '),
+      [t(KINDS[secret.kind] ?? 'secret-kind'), secret.project_id, time(secret.created_utc)].join(', '),
       removal(secret.name, ['vault', secret.id], ['secrets'], t('secret-remove-note')))), nothing('secrets', 'secrets-empty')),
   ],
 };

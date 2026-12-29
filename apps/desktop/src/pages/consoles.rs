@@ -77,10 +77,7 @@ fn view_workload<'a>(app: &'a App, workload: &'a Workload) -> View<'a> {
         vec![button(Icon::Terminal, say!(ui, "console-shell"), shell)]
     };
     let kind = kind_name(workload.kind);
-    let detail = format!(
-        "{vmid} · {kind} · {} · {}",
-        workload.project_id, workload.node
-    );
+    let detail = format!("{vmid}, {kind}, {}, {}", workload.project_id, workload.node);
     ui.entry(
         kind_icon(workload.kind),
         Tone::Ok,

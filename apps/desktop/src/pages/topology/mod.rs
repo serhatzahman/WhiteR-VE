@@ -297,7 +297,7 @@ fn describe<'a>(app: &'a App, map: &Survey<'a>, key: &Key) -> Option<Dock<'a>> {
             if let Some(live) = live.filter(|_| host.known.online) {
                 let cpu = ui.percent(live.cpu_usage_pct);
                 let load = live.cpu_usage_pct / 100.0;
-                facts.push(measure(ui, "CPU".to_owned(), cpu, load));
+                facts.push(measure(ui, say!(ui, "processor"), cpu, load));
                 let (used, whole) = (live.memory_used_mib, live.memory_total_mib);
                 let load = share(used as f64, whole as f64);
                 let memory = format!("{} / {}", ui.mebibytes(used), ui.mebibytes(whole));
@@ -363,7 +363,7 @@ fn describe_workload<'a>(app: &'a App, one: &'a Workload) -> Dock<'a> {
     let mut facts = Vec::new();
     if let Some(load) = cpu_share(app, one) {
         let words = ui.percent(load * 100.0);
-        facts.push(measure(ui, "CPU".to_owned(), words, load));
+        facts.push(measure(ui, say!(ui, "processor"), words, load));
     }
     if let Some(used) = used_memory(app, one) {
         let whole = one.memory.to_mib();

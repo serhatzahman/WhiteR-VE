@@ -23,7 +23,7 @@ pub fn entry<'a>(ui: Ui<'a>, notice: &Notice) -> View<'a> {
     let time = local_time(&notice.time_utc);
     let (title, reason) = describe(ui, &notice.what);
     let detail = match reason {
-        Some(reason) => format!("{time} · {reason}"),
+        Some(reason) => format!("{time}, {reason}"),
         None => time,
     };
     ui.entry(icon, tone, title, detail, vec![])

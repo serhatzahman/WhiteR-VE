@@ -247,7 +247,7 @@ private fun SizeFields(draft: Draft, options: CreateOptions, isChecked: Boolean)
         }
     } else {
         val size = draft.size
-        Number("${size.cpus} vCPU \u00B7 ${formatBytes(size.memory * 1024 * 1024)} \u00B7 ${size.disk} GB")
+        Number("${size.cpus} vCPU, ${formatBytes(size.memory * 1024 * 1024)}, ${size.disk} GB")
     }
     Chooser(
         stringResource(R.string.pool),

@@ -196,8 +196,8 @@ fn everything_on_top_of_a_page_is_drawn() -> TestResult {
             Message::Menu(Menu::Create(Place::Page)),
         ),
         (
-            "dark-8a-menu-create-sidebar",
-            Message::Menu(Menu::Create(Place::Sidebar)),
+            "dark-8a-menu-create-top",
+            Message::Menu(Menu::Create(Place::Top)),
         ),
         (
             "dark-8a-menu-host",
@@ -359,8 +359,8 @@ fn tabs_and_workloads_react_to_clicks() -> TestResult {
     press(&mut app, "Yedekleme")?;
     assert_eq!(app.page, Page::Backup);
     press(&mut app, "Genel bakış")?;
-    press(&mut app, "dns-01")?;
-    assert_eq!((app.page, app.selected), (Page::Workload, Some(103)));
+    press(&mut app, "mail-relay")?;
+    assert_eq!((app.page, app.selected), (Page::Workload, Some(104)));
     let _ = app.update(Message::Menu(Menu::Account));
     press(&mut app, "EN")?;
     assert_eq!(app.prefs.language, Language::En);

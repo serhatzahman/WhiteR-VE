@@ -2,12 +2,13 @@
 
 import { session, uploads } from './api.js';
 import { button, closeMenu, dot, fill, h, icon, iconButton, menu, options, sync } from './dom.js';
-import { askedAction, bytes, minutesUntil, noticeText, percent, status, time } from './format.js';
+import { bytes, noticeText, time } from './format.js';
 import { language, setLanguage, t } from './i18n.js';
 import { applyLook, look } from './prefs.js';
-import { begin, data, end, inScope, link, load, nodes, scope, subscribe } from './store.js';
+import { begin, changed, data, end, link, load, scope, subscribe } from './store.js';
 import { resume } from './sso.js';
-import { announce, explain, feedback, hush, open, request } from './work.js';
+import { approvalOf, pendingApprovals } from './waiting.js';
+import { announce, explain, feedback, hush, open } from './work.js';
 import apps from './views/apps.js';
 import backup from './views/backup.js';
 import { closeAll } from './views/console.js';
@@ -22,13 +23,13 @@ import workloadPage from './views/workload.js';
 
 const VIEWS = { overview, topology, apps, storage, backup, network, settings, workload: workloadPage, create };
 const PAGES = { overview: 'layout-dashboard', topology: 'workflow', apps: 'store', storage: 'hard-drive', backup: 'archive-restore', network: 'network', settings: 'settings' };
-/** On a phone, what does not fit is in the menu. */
-const BOTTOM = ['overview', 'apps', 'backup', 'network'];
+/** On a phone, what does not fit at the bottom is in the menu. */
+const BOTTOM = ['overview', 'topology', 'apps', 'backup'];
+/** Pages on which the field at the top finds something. */
+const SEARCHED = ['overview', 'topology'];
 const IDLE_LIMIT = 15 * 60 * 1000;
-const MANY_WORKLOADS = 12;
 
 let shell = null;
-const filter = { search: '', closed: new Set() };
 
 export function brand(size = '') {
   const picture = (name, about, width, height) => h('img', { class: `brand-${name}`, src: new URL(`../img/${name}.webp`, import.meta.url).href, alt: about, width, height });
@@ -77,7 +78,8 @@ function show() {
   shell.panels[id] ??= VIEWS[id].build();
   const panel = shell.panels[id];
   if (isNew) {
-    shell.main.replaceChildren(shell.bells[0], panel.element);
+    shell.main.replaceChildren(panel.element);
+    shell.element.dataset.view = id;
     load(...(VIEWS[id].topics ?? []));
   }
   panel.shown?.(rest, details);
@@ -85,7 +87,7 @@ function show() {
   showFrame();
   // An entry that has been left before remembers how far it was scrolled.
   scrollTo(0, history.state?.y ?? 0);
-  if (!isFirst && !panel.element.contains(document.activeElement)) panel.element.querySelector('h1')?.focus({ preventScroll: true });
+  if (!isFirst && !panel.element.contains(document.activeElement) && document.activeElement !== shell.search) panel.element.querySelector('h1')?.focus({ preventScroll: true });
 }
 
 let scrolling = null;
@@ -104,29 +106,18 @@ window.addEventListener('hashchange', () => {
 
 // What needs attention
 
-/** Targets contain ids, which tell nothing to people. */
-function describeTarget(target) {
-  const id = target.match(/^workload:([0-9a-f-]+)(?:\/(.*))?$/);
-  const known = id && (data.workloads ?? []).find((one) => one.id === id[1]);
-  if (!known) return target;
-  return `${known.name} (${known.vmid})${id[2] ? `, ${id[2]}` : ''}`;
-}
-
 function showApproval() {
-  const waiting = (data.approvals ?? []).filter((ticket) => ticket.status === 'pending' && minutesUntil(ticket.expires_utc) > 0);
-  const [ticket] = waiting;
-  shell.urgent.hidden = !ticket;
-  if (!ticket) return;
-  const isOwn = ticket.requested_by === session.current.user.username;
-  const answer = (verb) => request(`${t(verb)}: ${askedAction(ticket.action)}`, 'POST', ['jit', 'requests', ticket.id, verb], undefined, { topics: ['approvals'] });
-  const more = waiting.length > 1 ? ` ${t('web-approvals-more', { count: waiting.length - 1 })}` : '';
-  // Its buttons are about this request only.
+  const all = pendingApprovals();
+  const [ticket] = all;
+  // The overview has all of them in its list.
+  shell.urgent.hidden = !ticket || shell.view === 'overview';
+  if (shell.urgent.hidden) return;
+  const { title, detail, actions } = approvalOf(ticket);
+  const more = all.length > 1 ? ` ${t('web-approvals-more', { count: all.length - 1 })}` : '';
   sync(shell.urgent, h('div', { class: 'urgent-body', key: ticket.id },
     icon('shield-alert'),
-    h('div', { class: 'urgent-text' },
-      h('strong', null, t('web-approval', { who: ticket.requested_by, what: askedAction(ticket.action), target: describeTarget(ticket.target) })),
-      h('span', null, t(isOwn ? 'web-approval-own' : 'web-approval-cost', { minutes: minutesUntil(ticket.expires_utc) }) + more)),
-    session.isAdmin && h('div', { class: 'actions' }, button(t('deny'), () => answer('deny')), button(t('approve'), () => answer('approve'), { kind: 'btn btn-main' }))));
+    h('div', { class: 'urgent-text' }, h('strong', null, title), h('span', null, detail + more)),
+    actions.length > 0 && h('div', { class: 'actions' }, actions)));
 }
 
 function showList(title, rows, empty) {
@@ -135,7 +126,7 @@ function showList(title, rows, empty) {
     h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'btn', autofocus: true, onclick: close }, t('close')))));
 }
 
-const lineOf = (tone, title, about) => h('div', { class: 'line-row' }, dot(tone), h('div', { class: 'line-main' }, h('div', { class: 'line-title' }, title), h('div', { class: 'detail' }, about.filter(Boolean).join(' · '))));
+const lineOf = (tone, title, about) => h('div', { class: 'line-row' }, dot(tone), h('div', { class: 'line-main' }, h('div', { class: 'line-title' }, title), h('div', { class: 'detail' }, about.filter(Boolean).join(', '))));
 
 function showNotices() {
   shell.seenNotice = data.notices?.last ?? null;
@@ -162,31 +153,6 @@ function showTasks() {
 
 // The frame
 
-function showInventory() {
-  const all = inScope().sort((a, b) => a.vmid - b.vmid);
-  const isMany = all.length > MANY_WORKLOADS;
-  shell.search.hidden = !isMany;
-  const text = isMany ? filter.search.toLowerCase() : '';
-  const found = all.filter((one) => !text || one.name.toLowerCase().includes(text) || String(one.vmid).includes(text));
-  const known = nodes();
-  const names = [...new Set([...known.map((node) => node.name), ...all.map((one) => one.node)])];
-  sync(shell.inventory, names.map((name) => {
-    const node = known.find((one) => one.name === name);
-    const isClosed = filter.closed.has(name) && !text;
-    const own = found.filter((one) => one.node === name);
-    return h('li', { key: name },
-      h('button', { type: 'button', class: 'tree-host', key: 'host', 'aria-expanded': String(!isClosed), onclick: () => {
-        if (!filter.closed.delete(name)) filter.closed.add(name);
-        showInventory();
-      } }, icon(isClosed ? 'chevron-right' : 'chevron-down'), h('span', { class: 'tree-name' }, name), h('span', { class: 'tree-value' }, node?.online === false ? t('node-offline') : node ? percent(node.cpu_usage_pct) : '')),
-      isClosed ? null : h('ul', null, own.map((one) => {
-        const [tone, state] = status(one);
-        const isHere = shell.place.split('/').slice(0, 2).join('/') === `workload/${one.vmid}`;
-        return h('li', { key: one.vmid }, h('a', { class: 'tree-item', href: address('workload', one.vmid), 'aria-current': isHere ? 'page' : null, title: `${one.name}: ${state}` }, dot(tone), h('span', { class: 'tree-name' }, one.name), h('span', { class: 'sr-only' }, state), h('span', { class: 'tree-value' }, one.vmid)));
-      })));
-  }));
-}
-
 function showFrame() {
   const projects = [...new Set([...(data.quotas ?? []).map((quota) => quota.project_id), ...(data.workloads ?? []).map((one) => one.project_id)])].sort();
   const seen = projects.join();
@@ -207,42 +173,31 @@ function showFrame() {
   const latest = data.notices?.last ?? 0;
   shell.seenNotice ??= latest || null;
   const unread = (data.notices?.notices ?? []).filter((notice) => notice.id > (shell.seenNotice ?? 0)).length;
-  for (const bell of shell.bells) {
-    bell.querySelector('.count').textContent = unread || '';
-    bell.setAttribute('aria-label', unread ? `${t('web-notices')}: ${unread}` : t('web-notices'));
-  }
+  shell.bell.querySelector('.count').textContent = unread || '';
+  shell.bell.setAttribute('aria-label', unread ? `${t('web-notices')}: ${unread}` : t('web-notices'));
 
   const active = (data.tasks ?? []).filter((task) => task.state === 'running');
+  const running = active.length ? `${active[0].target}: ${taskProgress(active[0])}${active.length > 1 ? `, +${active.length - 1}` : ''}` : '';
   shell.tasks.classList.toggle('busy', active.length > 0);
-  sync(shell.tasks, icon('list-checks'), h('span', { class: 'tree-name' }, active.length ? `${active[0].target}: ${taskProgress(active[0])}` : t('tasks-none')), active.length > 1 && h('span', { class: 'tree-value' }, `+${active.length - 1}`));
+  shell.tasks.title = running || t('tasks-none');
+  sync(shell.tasks, icon('list-checks'), h('span', { class: 'tasks-text' }, running), h('span', { class: 'sr-only' }, t('live-tasks')));
 
-  const isLost = link.state === 'disconnected';
-  shell.lost.hidden = !isLost;
-  const title = shell.main.querySelector('h1')?.textContent;
-  document.title = [title, 'WhiteR VE'].filter(Boolean).join(' - ');
-  showInventory();
+  if (shell.search.value !== scope.search) shell.search.value = scope.search;
+  shell.lost.hidden = link.state !== 'disconnected';
+  document.title = [page ? t(`web-tab-${page}`) : shell.main.querySelector('h1')?.textContent, 'WhiteR VE'].filter(Boolean).join(' - ');
   showApproval();
 }
 
 function buildShell() {
-  shell = { panels: {}, view: null, place: '', projects: [], bells: [], items: [] };
+  shell = { panels: {}, view: null, place: '', projects: [], items: [] };
   const { user } = session.current;
   const role = t({ admin: 'role-admin', operator: 'role-operator', read_only: 'role-read-only' }[user.role]);
 
-  const project = () => {
-    const select = h('select', { class: 'select', 'aria-label': t('project'), onchange: () => {
-      scope.project = select.value;
-      showFrame();
-      shell.panels[shell.view].update();
-    } });
-    shell.projects.push(select);
-    return select;
-  };
-  const bell = (kind) => {
-    const one = h('button', { type: 'button', class: `${kind} btn-icon bell`, title: t('web-notices'), onclick: showNotices }, icon('bell'), h('span', { class: 'count' }));
-    shell.bells.push(one);
-    return one;
-  };
+  const project = h('select', { class: 'select', 'aria-label': t('project'), onchange: () => {
+    scope.project = project.value;
+    changed();
+  } });
+  shell.projects.push(project);
   const item = (id) => {
     const one = h('a', { class: 'nav-item', href: address(id), 'data-page': id }, icon(PAGES[id]), h('span', null, t(`web-tab-${id}`)));
     shell.items.push(one);
@@ -250,43 +205,43 @@ function buildShell() {
   };
   const leave = { label: t('log-out'), symbol: 'log-out', run: () => session.end('') };
   const more = menu(t('web-menu'), () => [
-    { label: t('web-tab-topology'), symbol: PAGES.topology, run: () => go(['topology']) },
     { label: t('web-tab-storage'), symbol: PAGES.storage, run: () => go(['storage']) },
+    { label: t('web-tab-network'), symbol: PAGES.network, run: () => go(['network']) },
     { label: t('web-tab-settings'), symbol: PAGES.settings, run: () => go(['settings']) },
     { label: t('live-tasks'), symbol: 'list-checks', run: showTasks },
-    '-', ...lookEntries(), '-', leave,
   ], { kind: 'nav-item', content: [icon('menu'), h('span', null, t('web-menu'))] });
   more.dataset.page = 'menu';
   shell.items.push(more);
-  const creation = (kind) => session.canOperate && iconButton('plus', t('web-new-workload'), () => go(['create']), { kind });
 
-  shell.search = h('input', { type: 'search', class: 'field', placeholder: t('web-search'), 'aria-label': t('web-search'), value: filter.search, oninput: () => {
-    filter.search = shell.search.value;
-    showInventory();
+  // It looks for workloads. On a page without them, it leads to the one that lists them.
+  shell.search = h('input', { type: 'search', class: 'field top-search only-wide', placeholder: t('web-search'), 'aria-label': t('web-search'), value: scope.search, oninput: () => {
+    scope.search = shell.search.value;
+    if (SEARCHED.includes(shell.view)) changed();
+    else go(['overview']);
   } });
-  shell.inventory = h('ul', { class: 'tree' });
-  shell.tasks = h('button', { type: 'button', class: 'tree-item tasks', onclick: showTasks });
+  shell.tasks = h('button', { type: 'button', class: 'btn btn-ghost tasks only-wide', onclick: showTasks });
+  shell.bell = h('button', { type: 'button', class: 'btn btn-ghost btn-icon bell', title: t('web-notices'), onclick: showNotices }, icon('bell'), h('span', { class: 'count' }));
   shell.urgent = h('aside', { class: 'urgent', 'aria-label': t('approvals'), hidden: true });
   shell.lost = h('p', { class: 'lost', role: 'status', hidden: true }, dot('err'), t('web-connection-lost'));
   shell.main = h('main', { id: 'main', class: 'main' });
-  // It is moved to the head of each page that is shown.
-  bell('btn');
+  const account = menu(t('web-account'), () => [...lookEntries(), '-', leave], { kind: 'account', content: [
+    h('span', { class: 'avatar', 'aria-hidden': 'true' }, [...user.username][0] ?? ''),
+    h('span', { class: 'account-name' }, h('strong', null, user.username), h('span', { class: 'detail' }, role)),
+    icon('chevron-down'),
+  ] });
 
-  return h('div', { class: 'shell' },
+  shell.element = h('div', { class: 'shell' },
     h('button', { type: 'button', class: 'btn skip', onclick: () => shell.main.querySelector('h1')?.focus() }, t('web-skip')),
-    h('header', { class: 'phone-bar' }, h('a', { class: 'phone-home', href: address('overview'), 'aria-label': t('web-tab-overview') }, brand('small')), project(), bell('btn btn-ghost'), creation('btn btn-main')),
-    h('div', { class: 'side' },
-      h('div', { class: 'side-head' }, h('a', { href: address('overview'), 'aria-label': t('web-tab-overview') }, brand())),
-      project(),
-      h('nav', { class: 'nav', 'aria-label': t('web-views') }, Object.keys(PAGES).map(item)),
-      h('section', { class: 'inventory', 'aria-label': t('workloads') },
-        h('div', { class: 'inventory-head' }, h('h2', null, t('workloads')), creation('btn btn-ghost')),
-        shell.search, shell.inventory),
-      h('div', { class: 'side-foot' }, shell.tasks,
-        menu(t('web-account'), () => [...lookEntries(), '-', leave], { kind: 'account', content: [h('span', { class: 'account-name' }, h('strong', null, user.username), h('span', { class: 'detail' }, role)), icon('chevron-up')] }))),
+    h('header', { class: 'top' },
+      h('a', { class: 'top-home', href: address('overview'), 'aria-label': t('web-tab-overview') }, brand()),
+      project, shell.search, h('span', { class: 'grow' }), shell.tasks, shell.bell,
+      session.canOperate && h('span', { class: 'only-phone' }, iconButton('plus', t('web-new-workload'), () => go(['create']), { kind: 'btn btn-main' })),
+      account),
+    h('nav', { class: 'rail', 'aria-label': t('web-views') }, Object.keys(PAGES).map(item)),
     h('div', { class: 'page' }, shell.lost, shell.urgent, shell.main),
     h('nav', { class: 'bottom', 'aria-label': t('web-views') }, BOTTOM.map(item), more),
     feedback);
+  return shell.element;
 }
 
 /** Builds everything again, for example in another language. */

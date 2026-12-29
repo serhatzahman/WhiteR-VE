@@ -31,7 +31,7 @@ One to several hosts, each with a handful to some dozens of workloads. Workloads
 ## Brand Commitments
 
 - Name `WhiteR VE`, the rabbit emblem, and the wordmark with the subtitle `Virtual Environment`.
-- A pure black theme (`#000000`, `#0A0A0A`, `#141414`, no blue tint) and a white theme (`#F2F5F9`, `#FFFFFF`).
+- A pure black theme (`#000000`, `#0A0A0A`, `#141414`, no blue tint) and a pure white theme (`#FFFFFF`, with lines in neutral grey).
 - Seven accents to choose from: Platinum, Silver, Ice Blue, Emerald, Violet, Amber, Crimson.
 - Lucide icons. No emojis.
 

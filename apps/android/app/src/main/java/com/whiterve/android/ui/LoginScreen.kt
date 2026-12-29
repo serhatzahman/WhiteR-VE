@@ -73,7 +73,7 @@ fun LoginScreen(model: AppModel) {
     val known = preferences.cluster
     // Not everything is kept while the phone turns: a password never leaves the memory.
     var name by rememberSaveable(known?.name) { mutableStateOf(known?.name.orEmpty()) }
-    var addresses by rememberSaveable(known?.name) { mutableStateOf(known?.addresses?.joinToString(", ").orEmpty()) }
+    var addresses by rememberSaveable(known?.name) { mutableStateOf(known?.addresses?.joinToString().orEmpty()) }
     var username by rememberSaveable(known?.name) { mutableStateOf(known?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }

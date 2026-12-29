@@ -32,7 +32,7 @@ data class Tokens(
     val surface: Color,
     /** What lies on a card. */
     val elevated: Color,
-    /** What is chosen, and what holds the parts of a choice. */
+    /** What is chosen or pressed. */
     val pressed: Color,
     val border: Color,
     /** Between the lines of a list. */
@@ -50,6 +50,11 @@ data class Tokens(
     val text: Color,
     val secondary: Color,
     val muted: Color,
+    /** The parts of a memory map that workloads use, and the words on them. */
+    val metal: Color,
+    val onMetal: Color,
+    /** The part that the host itself uses. */
+    val metalRest: Color,
     val ok: Color,
     val warn: Color,
     val err: Color,
@@ -71,7 +76,7 @@ data class Tokens(
 }
 
 fun accentColor(accent: Accent, isDark: Boolean) = when (accent) {
-    Accent.PLATINUM -> if (isDark) Color(0xFFFFFFFF) else Color(0xFF0F172A)
+    Accent.PLATINUM -> if (isDark) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
     Accent.SILVER -> if (isDark) Color(0xFFC0C0C0) else Color(0xFF52525B)
     Accent.ICE_BLUE -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
     Accent.EMERALD -> if (isDark) Color(0xFF10B981) else Color(0xFF047857)
@@ -86,12 +91,12 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
         canvas = Color(0xFF000000),
         surface = Color(0xFF0A0A0A),
         elevated = Color(0xFF141414),
-        pressed = Color(0xFF1F1F1F),
-        border = Color(0xFF1F1F1F),
-        hairline = Color(0xFF1A1A1A),
+        pressed = Color(0xFF232323),
+        border = Color(0xFF242424),
+        hairline = Color(0xFF181818),
         platinum = Color(0xFF3D3D3D),
-        track = Color(0xFF262626),
-        segment = Color(0xFF383838),
+        track = Color(0xFF1C1C1C),
+        segment = Color(0xFF232323),
         button = Color(0xFF1F1F1F),
         buttonLine = Color(0xFF1F1F1F),
         float = Color(0xFF141414),
@@ -99,6 +104,9 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
         text = Color(0xFFFAFAFA),
         secondary = Color(0xFFC9C9C9),
         muted = Color(0xFFA1A1A1),
+        metal = Color(0xFFE6E6E6),
+        onMetal = Color(0xFF000000),
+        metalRest = Color(0xFF5C5C5C),
         ok = Color(0xFF10B981),
         warn = Color(0xFFF59E0B),
         err = Color(0xFFF87171),
@@ -111,22 +119,25 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
 } else {
     Tokens(
         isDark = false,
-        canvas = Color(0xFFF2F5F9),
+        canvas = Color(0xFFFFFFFF),
         surface = Color(0xFFFFFFFF),
-        elevated = Color(0xFFF6F8FB),
-        pressed = Color(0xFFE8EDF4),
-        border = Color(0xFFDDE4ED),
-        hairline = Color(0xFFE8EDF4),
-        platinum = Color(0xFFB4C0D0),
-        track = Color(0xFFDDE4ED),
-        segment = Color(0xFFFFFFFF),
+        elevated = Color(0xFFF5F5F5),
+        pressed = Color(0xFFE8E8E8),
+        border = Color(0xFFE0E0E0),
+        hairline = Color(0xFFEDEDED),
+        platinum = Color(0xFFB5B5B5),
+        track = Color(0xFFEBEBEB),
+        segment = Color(0xFFE8E8E8),
         button = Color(0xFFFFFFFF),
-        buttonLine = Color(0xFFCBD5E1),
+        buttonLine = Color(0xFFD0D0D0),
         float = Color(0xFFFFFFFF),
-        floatLine = Color(0xFFCBD5E1),
-        text = Color(0xFF0F172A),
-        secondary = Color(0xFF334155),
-        muted = Color(0xFF526072),
+        floatLine = Color(0xFFC8C8C8),
+        text = Color(0xFF0A0A0A),
+        secondary = Color(0xFF3A3A3A),
+        muted = Color(0xFF636363),
+        metal = Color(0xFF171717),
+        onMetal = Color(0xFFFFFFFF),
+        metalRest = Color(0xFF8C8C8C),
         ok = Color(0xFF047857),
         warn = Color(0xFFA14A07),
         err = Color(0xFFB91C1C),
@@ -138,11 +149,17 @@ fun tokens(isDark: Boolean, accent: Accent) = if (isDark) {
     )
 }
 
-/** Its digits are all of the same width. */
-val Geist = FontFamily(
-    Font(R.font.geist_regular, FontWeight.Normal),
-    Font(R.font.geist_medium, FontWeight.Medium),
-    Font(R.font.geist_semibold, FontWeight.SemiBold),
+/** The digits of the font files are all of the same width. */
+val Barlow = FontFamily(
+    Font(R.font.barlow_regular, FontWeight.Normal),
+    Font(R.font.barlow_medium, FontWeight.Medium),
+    Font(R.font.barlow_semibold, FontWeight.SemiBold),
+)
+
+/** For what must fit: tags, the pages of the bar at the bottom, and the blocks of a memory map. */
+val Narrow = FontFamily(
+    Font(R.font.barlowsemicondensed_medium, FontWeight.Medium),
+    Font(R.font.barlowsemicondensed_semibold, FontWeight.SemiBold),
 )
 
 /** For keys and what is typed, where every character counts. */
@@ -166,25 +183,27 @@ fun isDark(mode: ThemeMode) = when (mode) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
 }
 
-private val text = TextStyle(fontFamily = Geist)
+private val text = TextStyle(fontFamily = Barlow)
 private val typography = Typography(
-    headlineSmall = text.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-    titleLarge = text.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleMedium = text.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = text.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    headlineSmall = text.copy(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = text.copy(fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = text.copy(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = text.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium),
     bodyLarge = text.copy(fontSize = 16.sp, lineHeight = 23.sp),
-    bodyMedium = text.copy(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = text.copy(fontSize = 13.sp, lineHeight = 18.sp),
-    labelLarge = text.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelMedium = text.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
-    labelSmall = text.copy(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
+    bodyMedium = text.copy(fontSize = 15.sp, lineHeight = 21.sp),
+    bodySmall = text.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+    labelLarge = text.copy(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+    labelMedium = text.copy(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontFamily = Narrow, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
+
+/** Tags and plates, what is pressed or filled in, menus, parts of a page, and questions. */
 private val shapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(8.dp),
+    extraLarge = RoundedCornerShape(12.dp),
 )
 
 @Composable

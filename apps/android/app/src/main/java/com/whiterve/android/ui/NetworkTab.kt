@@ -31,15 +31,8 @@ import com.whiterve.android.ui.theme.WhiteR
 private const val HANDSHAKE_SECONDS = 180
 
 @Composable
-fun NetworkTab(model: AppModel, session: Session) = Refreshed(session, Topic.NETWORK) {
-    item(key = "head") {
-        PageHead(stringResource(R.string.network)) {
-            Secondary(stringResource(R.string.topology), icon = R.drawable.ic_waypoints) {
-                model.menu = MenuPage.TOPOLOGY
-                model.tab = Tab.MENU
-            }
-        }
-    }
+fun NetworkTab(model: AppModel, session: Session, onBack: () -> Unit) = Refreshed(session, Topic.NETWORK) {
+    item(key = "head") { SubpageHead(stringResource(R.string.network), null, onBack) }
     item(key = "networks") { NetworksCard(session) }
     item(key = "tunnels") { TunnelsCard(model, session) }
     item(key = "tailnet") { TailnetCard(model, session) }
@@ -65,7 +58,7 @@ private fun NetworksCard(session: Session) = Card(title = stringResource(R.strin
 private fun NetworkEntry(network: NetworkItem) {
     var isOpen by rememberSaveable(network.name) { mutableStateOf(false) }
     val facts = listOfNotNull(network.address, describe(network.link))
-    val about = listOf(facts.joinToString(" \u00B7 "), network.description).filter { it.isNotBlank() }
+    val about = listOf(facts.joinToString(), network.description).filter { it.isNotBlank() }
     Entry(
         network.name,
         detail = about.joinToString("\n"),
@@ -127,7 +120,7 @@ private fun TunnelsCard(model: AppModel, session: Session) = Card(title = string
 private fun TunnelEntry(tunnel: TunnelItem) {
     val now = System.currentTimeMillis() / 1000
     val connected = tunnel.peers.count { peer -> (peer.lastHandshake?.toLong() ?: 0) > now - HANDSHAKE_SECONDS }
-    val facts = listOfNotNull(tunnel.address, tunnel.host).joinToString(" \u00B7 ")
+    val facts = listOfNotNull(tunnel.address, tunnel.host).joinToString()
     Entry(
         tunnel.name,
         detail = "$facts\n${stringResource(R.string.tunnel_peers, connected, tunnel.peers.size)}",

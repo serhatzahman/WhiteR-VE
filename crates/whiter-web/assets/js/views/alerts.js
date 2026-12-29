@@ -30,7 +30,7 @@ function addRule() {
 function ruleRow(rule) {
   const limit = rule.metric === 'nvme_temp_c' ? `${number(rule.threshold)} °C` : percent(rule.threshold);
   const name = `${t(METRICS[rule.metric])}, ${limit}`;
-  return row(name, [rule.project_id, rule.duration_secs > 0 && t('for-seconds', { count: rule.duration_secs })].filter(Boolean).join(' · '), session.canOperate && removal(name, ['alerts', rule.id], ['alerts']));
+  return row(name, [rule.project_id, rule.duration_secs > 0 && t('for-seconds', { count: rule.duration_secs })].filter(Boolean).join(', '), session.canOperate && removal(name, ['alerts', rule.id], ['alerts']));
 }
 
 function setUpMail() {
@@ -73,7 +73,7 @@ function mail() {
   return [
     heading(t('mail')),
     h('div', { class: 'line-list' }, row(titled(failed ? 'err' : known ? 'ok' : 'muted', known ? known.to.join(', ') : t('mail-nobody'), t(failed ? 'status-error' : known ? 'web-active' : 'web-inactive')),
-      [known ? `${known.server}:${known.port}${known.critical_only ? ` · ${t('mail-critical')}` : ''}` : t('mail-about'), problem(failed)],
+      [known ? `${known.server}:${known.port}${known.critical_only ? `, ${t('mail-critical')}` : ''}` : t('mail-about'), problem(failed)],
       button(t(known ? 'edit' : 'tailnet-join'), setUpMail),
       known && menu(`${t('web-more')}: ${t('mail')}`, () => [
         { label: t('mail-test'), symbol: 'bell', run: test },

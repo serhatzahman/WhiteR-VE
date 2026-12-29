@@ -1,22 +1,26 @@
-// The hosts, everything that runs on them, and what it has used lately.
+// What waits for someone, and every host with what runs on it.
 
 import { address, go } from '../app.js';
 import { get, session } from '../api.js';
-import { amount, button, dot, fill, h, heading, icon, iconButton, menu, meter, options, segments, state, sync } from '../dom.js';
-import { KINDS, SOON, bytes, mebibytes, number, percent, status } from '../format.js';
+import { button, dot, fill, h, heading, icon, menu, meter, segments, state, sync } from '../dom.js';
+import { KINDS, KIND_SYMBOLS, SOON, bytes, mebibytes, mib, number, ofBytes, percent, status } from '../format.js';
 import { chart, spark } from '../chart.js';
 import { t } from '../i18n.js';
 import { editLabels, knownTags, manyActions, tagsOf } from '../many.js';
 import { changed, data, inScope, link, live, need, nodes, scope, usage } from '../store.js';
+import { waiting } from '../waiting.js';
 import { addressesOf, canStart, clone, cpuShare, furtherActions, isRunning, isTemplate, memoryShare, start, stop } from '../workload.js';
 
-const filter = { search: '', kind: '', tag: '' };
+/** The search is the field at the top of every page. */
+const filter = { kind: '', tag: '' };
 /** Numbers of the workloads that something will be done with, or `null` while nobody is choosing. */
 let chosen = null;
-const order = { by: 'vmid', isDown: false };
+/** The workload under the pointer, in the table and in the memory of its host. */
+let lit = null;
+const order = { by: 'number', isDown: false };
 let range = 'live';
 let past = {};
-/** The hour before the page was opened, for the lines at the top. */
+/** The hour before the page was opened, for the lines beside the workloads. */
 let hour = [];
 /** How many hosts `hour` was asked for. After logging in, the page is shown before they are known. */
 let hourOf = 0;
@@ -27,36 +31,8 @@ const sum = (values) => values.reduce((total, value) => total + value, 0);
 const takenOf = (pool) => share(pool.total_bytes - pool.available_bytes, pool.total_bytes);
 /** From here on, a share is shown as a warning. */
 const HIGH = 85;
-const MANY_PARTS = 24;
 const MINUTE = 60 * 1000;
-
-// The cluster in four figures
-
-/** `picture` is at the bottom of the card: a line over time, or what the number consists of. */
-/** Keeps each fact in one piece, so that a narrow card breaks its line only between two of them. */
-const whole = (words) => (words ? `\u200B${words}`.replaceAll(' ', '\u00A0').replaceAll('\u00A0·\u00A0', '\u00A0· ') : null);
-const figure = (name, value, words, picture, isHigh = false) => h('div', { class: 'figure', key: name }, h('dt', null, name), h('dd', null, h('strong', { class: isHigh ? 'warn-text' : null }, value), h('span', null, whole(words))), picture);
-
-/** One part for each workload, or for each state if there are too many of them. */
-function stateParts(own) {
-  const order = ['ok', 'warn', 'err', 'muted'];
-  const tones = own.map((one) => status(one)[0]).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  const parts = tones.length > MANY_PARTS ? order.map((tone) => [tone, tones.filter((one) => one === tone).length]).filter(([, count]) => count) : tones.map((tone) => [tone, 1]);
-  return h('div', { class: 'parts', 'aria-hidden': 'true' }, parts.map(([tone, count]) => {
-    const part = h('span', { class: `part ${tone}` });
-    part.style.flexGrow = count;
-    return part;
-  }));
-}
-
-/** As wide as the pools are large, each filled as far as it is in use. */
-function poolParts(pools) {
-  return h('div', { class: 'parts', 'aria-hidden': 'true' }, pools.map((pool) => {
-    const part = meter(takenOf(pool), takenOf(pool) > HIGH ? 'warn' : '');
-    part.style.flexGrow = pool.total_bytes / 1e9;
-    return part;
-  }));
-}
+const MIB = 1024 * 1024;
 
 /** The same steps as in the history, so that the last seconds do not become a knot at the end. */
 function byMinute(points) {
@@ -71,32 +47,18 @@ function byMinute(points) {
   return [...minutes].map(([at, known]) => ({ at, cpu: mean(known, 'cpu'), memory: mean(known, 'memory') }));
 }
 
-function figures() {
-  const own = inScope().filter((one) => !isTemplate(one));
-  const running = own.filter((one) => one.status === 'running').length;
-  const others = new Map();
-  for (const one of own) if (one.status !== 'running') others.set(status(one)[1], (others.get(status(one)[1]) ?? 0) + 1);
-  const hosts = nodes().filter((node) => node.online !== false);
-  const cpu = hosts.length ? sum(hosts.map((node) => node.cpu_usage_pct)) / hosts.length : null;
-  const [used, whole] = [sum(hosts.map((node) => node.memory_used_mib)), sum(hosts.map((node) => node.memory_total_mib))];
-  const pools = (data.pools ?? []).filter((pool) => pool.online);
-  const [free, size] = [sum(pools.map((pool) => pool.available_bytes)), sum(pools.map((pool) => pool.total_bytes))];
-  const points = [...hour, ...byMinute(live)];
-  const line = (field, tone) => spark(points.map((point) => ({ at: point.at, value: point[field] })), tone);
-  return [
-    figure(t('web-running'), data.workloads ? number(running) : '–', data.workloads && [`/ ${own.length}`, ...[...others].map(([name, count]) => `${name}: ${count}`)].join(' · '), stateParts(own)),
-    figure(t('web-processor'), cpu === null ? '–' : percent(cpu), t('nodes-count', { count: nodes().length || 1 }), line('cpu', 'cpu'), cpu > HIGH),
-    figure(t('memory'), whole ? percent(share(used, whole)) : '–', whole > 0 && `${mebibytes(used)} / ${mebibytes(whole)}`, line('memory', 'memory'), share(used, whole) > HIGH),
-    figure(t('web-storage'), size ? percent(share(size - free, size)) : '–', size > 0 && `${bytes(size - free)} / ${bytes(size)}`, poolParts(pools), share(size - free, size) > HIGH),
-  ];
-}
-
 // Workloads
 
+/** Memory in use, or null while nothing is measured. */
+const usedBy = (one) => (isRunning(one) ? usage.get(one.vmid)?.memory_mib ?? null : null);
+
+/** Columns of the table of a host: the key of its name, and what it is sorted by. */
 const COLUMNS = {
   name: ['name', (one) => one.name],
   status: ['state', (one) => status(one)[1]],
-  node: ['node', (one) => one.node],
+  number: ['web-number', (one) => one.vmid],
+  kind: ['web-kind', (one) => KINDS[one.kind]],
+  tags: ['tags', null],
   cpu: ['web-processor', (one) => cpuShare(one) ?? -1],
   memory: ['memory', (one) => usedBy(one) ?? -1],
   address: ['address', (one) => addressesOf(one)[0] ?? ''],
@@ -104,11 +66,8 @@ const COLUMNS = {
 /** What is only worth comparing from the top. */
 const FROM_THE_TOP = ['cpu', 'memory'];
 
-/** Memory in use, or null while nothing is measured. */
-const usedBy = (one) => (isRunning(one) ? usage.get(one.vmid)?.memory_mib ?? null : null);
-
 function matches(one) {
-  const text = filter.search.toLowerCase();
+  const text = scope.search.trim().toLowerCase();
   return (!filter.kind || one.kind === filter.kind)
     && (!filter.tag || tagsOf(one).includes(filter.tag))
     && [one.name, String(one.vmid), one.node, ...tagsOf(one), ...addressesOf(one)].some((part) => part.toLowerCase().includes(text));
@@ -123,7 +82,8 @@ function sorted(all) {
 const cellHead = (id, ...content) => h('th', { key: id, scope: 'col', role: 'columnheader', class: `cell-${id}` }, content);
 
 function tableHead() {
-  return h('tr', { role: 'row' }, chosen && cellHead('pick', h('span', { class: 'sr-only' }, t('select-many'))), Object.entries(COLUMNS).map(([id, [text]]) => {
+  return h('tr', { role: 'row' }, chosen && cellHead('pick', h('span', { class: 'sr-only' }, t('select-many'))), Object.entries(COLUMNS).map(([id, [text, read]]) => {
+    if (!read) return cellHead(id, t(text));
     const isHere = order.by === id;
     const head = cellHead(id, h('button', { type: 'button', key: 'sort', onclick: () => {
       if (order.by === id) order.isDown = !order.isDown;
@@ -158,7 +118,8 @@ function press(event, one) {
 
 const pickBox = (one) => cell('pick', h('label', { class: 'check' }, h('input', { type: 'checkbox', key: 'pick', value: String(one.vmid), 'aria-label': t('select-one', { name: one.name }), onchange: (event) => pick(one.vmid, event.target.checked) })));
 
-function tableRow(one) {
+/** `isMixed` says that the rows are of several projects, so that each one names its own. */
+function tableRow(one, isMixed) {
   const [tone, text] = status(one);
   const [cpu, memory, used] = [cpuShare(one), memoryShare(one), usedBy(one)];
   const quick = () => [
@@ -170,49 +131,91 @@ function tableRow(one) {
     session.canOperate && '-',
     ...furtherActions(one, editLabels),
   ];
-  return h('tr', { key: `${one.vmid} ${one.status}`, class: `workload${chosen?.has(one.vmid) ? ' chosen' : ''}`, role: 'row', onclick: (event) => press(event, one) },
+  return h('tr', { key: `${one.vmid} ${one.status}`, class: `workload${chosen?.has(one.vmid) ? ' chosen' : ''}${lit === one.vmid ? ' lit' : ''}`, 'data-vmid': one.vmid, role: 'row', onclick: (event) => press(event, one) },
     chosen && pickBox(one),
-    cell('name', h('div', { class: 'name-line' }, h('a', { href: address('workload', one.vmid) }, h('span', { class: 'only-phone' }, dot(tone)), one.name), tagsOf(one).map((name) => h('span', { class: 'tag' }, name))), h('span', { class: 'detail' }, [one.vmid, KINDS[one.kind], one.project_id].join(' · '))),
+    cell('name', h('div', { class: 'name-line' }, h('span', { class: 'only-phone' }, dot(tone)), icon(KIND_SYMBOLS[one.kind]), h('a', { href: address('workload', one.vmid) }, one.name), isMixed && h('span', { class: 'detail' }, one.project_id)),
+      h('span', { class: 'detail only-phone' }, `${one.vmid}, ${KINDS[one.kind]}`)),
     cell('brief', cpu === null ? h('span', { class: tone === 'muted' ? 'quiet' : `${tone}-text` }, text) : [h('span', { class: cpu > HIGH ? 'warn-text' : null }, `${t('kpi-cpu')} ${percent(cpu)}`), h('span', { class: 'detail' }, tone === 'ok' ? mebibytes(used) : h('span', { class: `${tone}-text` }, text))]),
     cell('status', state([tone, text])),
-    cell('node', one.node),
+    cell('number', one.vmid),
+    cell('kind', KINDS[one.kind]),
+    cell('tags', h('div', { class: 'tags' }, tagsOf(one).map((name) => h('span', { class: 'tag' }, name)))),
     cell('cpu', gauge(cpu, percent(cpu ?? 0))),
-    cell('memory', gauge(memory, mebibytes(used ?? 0))),
+    cell('memory', gauge(memory, ofBytes((used ?? 0) * MIB, mib(one.memory) * MIB))),
     cell('address', addressesOf(one)[0] ?? none()),
-    cell('actions', h('div', { class: 'actions' },
-      session.canOperate && isRunning(one) && h('span', { class: 'only-wide' }, iconButton('terminal', `${t('console')}: ${one.name}`, () => go(['workload', one.vmid, 'console'], { connect: true }))),
-      session.canOperate && !isTemplate(one) && canStart(one) && h('span', { class: 'only-wide' }, iconButton('play', `${t('start')}: ${one.name}`, () => start(one))),
-      menu(`${t('web-more')}: ${one.name}`, quick))));
+    cell('actions', menu(`${t('web-more')}: ${one.name}`, quick)));
 }
 
-// Hosts and storage pools
+// Hosts
 
-function hostHead() {
-  return h('tr', { role: 'row' }, [['name', 'name'], ['status', 'state'], ['plain', 'workloads'], ['cpu', 'web-processor'], ['memory', 'memory'], ['health', 'web-disk-health']].map(([kind, text]) => cellHead(kind, t(text))));
+const conditionOf = (node) => (node.online === false ? ['err', 'node-offline'] : node.maintenance_mode ? ['warn', 'node-maintenance'] : node.standby ? ['muted', 'node-standby'] : ['ok', 'node-online']);
+
+/**
+ * The memory of a host as one bar. Each running workload has a part as wide as what it uses, then
+ * comes what the host itself and everything else use, and the rest is free.
+ */
+function memoryMap(node, here) {
+  const whole = node.memory_total_mib;
+  if (!whole) return null;
+  const parts = here.map((one) => [one, usedBy(one) ?? 0]).filter(([, used]) => used > 0);
+  const known = sum(parts.map(([, used]) => used));
+  const rest = Math.max(0, node.memory_used_mib - known);
+  const free = Math.max(0, whole - Math.max(node.memory_used_mib, known));
+  const wide = (part, used) => {
+    part.style.flexBasis = `${share(used, whole).toFixed(2)}%`;
+    return part;
+  };
+  const words = (name, used) => h('span', null, h('b', null, name), h('i', null, mebibytes(used)));
+  return h('div', { class: `memory${parts.some(([one]) => one.vmid === lit) ? ' lit' : ''}`, role: 'group', 'aria-label': t('web-memory-of', { host: node.name }) },
+    parts.map(([one, used]) => wide(h('a', { class: `block${lit === one.vmid ? ' lit' : ''}`, key: one.vmid, 'data-vmid': one.vmid, href: address('workload', one.vmid), title: `${one.name}: ${mebibytes(used)}` }, words(one.name, used)), used)),
+    rest > 0 && wide(h('span', { class: 'block rest', key: 'rest', title: `${t(scope.project ? 'web-memory-others' : 'web-memory-system')}: ${mebibytes(rest)}` }, words(t(scope.project ? 'web-memory-others' : 'web-memory-system'), rest)), rest),
+    h('span', { class: 'memory-free', key: 'free' }, h('span', null, t('web-memory-free', { size: mebibytes(free) }))));
 }
 
-function hostRow(node) {
-  const isOnline = node.online !== false;
-  const about = !isOnline ? ['err', 'node-offline'] : node.maintenance_mode ? ['warn', 'node-maintenance'] : node.standby ? ['muted', 'node-standby'] : ['ok', 'node-online'];
-  const counted = inScope().filter((one) => one.node === node.name && !isTemplate(one));
-  const health = node.smart_health_pct;
-  const taken = isOnline ? share(node.memory_used_mib, node.memory_total_mib) : null;
-  return h('tr', { key: node.name, role: 'row' },
-    h('th', { class: 'cell-name', scope: 'row', role: 'rowheader' }, h('span', { class: 'only-phone' }, dot(about[0])), node.name),
-    cell('brief', isOnline ? [h('span', null, `${t('kpi-cpu')} ${percent(node.cpu_usage_pct)}`), h('span', { class: 'detail' }, `${t('memory')} ${percent(taken)}`)] : h('span', { class: 'err-text' }, t(about[1]))),
-    cell('status', state([about[0], t(about[1])])),
-    cell('plain', t('web-running-of', { running: counted.filter(isRunning).length, all: counted.length })),
-    cell('cpu', gauge(isOnline ? node.cpu_usage_pct : null, percent(node.cpu_usage_pct))),
-    cell('memory', gauge(taken, percent(taken ?? 0))),
-    cell('health', isOnline && Number.isFinite(health) ? h('span', { class: health < 80 ? 'warn-text' : null }, percent(health)) : none()));
+/** A host and its workloads. `rows` are those that fit the filters, out of `here`. */
+function hostPanel(name, node, here, rows, isMixed) {
+  const isOnline = node && node.online !== false;
+  const figure = (label, value, isHigh) => h('span', { class: 'host-fig' }, label, h('strong', { class: isHigh ? 'warn-text' : null }, value));
+  const [tone, about] = node ? conditionOf(node) : ['muted', 'status-unknown'];
+  const health = node?.smart_health_pct;
+  return h('section', { class: 'host', key: name, 'aria-label': name },
+    h('div', { class: 'host-head' }, h('h3', null, name), state([tone, t(about)]), h('span', { class: 'grow' }),
+      isOnline && figure(t('web-processor'), percent(node.cpu_usage_pct), node.cpu_usage_pct > HIGH),
+      isOnline && figure(t('memory'), ofBytes(node.memory_used_mib * MIB, node.memory_total_mib * MIB), share(node.memory_used_mib, node.memory_total_mib) > HIGH),
+      isOnline && Number.isFinite(health) && health < 80 && figure(t('web-disk-health'), percent(health), true)),
+    isOnline && memoryMap(node, here.filter(isRunning)),
+    rows.length
+      ? h('table', { class: 'table', key: 'table', role: 'table', 'aria-label': t('web-workloads-on', { host: name }) }, h('thead', { key: 'head', role: 'rowgroup' }, tableHead()), h('tbody', { key: 'body', role: 'rowgroup' }, rows.map((one) => tableRow(one, isMixed))))
+      : h('p', { class: 'empty', key: 'empty' }, t('web-host-empty')));
 }
 
 function poolLines() {
   const pools = data.pools ?? [];
   if (!pools.length) return h('p', { class: 'empty' }, t(data.pools ? 'pools-empty' : 'loading'));
-  return h('dl', { class: 'pools' }, pools.map((pool) => (pool.online
-    ? amount(pool.name, [`${bytes(pool.total_bytes - pool.available_bytes)} / ${bytes(pool.total_bytes)}`, pool.forecast?.full_in_days <= 2 * SOON && t('forecast-full-short', { days: Math.max(1, pool.forecast.full_in_days) })].filter(Boolean).join(' · '), takenOf(pool), { tone: takenOf(pool) > HIGH || pool.forecast?.full_in_days <= SOON ? 'warn' : '' })
-    : amount(pool.name, null, null, { tone: 'err', text: t('node-offline') }))));
+  return pools.map((pool) => {
+    const days = pool.forecast?.full_in_days;
+    const tone = !pool.online ? 'err' : takenOf(pool) > HIGH || days <= SOON ? 'warn' : '';
+    return h('div', { class: 'pool-line', key: pool.name },
+      h('div', null, h('strong', null, pool.name), h('span', { class: 'detail' }, pool.online && ofBytes(pool.total_bytes - pool.available_bytes, pool.total_bytes)), h('span', { class: tone ? `${tone}-text` : null }, pool.online ? percent(takenOf(pool)) : t('node-offline'))),
+      pool.online && meter(takenOf(pool), tone),
+      pool.online && days <= 2 * SOON && h('p', { class: days <= SOON ? 'warn-text' : 'quiet' }, t('forecast-full', { days: Math.max(1, Math.round(days)) })));
+  });
+}
+
+/** The cluster as a whole: what it uses now, and how that went in the last hour. */
+function clusterLines() {
+  const hosts = nodes().filter((node) => node.online !== false);
+  const cpu = hosts.length ? sum(hosts.map((node) => node.cpu_usage_pct)) / hosts.length : null;
+  const [used, whole] = [sum(hosts.map((node) => node.memory_used_mib)), sum(hosts.map((node) => node.memory_total_mib))];
+  const points = [...hour, ...byMinute(live)];
+  const line = (field) => spark(points.map((point) => ({ at: point.at, value: point[field] })), field);
+  const fact = (label, value, isHigh) => h('p', { class: 'fact-line' }, h('span', null, label), h('strong', { class: isHigh ? 'warn-text' : null }, value));
+  const watts = data.energy?.watts;
+  return [
+    fact(t('web-processor'), cpu === null ? '–' : percent(cpu), cpu > HIGH), line('cpu'),
+    fact(t('memory'), whole ? ofBytes(used * MIB, whole * MIB) : '–', share(used, whole) > HIGH), line('memory'),
+    Number.isFinite(watts) && fact(t('power'), `${number(watts)} W`),
+  ];
 }
 
 // Measurements
@@ -257,31 +260,33 @@ async function loadHour() {
 }
 
 function build() {
+  const title = h('h1', { tabindex: '-1' }, t('web-tab-overview'));
   const about = h('p', { class: 'page-about' });
-  const summary = h('dl', { class: 'figures' });
-  const search = h('input', { type: 'search', class: 'field', placeholder: t('web-search'), 'aria-label': t('web-search'), value: filter.search, oninput: () => {
-    filter.search = search.value;
-    view.update();
+  const waits = h('section', { class: 'waiting', 'aria-label': t('web-waiting'), hidden: true });
+  // On a phone the field at the top has no room.
+  const search = h('input', { type: 'search', class: 'field only-phone', placeholder: t('web-search'), 'aria-label': t('web-search'), value: scope.search, oninput: () => {
+    scope.search = search.value;
+    changed();
   } });
-  const kinds = segments(t('web-kind'), [['', t('filter-all')], ...Object.entries(KINDS)], () => filter.kind, (kind) => {
-    filter.kind = kind;
-    view.update();
+  const kinds = [['', t('filter-all')], ...Object.entries(KINDS)].map(([kind, text]) => {
+    const count = h('span', { class: 'count-of' });
+    const one = h('button', { type: 'button', onclick: () => {
+      filter.kind = kind;
+      view.update();
+    } }, text, count);
+    return { kind, one, count };
   });
-  const tags = h('select', { class: 'select', 'aria-label': t('tags'), onchange: () => {
-    filter.tag = tags.value;
-    view.update();
-  } });
-  let tagsSeen = null;
+  const tags = h('div', { class: 'tag-picks', role: 'group', 'aria-label': t('tags'), hidden: true });
   let choiceSeen = null;
   const choose = button(t('select-many'), () => {
     chosen = chosen ? null : new Set();
     view.update();
   }, { symbol: 'list-checks' });
   const choice = h('div', { class: 'choice-bar', hidden: true });
-  const table = h('table', { class: 'table', role: 'table', 'aria-label': t('workloads') });
-  const hosts = h('table', { class: 'table hosts', role: 'table', 'aria-label': t('hosts') });
-  const pools = h('div');
+  const hosts = h('div', { class: 'hosts' });
   const empty = h('div', { class: 'empty', hidden: true });
+  const cluster = h('div');
+  const pools = h('div');
   const ranges = segments(t('web-telemetry'), [['live', t('range-live')], ['1h', t('range-hour')], ['1d', t('range-day')]], () => range, (chosen) => {
     range = chosen;
     loadPast();
@@ -292,15 +297,31 @@ function build() {
   const throughput = chart({ label: t('web-chart-disk'), show: (value) => `${bytes(value)}/s`, tone: 'disk' });
   const creation = session.canOperate && h('span', { class: 'only-wide' }, button(t('web-new-workload'), () => go(['create']), { kind: 'btn btn-main', symbol: 'plus' }));
 
+  /** Shows one workload both in its row and in the memory of its host. */
+  const light = (event) => {
+    const vmid = Number(event.target.closest?.('[data-vmid]')?.dataset.vmid) || null;
+    if (vmid === lit) return;
+    lit = vmid;
+    for (const one of hosts.querySelectorAll('[data-vmid]')) one.classList.toggle('lit', Number(one.dataset.vmid) === lit);
+    for (const map of hosts.querySelectorAll('.memory')) map.classList.toggle('lit', Boolean(map.querySelector('.block.lit')));
+  };
+  hosts.addEventListener('pointerover', light);
+  hosts.addEventListener('pointerleave', light);
+  hosts.addEventListener('focusin', light);
+
   view = {
-    element: h('div', { class: 'view tight' },
-      h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, h('h1', { tabindex: '-1' }, t('web-tab-overview')), about), h('div', { class: 'filters' }, search, creation)),
-      summary,
-      h('section', { class: 'card sheet-of' }, h('div', { class: 'section-head' }, h('h2', null, t('workloads')), h('div', { class: 'filters' }, tags, kinds, session.canOperate && choose)), choice, table, empty),
-      h('div', { class: 'columns wide-first' },
-        h('section', { class: 'card sheet-of' }, heading(t('hosts')), hosts),
-        h('section', { class: 'card' }, h('h2', null, t('storage-pools')), pools)),
-      h('section', { class: 'card' }, heading(t('web-telemetry'), ranges), h('div', { class: 'charts' }, cpu.element, operations.element, throughput.element))),
+    element: h('div', { class: 'view overview' },
+      h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, title, about), h('div', { class: 'actions' }, creation)),
+      h('div', { class: 'cols' },
+        h('div', { class: 'cols-main' },
+          waits,
+          h('section', { class: 'workloads', 'aria-label': t('workloads') },
+            h('div', { class: 'tools' }, h('h2', null, t('workloads')), h('div', { class: 'segments', role: 'group', 'aria-label': t('web-kind') }, kinds.map(({ one }) => one)), tags, h('span', { class: 'grow' }), search, session.canOperate && choose),
+            choice, hosts, empty),
+          h('section', { class: 'card' }, heading(t('web-telemetry'), ranges), h('div', { class: 'charts' }, cpu.element, operations.element, throughput.element))),
+        h('aside', { class: 'cols-side', 'aria-label': t('cluster') },
+          h('section', { class: 'side-part' }, h('h2', null, t('cluster')), cluster),
+          h('section', { class: 'side-part' }, h('h2', null, t('storage-pools')), pools)))),
     shown() {
       loadPast();
       hourOf = 0;
@@ -308,35 +329,49 @@ function build() {
     update() {
       if (hourOf !== nodes().length) loadHour();
       if (session.isAdmin) need('energy');
-      need('networks');
-      const watts = data.energy?.watts;
-      about.textContent = [
-        data.cluster?.name ?? data.health?.cluster ?? location.hostname,
-        link.state === 'connecting' && !data.workloads && t('console-connecting'),
-        Number.isFinite(watts) && `${number(watts)} W`,
-        scope.project && `${t('project')}: ${scope.project}`,
-      ].filter(Boolean).join(' · ');
-      sync(summary, figures());
+      need('networks', 'appUpdates', 'approvals');
 
+      const own = inScope().filter((one) => !isTemplate(one));
+      const waitingNow = waiting();
+      const running = own.filter((one) => one.status === 'running').length;
+      title.textContent = !data.workloads ? t('web-tab-overview') : !own.length ? t('workloads-empty') : t(waitingNow.length ? 'web-verdict-waiting' : 'web-verdict-calm', { running, waiting: waitingNow.length });
+      sync(about, [
+        data.cluster?.name ?? data.health?.cluster ?? location.hostname,
+        nodes().length > 0 && t('web-hosts-count', { count: nodes().length }),
+        link.state === 'connecting' && !data.workloads && t('console-connecting'),
+        scope.project && `${t('project')}: ${scope.project}`,
+      ].filter(Boolean).map((words) => h('span', { key: words }, words)));
+      waits.hidden = !waitingNow.length;
+      sync(waits, waitingNow.map(({ key, tone, symbol, title: name, detail, actions }) => h('div', { class: `wait ${tone}`, key },
+        icon(symbol), h('div', { class: 'wait-text' }, h('strong', null, name), detail && h('span', null, detail)), h('div', { class: 'actions' }, actions))));
+
+      for (const { kind, one, count } of kinds) {
+        one.setAttribute('aria-pressed', String(filter.kind === kind));
+        count.textContent = data.workloads ? inScope().filter((known) => !kind || known.kind === kind).length : '';
+      }
       const known = knownTags();
       if (!known.includes(filter.tag)) filter.tag = '';
-      if (tagsSeen !== known.join()) {
-        tagsSeen = known.join();
-        fill(tags, options([['', t('tags-all')], ...known.map((name) => [name, name])], filter.tag));
-      }
-      tags.value = filter.tag;
       tags.hidden = !known.length;
+      sync(tags, icon('tag'), known.map((name) => h('button', { type: 'button', key: name, class: 'tag', 'aria-pressed': String(filter.tag === name), onclick: () => {
+        filter.tag = filter.tag === name ? '' : name;
+        view.update();
+      } }, name)));
+      if (search.value !== scope.search) search.value = scope.search;
 
       const fitting = sorted(inScope()).filter(matches);
       // What cannot be seen is not changed either.
       if (chosen) chosen = new Set(fitting.map((one) => one.vmid).filter((vmid) => chosen.has(vmid)));
-      const rows = fitting.map(tableRow);
-      table.hidden = !rows.length;
-      empty.hidden = rows.length > 0;
-      sync(table, h('thead', { key: 'head', role: 'rowgroup' }, tableHead()), h('tbody', { key: 'body', role: 'rowgroup' }, rows));
-      for (const box of table.querySelectorAll('.cell-pick input')) box.checked = chosen?.has(Number(box.value)) ?? false;
+      const isFiltered = Boolean(filter.kind || filter.tag || scope.search.trim());
+      const isMixed = !scope.project && new Set((data.workloads ?? []).map((one) => one.project_id)).size > 1;
+      const names = [...new Set([...nodes().map((node) => node.name), ...inScope().map((one) => one.node)])];
+      // A filter leaves out the hosts on which nothing fits.
+      const panels = names.map((name) => [name, fitting.filter((one) => one.node === name)]).filter(([, rows]) => rows.length || !isFiltered);
+      hosts.hidden = !panels.length;
+      empty.hidden = panels.length > 0;
+      sync(hosts, panels.map(([name, rows]) => hostPanel(name, nodes().find((node) => node.name === name), inScope().filter((one) => one.node === name), rows, isMixed)));
+      for (const box of hosts.querySelectorAll('.cell-pick input')) box.checked = chosen?.has(Number(box.value)) ?? false;
       choose.setAttribute('aria-pressed', String(chosen !== null));
-      choice.hidden = !chosen || !rows.length;
+      choice.hidden = !chosen || !fitting.length;
       if (chosen) {
         const isAll = chosen.size === fitting.length;
         const actions = manyActions(fitting.filter((one) => chosen.has(one.vmid)));
@@ -354,20 +389,17 @@ function build() {
           all.indeterminate = chosen.size > 0 && !isAll;
         }
       }
-      sync(hosts, h('thead', { key: 'head', role: 'rowgroup' }, hostHead()), h('tbody', { key: 'body', role: 'rowgroup' }, nodes().map(hostRow)));
-      sync(pools, poolLines());
-      if (!rows.length) {
-        const isFiltered = Boolean(data.workloads?.length);
+      if (!panels.length) {
         const clear = () => {
-          Object.assign(filter, { search: '', kind: '', tag: '' });
-          scope.project = '';
-          search.value = '';
-          kinds.querySelectorAll('button').forEach((one, at) => one.setAttribute('aria-pressed', String(at === 0)));
+          Object.assign(filter, { kind: '', tag: '' });
+          Object.assign(scope, { project: '', search: '' });
           changed();
         };
-        sync(empty, h('p', null, data.workloads === undefined ? t('loading') : t(isFiltered ? 'nothing-found' : 'workloads-empty')),
-          isFiltered ? button(t('web-clear-filters'), clear) : data.workloads && session.canOperate && button(t('web-new-workload'), () => go(['create']), { symbol: 'plus' }));
+        sync(empty, h('p', null, data.workloads === undefined ? t('loading') : t(isFiltered || scope.project ? 'nothing-found' : 'workloads-empty')),
+          isFiltered || scope.project ? button(t('web-clear-filters'), clear) : data.workloads && session.canOperate && button(t('web-new-workload'), () => go(['create']), { symbol: 'plus' }));
       }
+      sync(cluster, clusterLines());
+      sync(pools, poolLines());
 
       const points = range === 'live' ? live : past.range === range ? past.points : [];
       const note = range === 'live' ? t('web-measuring') : past.range === range ? t('history-empty') : t('loading');
@@ -381,4 +413,4 @@ function build() {
   return view;
 }
 
-export default { build, topics: ['workloads', 'cluster', 'pools', 'networks'] };
+export default { build, topics: ['workloads', 'cluster', 'pools', 'networks', 'approvals'] };

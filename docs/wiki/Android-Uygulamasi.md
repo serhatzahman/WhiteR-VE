@@ -11,13 +11,13 @@
 
 Uygulama Android 8 ve üstünde, 64 bit telefon ve tabletlerde çalışır. İçinde tarayıcı yoktur. Sunucuyla konuşan kısım masaüstü uygulamasındaki Rust kodunun aynısıdır.
 
-- **Genel bakış**: bekleyen onaylar, kümenin yükü, sunucular ve konsollarıyla bütün iş yükleri. İş yükünün yanındaki menüden başlatılır, durdurulur ve yedeklenir. **Yalıt**, konuk sistemin bütün ağ bağlantısını anında keser; yanlışlıkla olmasın diye kaydırarak onaylanır.
+- **Genel bakış**: kaç iş yükünün çalıştığını ve sizi kaç şeyin beklediğini söyleyen bir cümle, ardından bekleyenlerin listesi (onaylar, ulaşılamayan sunucular, hata veren iş yükleri, dolmak üzere olan depolama, uygulama güncellemeleri) ve bellek haritası ile iş yükleriyle birlikte her sunucu. İş yükünün yanındaki menüden başlatılır, durdurulur ve yedeklenir. **Yalıt**, konuk sistemin bütün ağ bağlantısını anında keser; yanlışlıkla olmasın diye kaydırarak onaylanır.
 - Bir [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) dokununca yalnızca onu taşıyanlar kalır; yanındaki menü hepsini birden başlatır, durdurur veya yedekler.
 - Her iş yükünün kendi sayfası vardır: etiketler ve notlar, grafikler, [anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Yeni makine ve konteyner üstteki **+** ile oluşturulur.
 - **Uygulamalar**: [uygulama mağazası](Uygulamalar.md) ve kurulu olanların sayfaları.
 - **Yedekleme**: depolar, geri yükleme noktaları ve anında kurtarma.
-- **Ağ**: ağlar ve dağıttıkları adresler, WireGuard, Tailscale ve Headscale, yayımlanan servisler.
-- **Menü > Topoloji**: neyin neye bağlı olduğunu gösteren harita. Yolunu görmek için bir iş yüküne, ağa veya sunucuya dokunun.
+- **Topoloji**: her ağ için bir panel; altında sunucular ve ağın renginde bir çizgiye bağlı iş yükleri. Yolunu görmek için bir iş yüküne, ağa veya sunucuya dokunun.
+- **Menü > Ağ**: ağlar ve dağıttıkları adresler, WireGuard, Tailscale ve Headscale, yayımlanan servisler.
 - **Menü > Sunucular**: bakım, diskler, enerji, [UPS](Elektrik-Kesintisi.md) ve [güncelleme](Kurulum.md#güncelleme). **Menü > Paylaşılan klasörler**: [ağ sürücüleri](Paylasilan-Klasorler.md). **Menü > Kullanıcılar**: [kimlerin girebildiği](Kullanicilar.md). **Menü > MCP ve anahtarlar**: yapay zekâ asistanlarının erişimi ve onayları.
 - **Menü > Ayarlar**: hesap, kümeler, [bildirimler](Bildirimler.md#telefonda), uyarı kuralları, sunucu ayarlarının şifreli yedeği, tema, vurgu rengi, Türkçe ve İngilizce.
 - Ana ekran widget'ı iş yüklerini, yükü ve bekleyen onayları gösterir.

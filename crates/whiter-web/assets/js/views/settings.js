@@ -120,7 +120,7 @@ function otherAccount({ username }) {
   const link = (data.ssoLinks ?? []).find((one) => one.username === username);
   if (!name && !link) return null;
   const connect = () => begin(['auth', 'sso', 'links'], name, () => load('ssoLinks')).catch((error) => announce(explain(error), { tone: 'err' }));
-  return row(name ?? t('sso'), link ? [t('connected'), link.email].filter(Boolean).join(' · ') : t('sso-connect-note'),
+  return row(name ?? t('sso'), link ? [t('connected'), link.email].filter(Boolean).join(', ') : t('sso-connect-note'),
     link ? button(t('sso-disconnect'), () => drop(name ?? link.email ?? username, ['auth', 'sso', 'links', link.id], ['ssoLinks'], t('sso-disconnect-note'))) : button(t('sso-connect'), connect));
 }
 
@@ -131,7 +131,7 @@ function general() {
     h('div', { class: 'line-list' }, row(user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor)), otherAccount(user)));
   const projects = h('section', null, heading(t('projects'), session.isAdmin && button(t('add'), () => editQuota(null), { symbol: 'plus' })), list((data.quotas ?? []).map((quota) => row(
     [h('span', null, quota.display_name || quota.project_id), h('span', { class: 'quiet' }, quota.project_id)],
-    [`${quota.max_vcpus} vCPU`, mebibytes(quota.max_memory_mib), `${quota.max_storage_gib} GB`, quota.allowed_vlans?.length && `VLAN ${quota.allowed_vlans.join(', ')}`].filter(Boolean).join(' · '),
+    [`${quota.max_vcpus} vCPU`, mebibytes(quota.max_memory_mib), `${quota.max_storage_gib} GB`, quota.allowed_vlans?.length && `VLAN ${quota.allowed_vlans.join(', ')}`].filter(Boolean).join(', '),
     session.isAdmin && button(t('edit'), () => editQuota(quota)))), t('projects-empty')));
   return h('div', { class: 'columns' }, h('div', { class: 'view' }, appearance(), account, projects), protection());
 }

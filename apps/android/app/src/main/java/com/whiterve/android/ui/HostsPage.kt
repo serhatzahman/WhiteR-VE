@@ -108,7 +108,7 @@ private fun HostChoice(session: Session) {
 private fun DisksCard(session: Session) {
     val health = session.health.value
     val name = stringResource(R.string.disks)
-    Card(title = health?.let { "$name \u00B7 ${it.host}" } ?: name) {
+    Card(title = health?.let { "$name, ${it.host}" } ?: name) {
         Trouble(session.health.problem)
         if (health?.disks?.isEmpty() == true) Muted(stringResource(R.string.disks_empty))
         health?.disks.orEmpty().forEachIndexed { index, disk ->
@@ -117,7 +117,7 @@ private fun DisksCard(session: Session) {
             val warmth = disk.temperatureC?.let { "$it \u00B0C" }
             Entry(
                 disk.device,
-                detail = "${disk.model}\n${listOfNotNull(formatBytes(disk.capacity.toLong()), left, warmth).joinToString(" \u00B7 ")}",
+                detail = "${disk.model}\n${listOfNotNull(formatBytes(disk.capacity.toLong()), left, warmth).joinToString()}",
             ) {
                 val text = if (disk.isFailing) R.string.disk_failing else R.string.disk_healthy
                 Condition(stringResource(text), if (disk.isFailing) WhiteR.colors.err else WhiteR.colors.ok)

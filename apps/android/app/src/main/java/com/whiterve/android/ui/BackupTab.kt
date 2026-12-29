@@ -98,7 +98,7 @@ private fun RecoveriesCard(session: Session) = Card(title = stringResource(R.str
         if (index > 0) Line()
         Entry(
             "${recovery.vmid} ${recovery.name}",
-            detail = "${recovery.purpose} \u00B7 ${recovery.repository}",
+            detail = "${recovery.purpose}, ${recovery.repository}",
             left = { Dot(if (recovery.error == null) WhiteR.colors.ok else WhiteR.colors.err) },
         )
         Trouble(recovery.error)

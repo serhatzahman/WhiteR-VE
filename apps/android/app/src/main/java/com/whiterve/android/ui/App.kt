@@ -54,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -76,12 +79,13 @@ import com.whiterve.android.R
 import com.whiterve.android.data.Session
 import com.whiterve.android.ui.console.ConsoleScreen
 import com.whiterve.android.ui.theme.WhiteR
+import com.whiterve.android.ui.topology.TopologyPage
 
 enum class Tab(@param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     OVERVIEW(R.string.tab_overview, R.drawable.ic_layout_dashboard),
+    TOPOLOGY(R.string.topology, R.drawable.ic_waypoints),
     APPS(R.string.tab_apps, R.drawable.ic_store),
     BACKUP(R.string.tab_backup, R.drawable.ic_archive_restore),
-    NETWORK(R.string.network, R.drawable.ic_network),
     MENU(R.string.tab_menu, R.drawable.ic_menu),
 }
 
@@ -140,9 +144,9 @@ private fun Tabs(model: AppModel, session: Session, states: SaveableStateHolder)
             states.SaveableStateProvider("$tab $menu") {
                 when (tab) {
                     Tab.OVERVIEW -> OverviewTab(model, session)
+                    Tab.TOPOLOGY -> TopologyPage(model, session)
                     Tab.APPS -> AppsTab(model, session)
                     Tab.BACKUP -> BackupTab(model, session)
-                    Tab.NETWORK -> NetworkTab(model, session)
                     Tab.MENU -> MenuTab(model, session, menu)
                 }
             }
@@ -157,19 +161,29 @@ private fun Tabs(model: AppModel, session: Session, states: SaveableStateHolder)
     }
 }
 
+/** Where someone is: a bar above the page, its picture in the accent, and its name in the color of text. */
 @Composable
-private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.background(WhiteR.colors.surface)) {
+private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.background(WhiteR.colors.canvas)) {
     Line(color = WhiteR.colors.border)
     Row(Modifier.navigationBarsPadding().selectableGroup()) {
         Tab.entries.forEach { entry ->
             val isHere = entry == tab
             val color = if (isHere) WhiteR.colors.text else WhiteR.colors.muted
+            val accent = WhiteR.colors.accent
             Column(
-                Modifier.weight(1f).selectable(isHere, role = Role.Tab) { onChoose(entry) }.heightIn(min = 60.dp).padding(horizontal = 2.dp, vertical = 8.dp),
+                Modifier
+                    .weight(1f)
+                    .selectable(isHere, role = Role.Tab) { onChoose(entry) }
+                    .drawBehind {
+                        val width = 36.dp.toPx()
+                        if (isHere) drawRect(accent, Offset((size.width - width) / 2, 0f), Size(width, 3.dp.toPx()))
+                    }
+                    .heightIn(min = 62.dp)
+                    .padding(horizontal = 2.dp, vertical = 9.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
             ) {
-                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), if (isHere) WhiteR.colors.accent else color)
+                Icon(painterResource(entry.icon), null, Modifier.size(22.dp), if (isHere) accent else color)
                 Text(
                     stringResource(entry.label),
                     color = color,
@@ -184,7 +198,7 @@ private fun BottomBar(tab: Tab, onChoose: (Tab) -> Unit) = Column(Modifier.backg
 
 @Composable
 private fun TopBar(model: AppModel, session: Session) = Column(
-    Modifier.fillMaxWidth().background(WhiteR.colors.surface).statusBarsPadding(),
+    Modifier.fillMaxWidth().background(WhiteR.colors.canvas).statusBarsPadding(),
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -209,7 +223,7 @@ private fun TopBar(model: AppModel, session: Session) = Column(
     Line(color = WhiteR.colors.border)
     if (session.isLive == false) {
         Row(
-            Modifier.fillMaxWidth().background(WhiteR.colors.surface).padding(horizontal = 16.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().background(WhiteR.colors.canvas).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

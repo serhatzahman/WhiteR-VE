@@ -1,9 +1,9 @@
-//! What surrounds every page: the sidebar, the running tasks, and what lies on top.
-
-use std::collections::BTreeSet;
+//! What surrounds every page: the bar at the top, the rail of pages, the running tasks, and what
+//! lies on top.
 
 use iced::widget::{button, column, container, row, rule, space, stack, text};
 use iced::{Alignment, Length, Padding, Size, window};
+use iced::{Border, Color};
 use whiter_client::{NoApproval, TaskState};
 use whiter_core::{ThemeMode, UserRole};
 
@@ -33,7 +33,10 @@ pub fn window(size: Size, least: Size) -> window::Settings {
     settings
 }
 
-const SIDEBAR: f32 = 240.0;
+/// The rail of pages, with a symbol above each name.
+const RAIL: f32 = 84.0;
+const TOP: f32 = 56.0;
+const ACCOUNT_MENU: f32 = 240.0;
 
 pub fn view(app: &App) -> View<'_> {
     let ui = app.ui();
@@ -72,7 +75,8 @@ pub fn view(app: &App) -> View<'_> {
             fill_mode: rule::FillMode::Full,
             snap: true,
         });
-        row![view_sidebar(app), edge, content].into()
+        let below = row![view_rail(app), edge, content].height(Length::Fill);
+        column![view_top(app), ui.line(), below].into()
     };
     let base = container(content)
         .width(Length::Fill)
@@ -155,7 +159,7 @@ pub fn menu_line<'a>(ui: Ui<'a>) -> View<'a> {
         .into()
 }
 
-/// What can be created. The same list is in the sidebar and on the overview.
+/// What can be created. The same list is in the bar at the top and on the overview.
 pub fn create<'a>(app: &'a App, place: Place, anchor: impl Into<View<'a>>) -> View<'a> {
     use crate::dialogs::New;
     let ui = app.ui();
@@ -192,80 +196,134 @@ pub fn create<'a>(app: &'a App, place: Place, anchor: impl Into<View<'a>>) -> Vi
     })
 }
 
-// Sidebar
+// The bar at the top and the rail
 
-/// The top of a page. What waits for an answer is at its end on every page.
+/// The top of a page.
 pub fn page_head<'a>(
     app: &'a App,
     name: String,
     about: Option<View<'a>>,
-    mut actions: Vec<View<'a>>,
+    actions: Vec<View<'a>>,
 ) -> View<'a> {
-    actions.push(view_bell(app));
     app.ui().page_head(name, about, actions)
 }
 
-fn view_sidebar(app: &App) -> View<'_> {
+/// Which cluster and project, the search, and what waits: the same on every page.
+fn view_top(app: &App) -> View<'_> {
     let ui = app.ui();
     let tokens = ui.tokens;
-    let search = Message::Palette(crate::palette::Message::Open);
-    let hint = format!("{} (Ctrl+K)", say!(ui, "search-everything"));
-    let head = row![
-        logo::view(app, 32.0),
-        space::horizontal(),
-        ui.icon_button(Icon::Search, hint, Some(search)),
+    let hint = say!(ui, "search-everything");
+    let field = row![
+        ui.icon(Icon::Search, 16.0, tokens.muted),
+        ui.body(hint)
+            .color(tokens.muted)
+            .line_height(LINE)
+            .width(Length::Fill),
+        ui.small("Ctrl+K").size(12),
     ]
+    .spacing(10)
     .align_y(Alignment::Center);
+    let field = button(field)
+        .width(340)
+        .padding(Padding::from([9, 12]))
+        .style(move |_, status| {
+            let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let line = if is_hot {
+                tokens.muted
+            } else {
+                tokens.platinum
+            };
+            button::Style {
+                background: Some(tokens.canvas.into()),
+                text_color: tokens.text,
+                border: Border::default()
+                    .rounded(CONTROL_RADIUS)
+                    .width(1)
+                    .color(line),
+                ..button::Style::default()
+            }
+        })
+        .on_press(Message::Palette(crate::palette::Message::Open));
+    let mut bar = row![
+        logo::view(app, 32.0),
+        space::horizontal().width(8),
+        container(view_projects(app)).width(200),
+        field,
+        space::horizontal(),
+        view_running(app),
+        view_bell(app),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+    if app.can_operate() {
+        let open = Some(Message::Menu(Menu::Create(Place::Top)));
+        let add = ui.icon_button(Icon::Plus, say!(ui, "new-workload"), open);
+        bar = bar.push(create(app, Place::Top, add));
+    }
+    container(bar.push(view_account(app)))
+        .padding(Padding::from([0, 16]))
+        .height(TOP)
+        .width(Length::Fill)
+        .align_y(Alignment::Center)
+        .into()
+}
 
+/// The pages. A bar in the accent color is beside the one that is open.
+fn view_rail(app: &App) -> View<'_> {
+    let ui = app.ui();
+    let tokens = ui.tokens;
     let pages = Page::ALL.map(|page| {
         let (icon, name) = page_name(ui, page);
         let is_here = page == app.page;
-        let (mark, color) = if is_here {
-            (tokens.accent, tokens.text)
+        let (mark, color, bar) = if is_here {
+            (tokens.accent, tokens.text, tokens.accent)
         } else {
-            (tokens.muted, tokens.muted)
+            (tokens.muted, tokens.muted, Color::TRANSPARENT)
         };
-        let name = ui.name(name).color(color).line_height(LINE);
-        let name = row![ui.icon(icon, 16.0, mark), name]
-            .spacing(11)
-            .align_y(Alignment::Center);
-        ui.choice(name, is_here, Message::Go(page))
-            .padding(Padding::from([9, 10]))
+        let name = ui
+            .narrow(name)
+            .color(color)
+            .width(Length::Fill)
+            .align_x(Alignment::Center);
+        let content = column![ui.icon(icon, 20.0, mark), name]
+            .spacing(4)
+            .align_x(Alignment::Center)
+            .width(Length::Fill);
+        let bar = container(space::horizontal().width(3))
+            .height(34)
+            .style(move |_| container::Style {
+                background: Some(bar.into()),
+                border: Border::default().rounded(iced::border::right(3)),
+                ..container::Style::default()
+            });
+        let content = row![
+            bar,
+            container(content).padding(Padding::from([10, 2]).right(5))
+        ]
+        .align_y(Alignment::Center);
+        button(content)
+            .width(RAIL)
+            .padding(0)
+            .style(move |_, status| {
+                let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let fill = if is_hot {
+                    tokens.elevated
+                } else {
+                    Color::TRANSPARENT
+                };
+                button::Style {
+                    background: Some(fill.into()),
+                    text_color: tokens.text,
+                    ..button::Style::default()
+                }
+            })
+            .on_press(Message::Go(page))
             .into()
     });
-    let title = ui.small(say!(ui, "workloads")).font(crate::theme::MEDIUM);
-    let mut title = row![title, space::horizontal()]
-        .height(36)
-        .align_y(Alignment::Center);
-    if app.can_operate() {
-        let open = Some(Message::Menu(Menu::Create(Place::Sidebar)));
-        let add = ui.icon_button(Icon::Plus, say!(ui, "new-workload"), open);
-        title = title.push(create(app, Place::Sidebar, add));
-    }
-    let content = column![
-        container(head).padding(Padding::ZERO.left(6)),
-        space::vertical().height(14),
-        view_projects(app),
-        space::vertical().height(14),
-        column(pages).spacing(2),
-        space::vertical().height(14),
-        ui.line(),
-        space::vertical().height(6),
-        container(title).padding(Padding::ZERO.left(10)),
-        ui.scroll(view_inventory(app)).height(Length::Fill),
-        space::vertical().height(8),
-        ui.line(),
-        space::vertical().height(8),
-        column![view_running(app), view_account(app)].spacing(2),
-    ];
-    container(content)
-        .padding(Padding::from([16, 12]).bottom(12))
-        .width(SIDEBAR)
+    let pages = column(pages).spacing(2).padding(Padding::from([10, 0]));
+    container(ui.scroll(pages))
+        .width(RAIL)
         .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(tokens.surface.into()),
-            ..container::Style::default()
-        })
         .into()
 }
 
@@ -329,72 +387,6 @@ pub fn page_name(ui: Ui<'_>, page: Page) -> (Icon, String) {
     }
 }
 
-/// The hosts with what runs on them.
-fn view_inventory(app: &App) -> View<'_> {
-    let ui = app.ui();
-    let shown = || {
-        let all = app.data.workloads.all().iter();
-        all.filter(|known| app.shows(&known.project_id))
-    };
-    let nodes = app.data.nodes();
-    let mut names: BTreeSet<&str> = nodes.iter().map(|node| node.name.as_str()).collect();
-    names.extend(shown().map(|known| known.node.as_str()));
-    let mut list = column![].spacing(1).padding(Padding::ZERO.right(8));
-    for name in names {
-        let is_folded = app.overview.is_folded(name);
-        let icon = if is_folded {
-            Icon::ChevronRight
-        } else {
-            Icon::ChevronDown
-        };
-        let load = nodes.iter().find(|node| node.name == name);
-        let load = load.map_or_else(String::new, |node| ui.percent(node.cpu_usage_pct));
-        let line = row![
-            ui.icon(icon, 13.0, ui.tokens.muted),
-            ui.name(name)
-                .size(13)
-                .color(ui.tokens.secondary)
-                .width(Length::Fill),
-            ui.small(load).size(12),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
-        let fold = Message::Overview(overview::Message::Fold(name.to_owned()));
-        let line = ui.choice(line, false, fold);
-        list = list.push(line.padding(Padding::from([5, 8])));
-        if is_folded {
-            continue;
-        }
-        let mut here: Vec<_> = shown().filter(|known| known.node == name).collect();
-        here.sort_by_key(|known| known.vmid);
-        for known in here {
-            let is_here = app.page == Page::Workload && app.selected == Some(known.vmid);
-            let (tone, _) = workload::status(ui, known);
-            let color = if is_here {
-                ui.tokens.text
-            } else {
-                ui.tokens.muted
-            };
-            let name = ui
-                .body(known.name.as_str())
-                .size(13)
-                .color(color)
-                .wrapping(text::Wrapping::None);
-            let line = row![
-                ui.dot(ui.tone(tone)),
-                container(name).width(Length::Fill).clip(true),
-                ui.small(known.vmid.to_string()).size(12),
-            ]
-            .spacing(11)
-            .align_y(Alignment::Center);
-            let line = ui.choice(line, is_here, Message::Select(known.vmid));
-            list = list.push(line.padding(Padding::from([5, 8]).left(11)));
-        }
-        list = list.push(space::vertical().height(6));
-    }
-    list.into()
-}
-
 fn view_running(app: &App) -> View<'_> {
     let ui = app.ui();
     let own = app.jobs.iter().filter(|job| !job.progress.is_final());
@@ -405,41 +397,47 @@ fn view_running(app: &App) -> View<'_> {
     } else {
         (say!(ui, "tasks-none"), ui.tokens.muted)
     };
-    let icon = if app.is_drawer_open {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronUp
-    };
-    let line = row![
-        ui.icon(Icon::ListChecks, 16.0, color),
-        ui.body(label)
-            .color(ui.tokens.muted)
-            .line_height(LINE)
-            .width(Length::Fill),
-        ui.icon(icon, 14.0, ui.tokens.muted),
-    ]
-    .spacing(11)
-    .align_y(Alignment::Center);
-    ui.choice(line, app.is_drawer_open, Message::Drawer)
-        .padding(Padding::from([9, 10]))
-        .into()
+    let mut line = row![ui.icon(Icon::ListChecks, 16.0, color)]
+        .spacing(9)
+        .align_y(Alignment::Center);
+    if count > 0 {
+        line = line.push(ui.body(label.clone()).line_height(LINE));
+    }
+    let open = ui
+        .choice(line, app.is_drawer_open, Message::Drawer)
+        .width(Length::Shrink)
+        .padding(Padding::from([9, 10]));
+    ui.with_hint(open, label)
 }
 
 fn view_account(app: &App) -> View<'_> {
     let ui = app.ui();
     let user = app.session.as_ref().map(|session| &session.user);
     let name = user.map_or("", |user| user.username.as_str());
-    let about = column![ui.name(name), ui.small(role_name(ui, app.role()))];
+    let tokens = ui.tokens;
+    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+    let initial = ui.narrow(initial).font(crate::theme::NARROW_STRONG);
+    let avatar = container(initial.color(tokens.text))
+        .center(26)
+        .style(move |_| framed(tokens.pressed, Color::TRANSPARENT, 13.0));
+    let about = column![
+        ui.name(name).line_height(1.2),
+        ui.small(role_name(ui, app.role()))
+            .size(12)
+            .line_height(1.2),
+    ];
     let line = row![
-        about.width(Length::Fill),
-        ui.icon(Icon::ChevronUp, 14.0, ui.tokens.muted),
+        avatar,
+        about,
+        ui.icon(Icon::ChevronDown, 14.0, tokens.muted)
     ]
-    .spacing(8)
+    .spacing(9)
     .align_y(Alignment::Center);
     let anchor = ui
         .choice(line, false, Message::Menu(Menu::Account))
-        .padding(Padding::from([6, 10]));
-    menu(app, &Menu::Account, anchor, SIDEBAR - 24.0, || {
+        .width(Length::Shrink)
+        .padding(Padding::from([5, 8]));
+    menu(app, &Menu::Account, anchor, ACCOUNT_MENU, || {
         let themes = [
             (Icon::Moon, say!(ui, "theme-dark"), ThemeMode::DarkPureBlack),
             (

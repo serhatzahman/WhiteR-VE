@@ -42,7 +42,7 @@ fun MailCard(model: AppModel, session: Session) = Card(title = stringResource(R.
         } else {
             Remark(rules.recipients.joinToString(), if (mail.problem == null) WhiteR.colors.ok else WhiteR.colors.err)
             val urgent = stringResource(R.string.mail_critical).takeIf { rules.criticalOnly }
-            Muted(listOfNotNull("${rules.server}:${rules.port}", urgent).joinToString(" \u00B7 "))
+            Muted(listOfNotNull("${rules.server}:${rules.port}", urgent).joinToString())
             Trouble(mail.problem)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

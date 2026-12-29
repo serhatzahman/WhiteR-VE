@@ -176,7 +176,7 @@ function connect(one) {
   const service = one.kind === 'oci_compose' ? choice.service : '';
   const own = {
     vmid: one.vmid,
-    name: `${one.name} (${one.vmid})${service ? ` · ${service}` : ''}`,
+    name: `${one.name} (${one.vmid})${service ? `, ${service}` : ''}`,
     isScreen,
     state: 'connecting',
     detail: '',

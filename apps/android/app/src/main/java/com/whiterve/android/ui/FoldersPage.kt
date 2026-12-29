@@ -77,7 +77,7 @@ private fun FolderEntry(model: AppModel, session: Session, folder: SharedFolder)
     val host = folder.host.takeIf { session.hosts.size > 1 }
     Entry(
         folder.name,
-        detail = listOfNotNull(listOfNotNull(folder.path, host).joinToString(" \u00B7 "), people, usedBy).joinToString("\n"),
+        detail = listOfNotNull(listOfNotNull(folder.path, host).joinToString(), people, usedBy).joinToString("\n"),
         left = { Symbol(R.drawable.ic_folder_open) },
         below = {
             Condition(

@@ -123,7 +123,7 @@ fn view_share<'a>(app: &'a App, known: &'a ShareState) -> View<'a> {
         right.push(ui.icon_button(Icon::Trash2, say!(ui, "remove"), remove));
     }
     let name = share.name.clone();
-    let detail = detail.join(" · ");
+    let detail = detail.join(", ");
     ui.entry(Icon::FolderOpen, Tone::Accent, name, detail, right)
 }
 
@@ -152,7 +152,7 @@ pub fn view_mail(app: &App) -> View<'_> {
         Some(mail) => {
             let mut detail = format!("{}:{}", mail.server, mail.port);
             if mail.critical_only {
-                detail = format!("{detail} · {}", say!(ui, "mail-critical"));
+                detail = format!("{detail}, {}", say!(ui, "mail-critical"));
             }
             let tone = if problem.is_some() {
                 Tone::Err
@@ -226,7 +226,7 @@ pub fn view_update(app: &App) -> View<'_> {
                     (!is_running).then_some(install),
                 ));
             }
-            let entry = ui.entry(Icon::Server, tone, state, detail.join(" · "), right);
+            let entry = ui.entry(Icon::Server, tone, state, detail.join(", "), right);
             let mut content = column![ui.list(vec![entry])].spacing(8);
             if let Installation::Failed { reason } = &known.installation {
                 let notice = ui.notice(Icon::TriangleAlert, Tone::Err, reason.clone());
@@ -262,7 +262,7 @@ fn describe_battery(ui: Ui<'_>, status: &UpsStatus) -> String {
         let value = ui.percent(f32::from(load));
         parts.push(say!(ui, "ups-load", value = value));
     }
-    parts.join(" · ")
+    parts.join(", ")
 }
 
 pub fn view_ups(app: &App) -> View<'_> {

@@ -266,6 +266,6 @@ fn view_installed<'a>(app: &'a App, known: &'a InstalledApp) -> View<'a> {
     }
     let show = Message::Select(known.vmid);
     right.push(ui.icon_button(Icon::Info, say!(ui, "details"), Some(show)));
-    let entry = ui.entry(icon, tone, name.to_owned(), detail.join(" · "), right);
+    let entry = ui.entry(icon, tone, name.to_owned(), detail.join(", "), right);
     with_updates(app, known.vmid, entry)
 }

@@ -55,7 +55,7 @@ function updateRow(host) {
   const [tone, state] = isRunning ? ['warn', t('job-working')] : latest ? ['warn', t('update-available', { version: latest })] : current ? ['ok', t('update-current')] : ['err', t('status-unknown')];
   const checked = host.checked_utc && t('update-checked', { time: time(host.checked_utc) });
   return row(titled(tone, node, state), [
-    [current && `whiterd ${current}`, checked].filter(Boolean).join(' · '),
+    [current && `whiterd ${current}`, checked].filter(Boolean).join(', '),
     host.page && h('a', { class: 'detail', href: host.page, target: '_blank', rel: 'noopener noreferrer' }, t('update-news')),
     problem(host.problem ?? installation?.reason),
     latest && !host.can_install && h('div', { class: 'detail' }, t('update-by-hand')),
@@ -103,7 +103,7 @@ function upsRow(host) {
     status.charge_pct !== null && status.charge_pct !== undefined && t('ups-charged', { value: percent(status.charge_pct) }),
     status.runtime_secs && t('ups-lasts', { minutes: number(Math.floor(status.runtime_secs / 60)) }),
     status.load_pct !== null && status.load_pct !== undefined && t('ups-load', { value: percent(status.load_pct) }),
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(', ');
   return row(titled(tone, node, state), [measured, problem(host.problem)],
     button(t(settings ? 'edit' : 'tailnet-join'), () => setUpUps(host)),
     settings && menu(`${t('web-more')}: ${t('ups')} ${node}`, () => [{ label: t('remove'), symbol: 'trash-2', danger: true, run: () => drop(t('ups'), ['host', 'ups'], ['ups'], t('ups-remove-note'), { node }) }]));

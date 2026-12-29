@@ -66,7 +66,7 @@ private fun UserEntry(model: AppModel, session: Session, user: User) {
     val enable = "${stringResource(R.string.user_enable)}: ${user.username}"
     Entry(
         user.username,
-        detail = listOfNotNull(stringResource(user.role.label), places, factor).joinToString(" \u00B7 "),
+        detail = listOfNotNull(stringResource(user.role.label), places, factor).joinToString(),
         left = { Symbol(R.drawable.ic_user) },
     ) {
         if (user.disabled) Condition(stringResource(R.string.user_disabled), WhiteR.colors.muted)

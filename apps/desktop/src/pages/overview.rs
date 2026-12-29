@@ -1,24 +1,26 @@
-//! The hosts, everything that runs on them, and what it has used lately.
+//! What needs someone, then every host with what runs on it, and what the cluster has used
+//! lately.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use iced::widget::{button, column, container, responsive, row, space, text};
-use iced::{Alignment, Border, Color, Length, Padding};
+use iced::widget::{button, column, container, mouse_area, responsive, row, space, text};
+use iced::{Alignment, Border, Color, Font, Length, Padding, mouse};
 use whiter_client::{ApiRequest, Method, NodeOverview};
-use whiter_core::{StoragePoolStatus, Workload, WorkloadKind, WorkloadStatus};
+use whiter_core::{ClusterNode, StoragePoolStatus, Workload, WorkloadKind, WorkloadStatus};
 
 use super::workload::{
-    addresses, cpu_share, first_console, is_down, is_template, is_up, kind_name, start, status,
-    used_memory, view_menu,
+    addresses, cpu_share, first_console, is_down, is_template, is_up, kind_icon, kind_name, start,
+    status, used_memory, view_menu,
 };
-use crate::app::{self, App, Menu, Place};
+use crate::app::{self, App, Menu, Page, Place};
 use crate::data::Topic;
 use crate::dialogs::Dialog;
 use crate::form::{choice, pick, tick};
 use crate::icons::Icon;
-use crate::shell::{create, menu_item, more, page_head};
-use crate::ui::{GAP, INSET, Kind, RADIUS, Tone, Ui, View, joined, share};
+use crate::shell::{approval, create, menu_item, more};
+use crate::theme::{self, faded};
+use crate::ui::{BAR, GAP, INSET, Kind, LINE, RADIUS, Tone, Ui, View, joined, share};
 use crate::work::{Call, Operation};
 use crate::{chart, past, say};
 
@@ -26,7 +28,8 @@ use crate::{chart, past, say};
 pub enum Column {
     Name,
     State,
-    Node,
+    Number,
+    Kind,
     Cpu,
     Memory,
     Address,
@@ -47,7 +50,7 @@ pub enum Message {
     Tag(String),
     Clear,
     Sort(Column),
-    /// Hides what is below a host in the sidebar, or shows it again.
+    /// Hides the workloads of a host, or shows them again.
     Fold(String),
     /// Whether several can be selected.
     Choosing(bool),
@@ -130,7 +133,7 @@ impl Overview {
         let text = |known: &Workload| match column {
             Column::Name => known.name.to_lowercase(),
             Column::State => status(ui, known).1,
-            Column::Node => known.node.clone(),
+            Column::Kind => kind_name(known.kind).to_owned(),
             _ => addresses(app, known).into_iter().next().unwrap_or_default(),
         };
         let compare = |one: &Workload, other: &Workload| match column {
@@ -139,6 +142,7 @@ impl Overview {
                 load(one).total_cmp(&load(other))
             }
             Column::Memory => used_memory(app, one).cmp(&used_memory(app, other)),
+            Column::Number => one.vmid.cmp(&other.vmid),
             _ => text(one).cmp(&text(other)),
         };
         // Those that are equal stay in the order of their numbers.
@@ -154,216 +158,521 @@ pub fn view(app: &App) -> View<'_> {
     responsive(move |size| view_page(app, size.width)).into()
 }
 
+/// The column beside the hosts, and from where on there is room for it.
+const SIDE: f32 = 300.0;
+const WITH_SIDE: f32 = 1040.0;
+
 fn view_page(app: &App, width: f32) -> View<'_> {
     let ui = app.ui();
-    let cluster = app.data.cluster.value.as_ref();
-    let name = cluster.map_or("", |cluster| cluster.name.as_str());
-    let nodes = cluster.map_or(&[][..], |cluster| cluster.nodes.as_slice());
-    let watts: f32 = nodes.iter().filter_map(|node| node.watts).sum();
-    let watts = if watts > 0.0 {
-        format!("{watts:.0} W")
+    let width = width - BAR;
+    let has_side = width >= WITH_SIDE;
+    let room = if has_side {
+        width - SIDE - 2.0 * GAP
     } else {
-        String::new()
+        width
     };
-    let about = ui.body(joined([name, &watts])).color(ui.tokens.muted);
-    let search = |new| app::Message::Overview(Message::Search(new));
-    let mut actions = vec![ui.search(&app.overview.search, search)];
-    if app.can_operate() {
-        let open = app::Message::Menu(Menu::Create(Place::Page));
-        let new = ui.primary(Icon::Plus, say!(ui, "new-workload"), open);
-        actions.push(create(app, Place::Page, new));
+    let waiting = view_waiting(app);
+    let head = view_head(app, waiting.len());
+    let mut main = column![].spacing(GAP);
+    if !waiting.is_empty() {
+        main = main.push(column![ui.line(), ui.list(waiting), ui.line()]);
     }
-    let head = page_head(app, say!(ui, "tab-overview"), Some(about.into()), actions);
-    let (hosts, pools) = (view_hosts(app, nodes), view_pools(app));
-    let below: View<'_> = if width >= 900.0 {
-        row![hosts, container(pools).width(320)].spacing(GAP).into()
+    let main = main
+        .push(view_tools(app))
+        .push(view_workloads(app, room))
+        .push(past::view_hosts(app));
+    let side = column![view_cluster(app), ui.line(), view_pools(app)].spacing(20);
+    let content: View<'_> = if has_side {
+        row![main.width(Length::Fill), container(side).width(SIDE)]
+            .spacing(2.0 * GAP)
+            .into()
     } else {
-        column![hosts, pools].spacing(GAP).into()
+        column![main, side].spacing(GAP).into()
     };
-    let content = column![
-        view_figures(app),
-        view_table(app, width),
-        below,
-        past::view_hosts(app),
-    ];
-    column![head, ui.page(content.spacing(GAP))]
-        .spacing(16)
-        .into()
+    column![head, ui.page(content)].spacing(18).into()
 }
 
-// The whole cluster in four figures
-
-const FIGURE: f32 = 124.0;
-/// More workloads than these are shown by their state.
-const MANY_PARTS: usize = 24;
-
-struct Figure<'a> {
-    name: String,
-    value: String,
-    about: String,
-    is_high: bool,
-    /// At the bottom: a line over time, or what the number consists of.
-    picture: View<'a>,
-}
-
-fn view_figure<'a>(ui: Ui<'a>, figure: Figure<'a>) -> View<'a> {
-    let value = ui.number(figure.value, 28.0).line_height(1.2);
-    let value = if figure.is_high {
-        value.color(ui.tokens.warn)
-    } else {
-        value
-    };
-    let about = ui.small(figure.about).wrapping(text::Wrapping::None);
-    let about = container(about).padding(Padding::ZERO.bottom(4));
-    let words = column![
-        ui.body(figure.name).color(ui.tokens.muted),
-        row![value, about].spacing(8).align_y(Alignment::End),
-    ];
-    let words = container(words.spacing(1)).padding(Padding::from([13.0, INSET - 1.0]).bottom(0));
-    let content = column![
-        words.width(Length::Fill).clip(true),
-        space::vertical(),
-        figure.picture
-    ];
-    ui.card(content).padding(1).height(FIGURE).into()
-}
-
-/// `parts` are colors with their widths.
-fn view_parts<'a>(parts: impl IntoIterator<Item = (Color, u16)>) -> View<'a> {
-    let parts = parts.into_iter().map(|(color, width)| {
-        let part = container(space::horizontal())
-            .height(6)
-            .width(Length::FillPortion(width.max(1)));
-        let part = part.style(move |_| container::Style {
-            background: Some(color.into()),
-            border: Border::default().rounded(3),
-            ..container::Style::default()
-        });
-        part.into()
-    });
-    in_figure(row(parts).spacing(3))
-}
-
-fn in_figure<'a>(content: impl Into<View<'a>>) -> View<'a> {
-    container(content)
-        .padding(Padding::from([0.0, INSET - 1.0]).bottom(17))
-        .into()
-}
-
-fn view_figures(app: &App) -> View<'_> {
+/// The page says how things are before it shows them.
+fn view_head(app: &App, waiting: usize) -> View<'_> {
     let ui = app.ui();
-    let tokens = ui.tokens;
     let all = app.data.workloads.all().iter();
     let own: Vec<_> = all
         .filter(|known| app.shows(&known.project_id) && !is_template(known))
         .collect();
-    let is_running = |known: &&&Workload| known.status == WorkloadStatus::Running;
-    let running = own.iter().filter(is_running).count();
-    // What does not simply run.
-    let mut others: Vec<(String, usize)> = Vec::new();
-    for known in own.iter().filter(|known| !is_running(known)) {
-        let (_, name) = status(ui, known);
-        match others.iter_mut().find(|(known, _)| *known == name) {
-            Some((_, count)) => *count += 1,
-            None => others.push((name, 1)),
-        }
-    }
-    let mut about = vec![format!("/ {}", own.len())];
-    about.extend(
-        others
-            .iter()
-            .map(|(name, count)| format!("{name}: {count}")),
-    );
-    let order = [Tone::Ok, Tone::Accent, Tone::Warn, Tone::Err, Tone::Neutral];
-    let color = |tone| match tone {
-        Tone::Neutral => tokens.track,
-        other => ui.tone(other),
-    };
-    let count = |tone: &Tone| own.iter().filter(|one| status(ui, one).0 == *tone).count();
-    let counts = order.iter().map(|tone| (color(*tone), count(tone)));
-    let parts: Vec<(Color, u16)> = if own.len() > MANY_PARTS {
-        let parts = counts.filter(|(_, count)| *count > 0);
-        parts
-            .map(|(color, count)| (color, u16::try_from(count).unwrap_or(u16::MAX)))
-            .collect()
+    let running = own.iter();
+    let running = running.filter(|known| known.status == WorkloadStatus::Running);
+    let running = running.count();
+    let verdict = if waiting == 0 {
+        say!(ui, "verdict-calm", running = running)
     } else {
-        counts
-            .flat_map(|(color, count)| std::iter::repeat_n((color, 1), count))
-            .collect()
+        say!(ui, "verdict-waiting", running = running, waiting = waiting)
     };
-    let workloads = Figure {
-        name: say!(ui, "running-workloads"),
-        value: running.to_string(),
-        about: about.join(" · "),
-        is_high: false,
-        picture: view_parts(parts),
-    };
-
-    let nodes = app.data.nodes();
-    let history = || app.data.live.history.iter();
-    let cpu = nodes.iter().map(|node| node.cpu_usage_pct).sum::<f32>();
-    let cpu = cpu / nodes.len().max(1) as f32;
-    let hosts = app.data.cluster.value.as_ref();
-    let hosts = hosts.map_or(&[][..], |cluster| cluster.nodes.as_slice());
-    let asleep = hosts.iter().filter(|node| node.standby).count();
-    let asleep = if asleep > 0 {
-        say!(ui, "nodes-asleep", count = asleep)
+    let cluster = app.data.cluster.value.as_ref();
+    let name = cluster.map_or_else(String::new, |cluster| {
+        say!(ui, "cluster-named", name = cluster.name)
+    });
+    let hosts = cluster.map_or(0, |cluster| cluster.nodes.len());
+    let hosts = if hosts > 0 {
+        say!(ui, "hosts-count", count = hosts)
     } else {
         String::new()
     };
-    let cpu = Figure {
-        name: say!(ui, "processor"),
-        value: ui.percent(cpu),
-        about: joined([&say!(ui, "nodes-count", count = hosts.len()), &asleep]),
-        is_high: tokens.is_high(cpu / 100.0),
-        picture: chart::spark(tokens.cpu, history().map(|sample| sample.cpu_pct).collect()),
-    };
+    let workloads = say!(ui, "workloads-count", count = own.len());
+    let about = ui.body(joined([&name, &hosts, &workloads]));
+    let words = column![ui.heading(verdict), about.color(ui.tokens.muted)];
+    let search = |new| app::Message::Overview(Message::Search(new));
+    let mut head = row![
+        words.spacing(1).width(Length::Fill),
+        ui.search(&app.overview.search, search),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if app.can_operate() {
+        let open = app::Message::Menu(Menu::Create(Place::Page));
+        let new = ui.primary(Icon::Plus, say!(ui, "new-workload"), open);
+        head = head.push(create(app, Place::Page, new));
+    }
+    head.padding(Padding::ZERO.right(BAR)).into()
+}
 
-    let used: u64 = nodes.iter().map(|node| node.memory_used_mib).sum();
-    let whole: u64 = nodes.iter().map(|node| node.memory_total_mib).sum();
-    let taken = share(used as f64, whole as f64);
-    let memory = Figure {
-        name: say!(ui, "memory"),
-        value: ui.percent(taken * 100.0),
-        about: format!("{} / {}", ui.mebibytes(used), ui.mebibytes(whole)),
-        is_high: tokens.is_high(taken),
-        picture: chart::spark(
-            tokens.memory,
-            history().map(|sample| sample.memory_pct).collect(),
-        ),
-    };
+// What waits for someone
 
-    let pools = || app.data.pools.all().iter().filter(|pool| pool.online);
-    let whole: u64 = pools().map(|pool| pool.total_bytes).sum();
-    let free: u64 = pools().map(|pool| pool.available_bytes).sum();
-    let used = whole.saturating_sub(free);
-    let taken = share(used as f64, whole as f64);
-    // As wide as the pools are large, each filled as far as it is in use.
-    let parts = pools().map(|pool| {
+/// Requests to answer, and what becomes a problem if nobody acts. The most urgent come first.
+fn view_waiting(app: &App) -> Vec<View<'_>> {
+    let ui = app.ui();
+    let go = |name: String, page: Page| {
+        let go = Some(app::Message::Go(page));
+        ui.button(None, name, Kind::Secondary, go)
+    };
+    let approvals = app.data.open_approvals();
+    let mut found: Vec<View<'_>> = approvals.map(|ticket| approval(app, ticket)).collect();
+    let cluster = app.data.cluster.value.as_ref();
+    let nodes = cluster.map_or(&[][..], |cluster| cluster.nodes.as_slice());
+    for node in nodes.iter().filter(|node| !node.online && !node.standby) {
+        let title = say!(ui, "wait-host", host = node.node.name);
+        let about = say!(ui, "wait-host-about");
+        let map = go(say!(ui, "tab-topology"), Page::Topology);
+        found.push(ui.entry(Icon::Server, Tone::Err, title, about, vec![map]));
+    }
+    let all = app.data.workloads.all().iter();
+    for one in all.filter(|one| app.shows(&one.project_id) && !is_template(one)) {
+        let (title, about) = match one.status {
+            WorkloadStatus::Error => (
+                say!(ui, "wait-workload-error", name = one.name),
+                say!(ui, "wait-workload-error-about"),
+            ),
+            WorkloadStatus::Isolated => (
+                say!(ui, "wait-workload-isolated", name = one.name),
+                say!(ui, "wait-workload-isolated-about"),
+            ),
+            _ => continue,
+        };
+        let open = Some(app::Message::Select(one.vmid));
+        let open = ui.button(None, say!(ui, "details"), Kind::Secondary, open);
+        let icon = Icon::TriangleAlert;
+        found.push(ui.entry(icon, Tone::Err, title, about, vec![open]));
+    }
+    for pool in app.data.pools.all() {
+        let icon = Icon::HardDrive;
+        if !pool.online {
+            let title = say!(ui, "wait-pool-lost", name = pool.name);
+            let about = say!(ui, "wait-pool-lost-about");
+            found.push(ui.entry(icon, Tone::Err, title, about, Vec::new()));
+            continue;
+        }
+        let days = pool.forecast.and_then(|forecast| forecast.full_in_days);
+        let Some(days) = days.filter(|days| *days <= SOON) else {
+            continue;
+        };
+        let title = if days == 0 {
+            say!(ui, "wait-pool-today", name = pool.name)
+        } else {
+            say!(ui, "wait-pool-filling", name = pool.name, days = days)
+        };
         let used = pool.total_bytes.saturating_sub(pool.available_bytes);
-        let part = share(pool.total_bytes as f64, whole as f64) * 1000.0;
-        let taken = share(used as f64, pool.total_bytes as f64);
-        ui.bar(taken, Length::FillPortion((part as u16).max(60)))
-    });
-    let storage = Figure {
-        name: say!(ui, "storage"),
-        value: ui.percent(taken * 100.0),
-        about: format!("{} / {}", ui.bytes(used), ui.bytes(whole)),
-        is_high: tokens.is_high(taken),
-        picture: in_figure(row(parts).spacing(3)),
+        let amount = format!("{} / {}", ui.bytes(used), ui.bytes(pool.total_bytes));
+        let about = say!(ui, "wait-pool-used", amount = amount);
+        found.push(ui.entry(icon, Tone::Warn, title, about, Vec::new()));
+    }
+    let updates = app.data.app_updates.all().iter();
+    for known in updates.filter(|known| !known.images.is_empty()) {
+        let one = app.data.workload(known.vmid);
+        let Some(one) = one.filter(|one| app.shows(&one.project_id)) else {
+            continue;
+        };
+        let title = say!(ui, "notice-app-update", name = one.name);
+        let about = say!(ui, "wait-update-about");
+        let apps = go(say!(ui, "tab-apps"), Page::Apps);
+        let icon = Icon::CircleArrowUp;
+        found.push(ui.entry(icon, Tone::Accent, title, about, vec![apps]));
+    }
+    found
+}
+
+// Which workloads are shown
+
+/// More tags than these are chosen from a list.
+const MAX_TAG_PICKS: usize = 6;
+
+fn view_tools(app: &App) -> View<'_> {
+    let ui = app.ui();
+    let state = &app.overview;
+    let send = |message| app::Message::Overview(message);
+    let all = app.data.workloads.all().iter();
+    let own: Vec<&Workload> = all.filter(|one| app.shows(&one.project_id)).collect();
+    let count = |kind: Option<WorkloadKind>| {
+        let of_kind = own
+            .iter()
+            .filter(|one| kind.is_none_or(|kind| one.kind == kind));
+        of_kind.count()
     };
-    let figures = [workloads, cpu, memory, storage].map(|figure| view_figure(ui, figure));
-    row(figures).spacing(14).into()
+    let kinds = [
+        (say!(ui, "filter-all"), None),
+        ("KVM".to_owned(), Some(WorkloadKind::KvmVm)),
+        ("LXC".to_owned(), Some(WorkloadKind::LxcCt)),
+        ("OCI".to_owned(), Some(WorkloadKind::OciCompose)),
+    ]
+    .map(|(name, kind)| {
+        let name = format!("{name}  {}", count(kind));
+        (name, kind == state.filter, send(Message::Filter(kind)))
+    });
+    let mut tools = row![ui.title(say!(ui, "workloads")), ui.pills(kinds.into())]
+        .spacing(14)
+        .align_y(Alignment::Center);
+    let known = app.data.tags();
+    if known.len() > MAX_TAG_PICKS {
+        let mut tags = vec![choice("", say!(ui, "tags-all"))];
+        tags.extend(known.into_iter().map(|tag| choice(tag.clone(), tag)));
+        let current = tags.iter().find(|one| one.value == state.tag).cloned();
+        let known = tags.clone();
+        let list = pick(ui, &tags, current, move |at| {
+            let tag = known.get(at).map(|one| one.value.clone());
+            app::Message::Overview(Message::Tag(tag.unwrap_or_default()))
+        });
+        tools = tools.push(container(list).width(150));
+    } else if !known.is_empty() {
+        let mut tags = row![ui.icon(Icon::Tag, 15.0, ui.tokens.muted)]
+            .spacing(6)
+            .align_y(Alignment::Center);
+        for tag in known {
+            tags = tags.push(view_tag_pick(ui, tag, &state.tag));
+        }
+        tools = tools.push(tags);
+    }
+    tools = tools.push(space::horizontal());
+    if app.can_operate() {
+        let is_choosing = state.chosen.is_some();
+        let (icon, label) = if is_choosing {
+            (Icon::X, say!(ui, "close"))
+        } else {
+            (Icon::ListChecks, say!(ui, "select-many"))
+        };
+        let choose = send(Message::Choosing(!is_choosing));
+        tools = tools.push(ui.secondary(icon, label, choose));
+    }
+    tools.into()
+}
+
+/// A tag that shows only what has it. Pressed again, it shows everything.
+fn view_tag_pick<'a>(ui: Ui<'a>, tag: String, current: &str) -> View<'a> {
+    let tokens = ui.tokens;
+    let is_active = tag == current;
+    let color = if is_active {
+        tokens.text
+    } else {
+        tokens.secondary
+    };
+    let name = text(shortened(&tag)).size(12.5).font(theme::NARROW);
+    let name = name.color(color).line_height(LINE);
+    let next = if is_active { String::new() } else { tag };
+    button(name.wrapping(text::Wrapping::None))
+        .padding(Padding::from([4, 9]))
+        .style(move |_, status| {
+            let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let (fill, line) = match (is_active, is_hot) {
+                (true, _) => (tokens.pressed, tokens.muted),
+                (false, true) => (tokens.elevated, tokens.border),
+                (false, false) => (Color::TRANSPARENT, tokens.border),
+            };
+            button::Style {
+                background: Some(fill.into()),
+                border: Border::default().rounded(4).width(1).color(line),
+                ..button::Style::default()
+            }
+        })
+        .on_press(app::Message::Overview(Message::Tag(next)))
+        .into()
+}
+
+// Hosts
+
+/// Every host with what runs on it. A host without anything that is looked for is left out.
+fn view_workloads(app: &App, room: f32) -> View<'_> {
+    let ui = app.ui();
+    let state = &app.overview;
+    let send = |message| app::Message::Overview(message);
+    let all = app.data.workloads.all().iter();
+    let mut shown: Vec<&Workload> = all
+        .filter(|known| app.shows(&known.project_id) && state.shows(app, known))
+        .collect();
+    state.sort(app, &mut shown);
+    let is_filtered = state.filter.is_some() || !state.search.is_empty() || !state.tag.is_empty();
+    let mut parts = column![].spacing(GAP);
+    if let Some(error) = &app.data.workloads.error {
+        parts = parts.push(ui.notice(Icon::TriangleAlert, Tone::Err, error.clone()));
+    }
+    if let Some(chosen) = &state.chosen {
+        parts = parts.push(ui.card(view_choice(app, chosen, &shown)).padding(1));
+    }
+    let cluster = app.data.cluster.value.as_ref();
+    let nodes = cluster.map_or(&[][..], |cluster| cluster.nodes.as_slice());
+    let mut names: Vec<&str> = nodes.iter().map(|node| node.node.name.as_str()).collect();
+    // Before the cluster has answered, the workloads tell where they are.
+    for one in &shown {
+        if !names.contains(&one.node.as_str()) {
+            names.push(&one.node);
+        }
+    }
+    let mut hosts = 0;
+    for name in names {
+        let here = shown.iter().copied().filter(|one| one.node == name);
+        let here: Vec<&Workload> = here.collect();
+        if here.is_empty() && is_filtered {
+            continue;
+        }
+        hosts += 1;
+        let node = nodes.iter().find(|node| node.node.name == name);
+        parts = parts.push(view_host(app, name, node, here, room));
+    }
+    if hosts > 0 {
+        return parts.into();
+    }
+    let is_known = app.data.workloads.value.is_some();
+    let nothing: View<'_> = match (is_known, is_filtered) {
+        (false, _) => ui.empty(Icon::Loader, say!(ui, "loading")),
+        (true, false) => ui.empty(Icon::Server, say!(ui, "workloads-empty")),
+        (true, true) => {
+            let clear = say!(ui, "clear-filter");
+            let clear = ui.secondary(Icon::X, clear, send(Message::Clear));
+            let clear = container(clear).center_x(Length::Fill);
+            let hint = ui.empty(Icon::Search, say!(ui, "nothing-found"));
+            column![hint, clear.padding(Padding::ZERO.bottom(36))].into()
+        }
+    };
+    parts.push(ui.card(nothing).padding(1)).into()
+}
+
+/// A number with its name in the head of a host.
+fn view_fact<'a>(ui: Ui<'a>, name: String, value: String, is_high: bool) -> View<'a> {
+    let color = if is_high {
+        ui.tokens.warn
+    } else {
+        ui.tokens.text
+    };
+    let value = ui.name(value).color(color);
+    row![ui.small(name), value.wrapping(text::Wrapping::None)]
+        .spacing(7)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+fn view_host<'a>(
+    app: &'a App,
+    name: &'a str,
+    node: Option<&'a NodeOverview>,
+    here: Vec<&'a Workload>,
+    room: f32,
+) -> View<'a> {
+    let ui = app.ui();
+    let tokens = ui.tokens;
+    // The latest numbers arrive faster than the overview.
+    let live = app.data.nodes().iter().find(|live| live.name == name);
+    let live = live.or(node.map(|node| &node.node));
+    let live = live.filter(|_| node.is_none_or(|node| node.online));
+    let is_folded = app.overview.is_folded(name);
+    let (icon, hint) = if is_folded {
+        (Icon::ChevronRight, say!(ui, "unfold"))
+    } else {
+        (Icon::ChevronDown, say!(ui, "fold"))
+    };
+    let fold = app::Message::Overview(Message::Fold(name.to_owned()));
+    let fold = ui.icon_button(icon, hint, Some(fold));
+    let mut head = row![
+        row![fold, ui.title(name)]
+            .spacing(4)
+            .align_y(Alignment::Center)
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center);
+    if let Some(node) = node {
+        let (tone, state) = condition(ui, node);
+        head = head.push(ui.state(tone, state));
+        let power = power(app, node);
+        if !power.is_empty() {
+            head = head.push(ui.small(power).wrapping(text::Wrapping::None));
+        }
+    }
+    head = head.push(space::horizontal());
+    if let Some(live) = live {
+        let cpu = ui.percent(live.cpu_usage_pct);
+        let is_high = tokens.is_high(live.cpu_usage_pct / 100.0);
+        head = head.push(view_fact(ui, say!(ui, "processor"), cpu, is_high));
+        let (used, whole) = (live.memory_used_mib, live.memory_total_mib);
+        let is_high = tokens.is_high(share(used as f64, whole as f64));
+        let memory = of_mebibytes(ui, used, whole);
+        head = head.push(view_fact(ui, say!(ui, "memory"), memory, is_high));
+        if live.smart_health_pct < 80 {
+            let health = ui.percent(f32::from(live.smart_health_pct));
+            head = head.push(view_fact(ui, say!(ui, "disk-health"), health, true));
+        }
+    }
+    if let Some(node) = node.filter(|_| app.is_admin()) {
+        head = head.push(view_host_menu(app, node));
+    }
+    let head = container(head).padding(Padding::from([8.0, 11.0]).left(7));
+    let mut panel = column![head];
+    if let Some(live) = live {
+        let map = view_memory(app, live, room - 2.0 * INSET);
+        let sides = Padding::from([0.0, INSET - 1.0]).top(2).bottom(INSET - 2.0);
+        panel = panel.push(container(map).padding(sides));
+    }
+    if is_folded {
+        return ui.card(panel).padding(1).into();
+    }
+    if here.is_empty() {
+        let nothing = container(ui.small(say!(ui, "host-empty")));
+        let nothing = nothing.padding(Padding::from([14.0, INSET - 1.0]));
+        return ui
+            .card(panel.push(ui.line()).push(nothing))
+            .padding(1)
+            .into();
+    }
+    let fit = Fit::new(app, room);
+    panel = panel.push(view_columns(app, fit));
+    let last = here.len().saturating_sub(1);
+    for (index, known) in here.into_iter().enumerate() {
+        if index > 0 {
+            panel = panel.push(ui.line_of(tokens.hairline));
+        }
+        panel = panel.push(view_line(app, known, fit, index == last));
+    }
+    ui.card(panel).padding(1).into()
+}
+
+/// `5,6 / 8,0 GB`: the unit is said once if both have the same.
+fn of_mebibytes(ui: Ui<'_>, used: u64, whole: u64) -> String {
+    let (used, whole) = (ui.mebibytes(used), ui.mebibytes(whole));
+    let unit = |amount: &str| amount.rsplit(' ').next().map(str::to_owned);
+    match used.rsplit_once(' ') {
+        Some((number, _)) if unit(&used) == unit(&whole) => format!("{number} / {whole}"),
+        _ => format!("{used} / {whole}"),
+    }
+}
+
+// The memory of a host as a map
+
+const BLOCK: f32 = 30.0;
+/// Between the edge of a block and its words.
+const BLOCK_INSET: f32 = 8.0;
+const BLOCK_SIZE: f32 = 12.5;
+
+/// One part of the memory, as wide as its share. Words that do not fit are left out.
+fn view_block<'a>(
+    ui: Ui<'a>,
+    words: &[(String, Font, Color)],
+    fill: Color,
+    amount: u64,
+    whole: u64,
+    room: f32,
+) -> View<'a> {
+    let width = room * amount as f32 / whole.max(1) as f32 - 2.0 * BLOCK_INSET;
+    let mut line = row![].spacing(6).align_y(Alignment::Center);
+    let mut taken = 0.0;
+    for (content, font, color) in words {
+        taken += crate::ui::width_of(content, BLOCK_SIZE, *font) + 6.0;
+        if taken - 6.0 > width {
+            break;
+        }
+        let word = text(content.clone()).size(BLOCK_SIZE).font(*font);
+        line = line.push(word.color(*color).wrapping(text::Wrapping::None));
+    }
+    let part = (amount as f64 / whole.max(1) as f64 * 1000.0).round();
+    let part = part.clamp(1.0, 1000.0) as u16;
+    let _ = ui;
+    container(line)
+        .width(Length::FillPortion(part))
+        .height(BLOCK)
+        .padding(Padding::from([0.0, BLOCK_INSET]))
+        .align_y(Alignment::Center)
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(fill.into()),
+            border: Border::default().rounded(3),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// Who has the memory of a host: every workload that runs, the rest that is in use, and what
+/// is free. The largest come first.
+fn view_memory<'a>(app: &'a App, host: &ClusterNode, room: f32) -> View<'a> {
+    let ui = app.ui();
+    let tokens = ui.tokens;
+    let whole = host.memory_total_mib.max(1);
+    let all = app.data.workloads.all().iter();
+    let here = all.filter(|one| one.node == host.name && app.shows(&one.project_id));
+    let mut blocks: Vec<(&Workload, u64)> = here
+        .filter_map(|one| Some((one, used_memory(app, one)?)))
+        .filter(|(_, used)| *used > 0)
+        .collect();
+    blocks.sort_by(|one, other| other.1.cmp(&one.1).then(one.0.vmid.cmp(&other.0.vmid)));
+    let named: u64 = blocks.iter().map(|(_, used)| used).sum();
+    let used = host.memory_used_mib.max(named).min(whole);
+    let rest = used.saturating_sub(named);
+    let free = whole.saturating_sub(used);
+    let mut parts: Vec<View<'a>> = Vec::new();
+    for (one, used) in blocks {
+        let amount = ui.mebibytes(used);
+        let hint = joined([&one.name, &amount]);
+        let words = [
+            (one.name.clone(), theme::NARROW_STRONG, tokens.on_metal),
+            (amount, theme::NARROW, faded(tokens.on_metal, 0.64)),
+        ];
+        let block = view_block(ui, &words, tokens.metal, used, whole, room);
+        let open = app::Message::Select(one.vmid);
+        let block = mouse_area(block)
+            .on_press(open)
+            .interaction(mouse::Interaction::Pointer);
+        parts.push(ui.with_hint(block, hint));
+    }
+    if rest > 0 {
+        let name = if app.project.is_some() {
+            say!(ui, "memory-others")
+        } else {
+            say!(ui, "memory-system")
+        };
+        let amount = ui.mebibytes(rest);
+        let hint = joined([&name, &amount]);
+        let words = [(name, theme::NARROW, tokens.on_metal_rest)];
+        let block = view_block(ui, &words, tokens.metal_rest, rest, whole, room);
+        parts.push(ui.with_hint(block, hint));
+    }
+    if free > 0 {
+        let words = say!(ui, "memory-free", size = ui.mebibytes(free));
+        let words = [(words, theme::NARROW, tokens.muted)];
+        parts.push(view_block(ui, &words, tokens.track, free, whole, room));
+    }
+    row(parts).spacing(2).into()
 }
 
 // Tables
 
 /// A share as a bar with words beside it.
-fn view_gauge<'a>(ui: Ui<'a>, share: f32, words: String) -> View<'a> {
+fn view_gauge<'a>(ui: Ui<'a>, share: f32, words: String, room: f32) -> View<'a> {
     let words = ui.body(words).color(ui.tokens.load_words(share));
     row![
         ui.bar(share, Length::Fill),
-        words.width(56).wrapping(text::Wrapping::None),
+        words.width(room).wrapping(text::Wrapping::None),
     ]
     .spacing(11)
     .align_y(Alignment::Center)
@@ -376,7 +685,7 @@ fn in_line<'a>(cells: Vec<(Length, View<'a>)>, height: f32) -> View<'a> {
         cell.into()
     });
     row(cells)
-        .spacing(16)
+        .spacing(BETWEEN)
         .height(height)
         .align_y(Alignment::Center)
         .padding(Padding::from([0.0, INSET - 1.0]))
@@ -385,86 +694,7 @@ fn in_line<'a>(cells: Vec<(Length, View<'a>)>, height: f32) -> View<'a> {
 
 /// The names of the columns between two lines.
 fn view_names<'a>(ui: Ui<'a>, cells: Vec<(Length, View<'a>)>) -> View<'a> {
-    column![ui.line(), in_line(cells, 38.0), ui.line()].into()
-}
-
-// Hosts
-
-const STATE: f32 = 116.0;
-
-fn view_hosts<'a>(app: &'a App, nodes: &'a [NodeOverview]) -> View<'a> {
-    let ui = app.ui();
-    let name = |name: String| ui.small(name).wrapping(text::Wrapping::None).into();
-    let mut names = vec![
-        (Length::FillPortion(6), name(say!(ui, "name"))),
-        (STATE.into(), name(say!(ui, "state"))),
-        (72.into(), name(say!(ui, "workloads"))),
-        (Length::FillPortion(4), name(say!(ui, "processor"))),
-        (Length::FillPortion(4), name(say!(ui, "memory"))),
-        (84.into(), name(say!(ui, "disk-health"))),
-    ];
-    if app.is_admin() {
-        names.push((36.into(), space::horizontal().into()));
-    }
-    let title = container(ui.title(say!(ui, "hosts"))).padding(Padding::from([14.0, INSET - 1.0]));
-    let mut table = column![title, view_names(ui, names)];
-    for (index, node) in nodes.iter().enumerate() {
-        if index > 0 {
-            table = table.push(ui.line_of(ui.tokens.hairline));
-        }
-        table = table.push(view_host(app, node));
-    }
-    ui.card(table).padding(1).into()
-}
-
-fn view_host<'a>(app: &'a App, node: &'a NodeOverview) -> View<'a> {
-    let ui = app.ui();
-    let known = &node.node;
-    // The latest numbers arrive faster than the overview.
-    let live = app.data.nodes().iter().find(|live| live.name == known.name);
-    let live = live.unwrap_or(known);
-    let (tone, state) = condition(ui, node);
-    let here = app.data.workloads.all().iter();
-    let here = here.filter(|one| one.node == known.name && !is_template(one));
-    let (running, others): (Vec<_>, Vec<_>) =
-        here.partition(|one| one.status == WorkloadStatus::Running);
-    let running = format!("{} / {}", running.len(), running.len() + others.len());
-    let nothing = || ui.small("–").into();
-    let measured = |share: f32| view_gauge(ui, share, ui.percent(share * 100.0));
-    let (cpu, memory, health) = if node.online {
-        let memory = share(live.memory_used_mib as f64, live.memory_total_mib as f64);
-        let health = f32::from(live.smart_health_pct);
-        let color = if health < 80.0 {
-            ui.tokens.warn
-        } else {
-            ui.tokens.secondary
-        };
-        let health = ui.body(ui.percent(health)).color(color).into();
-        (
-            measured(live.cpu_usage_pct / 100.0),
-            measured(memory),
-            health,
-        )
-    } else {
-        (nothing(), nothing(), nothing())
-    };
-    let power = power(app, node);
-    let mut name = column![ui.name(known.name.as_str())];
-    if !power.is_empty() {
-        name = name.push(ui.small(power).wrapping(text::Wrapping::None));
-    }
-    let mut cells = vec![
-        (Length::FillPortion(6), name.into()),
-        (STATE.into(), ui.state(tone, state)),
-        (72.into(), ui.body(running).into()),
-        (Length::FillPortion(4), cpu),
-        (Length::FillPortion(4), memory),
-        (84.into(), health),
-    ];
-    if app.is_admin() {
-        cells.push((36.into(), view_host_menu(app, node)));
-    }
-    in_line(cells, ROW)
+    column![ui.line(), in_line(cells, 36.0), ui.line()].into()
 }
 
 pub fn condition(ui: Ui<'_>, node: &NodeOverview) -> (Tone, String) {
@@ -513,104 +743,52 @@ fn view_host_menu<'a>(app: &'a App, node: &'a NodeOverview) -> View<'a> {
 
 // Workloads
 
-const ROW: f32 = 49.0;
-const NODE: f32 = 92.0;
-const ADDRESS: f32 = 116.0;
+const ROW: f32 = 44.0;
+const STATE: f32 = 104.0;
+const NUMBER: f32 = 44.0;
+const KIND: f32 = 40.0;
+const ADDRESS: f32 = 104.0;
 const ACTIONS: f32 = 76.0;
 const TICK: f32 = 18.0;
-/// More of them would hide the name.
-const MAX_TAGS: usize = 2;
 const MAX_TAG_CHARS: usize = 14;
-const NAME: Length = Length::FillPortion(6);
-const GAUGE: Length = Length::FillPortion(5);
-/// With less room the addresses are left out.
-const WITH_ADDRESS: f32 = 960.0;
+/// How the room that is left is shared.
+const PARTS: [u16; 4] = [6, 5, 4, 6];
+const NAME: Length = Length::FillPortion(PARTS[0]);
+const TAGS: Length = Length::FillPortion(PARTS[1]);
+const CPU: Length = Length::FillPortion(PARTS[2]);
+const MEMORY: Length = Length::FillPortion(PARTS[3]);
+/// Between two cells of a line.
+const BETWEEN: f32 = 16.0;
 
-fn view_table(app: &App, width: f32) -> View<'_> {
-    let ui = app.ui();
-    let state = &app.overview;
-    let send = |message| app::Message::Overview(message);
-    let has_address = width >= WITH_ADDRESS;
-    let kinds = [
-        (say!(ui, "filter-all"), None),
-        ("KVM".to_owned(), Some(WorkloadKind::KvmVm)),
-        ("LXC".to_owned(), Some(WorkloadKind::LxcCt)),
-        ("OCI".to_owned(), Some(WorkloadKind::OciCompose)),
-    ]
-    .map(|(name, kind)| (name, kind == state.filter, send(Message::Filter(kind))));
-    let mut head = row![ui.title(say!(ui, "workloads")), space::horizontal()]
-        .spacing(8)
-        .align_y(Alignment::Center);
-    let known = app.data.tags();
-    if !known.is_empty() || !state.tag.is_empty() {
-        let mut tags = vec![choice("", say!(ui, "tags-all"))];
-        tags.extend(known.into_iter().map(|tag| choice(tag.clone(), tag)));
-        let current = tags.iter().find(|one| one.value == state.tag).cloned();
-        let known = tags.clone();
-        let list = pick(ui, &tags, current, move |at| {
-            let tag = known.get(at).map(|one| one.value.clone());
-            app::Message::Overview(Message::Tag(tag.unwrap_or_default()))
-        });
-        head = head.push(container(list).width(150));
-    }
-    head = head.push(ui.pills(kinds.into()));
-    if app.can_operate() {
-        let is_choosing = state.chosen.is_some();
-        let (icon, label) = if is_choosing {
-            (Icon::X, say!(ui, "close"))
-        } else {
-            (Icon::ListChecks, say!(ui, "select-many"))
-        };
-        let choose = send(Message::Choosing(!is_choosing));
-        head = head.push(ui.secondary(icon, label, choose));
-    }
-
-    let all = app.data.workloads.all().iter();
-    let mut shown: Vec<&Workload> = all
-        .filter(|known| app.shows(&known.project_id) && state.shows(app, known))
-        .collect();
-    state.sort(app, &mut shown);
-    let head = container(head).padding(Padding::from([10.0, INSET - 1.0]).right(11));
-    let mut table = column![head];
-    if let Some(error) = &app.data.workloads.error {
-        let error = ui.notice(Icon::TriangleAlert, Tone::Err, error.clone());
-        table = table.push(container(error).padding(Padding::from([0.0, INSET]).bottom(INSET)));
-    }
-    if shown.is_empty() {
-        let is_known = app.data.workloads.value.is_some();
-        let is_filtered =
-            state.filter.is_some() || !state.search.is_empty() || !state.tag.is_empty();
-        let nothing = match (is_known, is_filtered) {
-            (false, _) => ui.empty(Icon::Loader, say!(ui, "loading")),
-            (true, false) => ui.empty(Icon::Server, say!(ui, "workloads-empty")),
-            (true, true) => {
-                let clear = say!(ui, "clear-filter");
-                let clear = ui.secondary(Icon::X, clear, send(Message::Clear));
-                let clear = container(clear).center_x(Length::Fill);
-                let hint = ui.empty(Icon::Search, say!(ui, "nothing-found"));
-                column![hint, clear.padding(Padding::ZERO.bottom(36))].into()
-            }
-        };
-        return ui
-            .card(table.push(ui.line()).push(nothing))
-            .padding(1)
-            .into();
-    }
-    if let Some(chosen) = &state.chosen {
-        table = table.push(ui.line()).push(view_choice(app, chosen, &shown));
-    }
-    table = table.push(view_columns(app, has_address));
-    let last = shown.len().saturating_sub(1);
-    for (index, known) in shown.into_iter().enumerate() {
-        if index > 0 {
-            table = table.push(ui.line_of(ui.tokens.hairline));
-        }
-        table = table.push(view_line(app, known, has_address, index == last));
-    }
-    ui.card(table).padding(1).into()
+/// What there is room for. The name, the state and the load are always there.
+#[derive(Clone, Copy)]
+struct Fit {
+    /// How wide the tags may be, if they are shown.
+    tags: Option<f32>,
+    address: bool,
+    kind: bool,
 }
 
-fn view_columns(app: &App, has_address: bool) -> View<'_> {
+impl Fit {
+    fn new(app: &App, room: f32) -> Self {
+        let (has_tags, address, kind) = (room >= 900.0, room >= 780.0, room >= 680.0);
+        let mut fixed = vec![STATE, NUMBER, ACTIONS];
+        fixed.extend(kind.then_some(KIND));
+        fixed.extend(address.then_some(ADDRESS));
+        fixed.extend(app.overview.chosen.is_some().then_some(TICK));
+        let cells = fixed.len() + if has_tags { 4 } else { 3 };
+        let taken = fixed.iter().sum::<f32>() + (cells - 1) as f32 * BETWEEN + 2.0 * INSET;
+        let parts: u16 = PARTS.iter().sum();
+        let tags = (room - taken) * f32::from(PARTS[1]) / f32::from(parts);
+        Self {
+            tags: has_tags.then_some(tags),
+            address,
+            kind,
+        }
+    }
+}
+
+fn view_columns(app: &App, fit: Fit) -> View<'_> {
     let ui = app.ui();
     let name = |column: Column, name: String| {
         let order = app.overview.order.filter(|(known, _)| *known == column);
@@ -620,7 +798,8 @@ fn view_columns(app: &App, has_address: bool) -> View<'_> {
             Some((_, true)) => (tokens.text, ui.icon(Icon::ChevronDown, 14.0, tokens.text)),
             None => (tokens.muted, space::horizontal().width(14).into()),
         };
-        let content = row![ui.small(name).color(color), mark]
+        let name = ui.narrow(name).color(color);
+        let content = row![name.wrapping(text::Wrapping::None), mark]
             .spacing(3)
             .align_y(Alignment::Center);
         button(content)
@@ -636,11 +815,20 @@ fn view_columns(app: &App, has_address: bool) -> View<'_> {
     cells.extend([
         (NAME, name(Column::Name, say!(ui, "name"))),
         (STATE.into(), name(Column::State, say!(ui, "state"))),
-        (NODE.into(), name(Column::Node, say!(ui, "node"))),
-        (GAUGE, name(Column::Cpu, say!(ui, "processor"))),
-        (GAUGE, name(Column::Memory, say!(ui, "memory"))),
+        (NUMBER.into(), name(Column::Number, say!(ui, "number"))),
     ]);
-    if has_address {
+    if fit.kind {
+        cells.push((KIND.into(), name(Column::Kind, say!(ui, "kind"))));
+    }
+    if fit.tags.is_some() {
+        let tags = ui.narrow(say!(ui, "tags"));
+        cells.push((TAGS, tags.wrapping(text::Wrapping::None).into()));
+    }
+    cells.extend([
+        (CPU, name(Column::Cpu, say!(ui, "processor"))),
+        (MEMORY, name(Column::Memory, say!(ui, "memory"))),
+    ]);
+    if fit.address {
         let address = name(Column::Address, say!(ui, "address"));
         cells.push((ADDRESS.into(), address));
     }
@@ -657,41 +845,32 @@ fn shortened(tag: &str) -> String {
     format!("{}…", start.trim_end())
 }
 
-fn view_line<'a>(
-    app: &'a App,
-    workload: &'a Workload,
-    has_address: bool,
-    is_last: bool,
-) -> View<'a> {
+fn view_line<'a>(app: &'a App, workload: &'a Workload, fit: Fit, is_last: bool) -> View<'a> {
     let ui = app.ui();
+    let tokens = ui.tokens;
     let (tone, state) = status(ui, workload);
-    let about = joined([
-        &workload.vmid.to_string(),
-        kind_name(workload.kind),
-        &workload.project_id,
-    ]);
     let mut name = row![
+        ui.icon(kind_icon(workload.kind), 16.0, tokens.muted),
         ui.name(workload.name.as_str())
             .wrapping(text::Wrapping::None)
     ]
-    .spacing(5)
+    .spacing(10)
     .align_y(Alignment::Center);
-    let tags = &workload.labels.tags;
-    // Without a column for the address there is not much room for the names either.
-    let most = if has_address { MAX_TAGS } else { 1 };
-    for tag in tags.iter().take(most) {
-        name = name.push(ui.tag(shortened(tag)));
+    if app
+        .data
+        .updates_of(workload.vmid)
+        .is_some_and(|known| !known.images.is_empty())
+    {
+        name = name.push(ui.icon(Icon::CircleArrowUp, 15.0, tokens.secondary));
     }
-    if tags.len() > most {
-        name = name.push(ui.small(format!("+{}", tags.len() - most)));
-    }
-    let about = column![name, ui.small(about).wrapping(text::Wrapping::None)];
     let nothing = || ui.small("–").into();
-    let cpu = cpu_share(app, workload)
-        .map_or_else(nothing, |cpu| view_gauge(ui, cpu, ui.percent(cpu * 100.0)));
+    let cpu = cpu_share(app, workload).map_or_else(nothing, |cpu| {
+        view_gauge(ui, cpu, ui.percent(cpu * 100.0), 36.0)
+    });
     let memory = used_memory(app, workload).map_or_else(nothing, |used| {
-        let taken = share(used as f64, workload.memory.to_mib() as f64);
-        view_gauge(ui, taken, ui.mebibytes(used))
+        let whole = workload.memory.to_mib();
+        let taken = share(used as f64, whole as f64);
+        view_gauge(ui, taken, of_mebibytes(ui, used, whole), 84.0)
     });
     let mut actions = row![space::horizontal()];
     if app.can_operate() && !is_template(workload) {
@@ -714,19 +893,41 @@ fn view_line<'a>(
         cells.push((TICK.into(), tick));
     }
     cells.extend([
-        (NAME, about.into()),
+        (NAME, name.into()),
         (STATE.into(), ui.state(tone, state)),
-        (NODE.into(), ui.body(workload.node.as_str()).into()),
-        (GAUGE, cpu),
-        (GAUGE, memory),
+        (NUMBER.into(), ui.body(vmid.to_string()).into()),
     ]);
-    if has_address {
+    if fit.kind {
+        let kind = ui.body(kind_name(workload.kind)).color(tokens.muted);
+        cells.push((KIND.into(), kind.into()));
+    }
+    if let Some(room) = fit.tags {
+        let all = &workload.labels.tags;
+        let mut tags = row![].spacing(5).align_y(Alignment::Center);
+        // As many as fit. The page of the workload has all of them.
+        let (mut taken, mut shown) = (0.0, 0);
+        for tag in all {
+            let tag = shortened(tag);
+            let rest = if shown + 1 < all.len() { 24.0 } else { 0.0 };
+            taken += crate::ui::width_of(&tag, 12.5, theme::NARROW) + 16.0 + 5.0;
+            if taken + rest > room && shown > 0 {
+                break;
+            }
+            tags = tags.push(ui.tag(tag));
+            shown += 1;
+        }
+        if all.len() > shown {
+            tags = tags.push(ui.small(format!("+{}", all.len() - shown)));
+        }
+        cells.push((TAGS, tags.into()));
+    }
+    cells.extend([(CPU, cpu), (MEMORY, memory)]);
+    if fit.address {
         let address = addresses(app, workload).into_iter().next();
         let address = address.map_or_else(nothing, |address| ui.body(address).into());
         cells.push((ADDRESS.into(), address));
     }
     cells.push((ACTIONS.into(), actions.into()));
-    let tokens = ui.tokens;
     // The corners of the last line must not cover those of the card.
     let corners = if is_last { RADIUS - 1.0 } else { 0.0 };
     button(in_line(cells, ROW))
@@ -864,6 +1065,63 @@ fn forecast(ui: Ui<'_>, pool: &StoragePoolStatus) -> Option<(String, bool)> {
     Some((words, days <= SOON))
 }
 
+/// The whole cluster: how busy it is, and how that has changed lately.
+fn view_cluster(app: &App) -> View<'_> {
+    let ui = app.ui();
+    let tokens = ui.tokens;
+    let line = |name: String, value: String, about: String, is_high: bool| {
+        let color = if is_high { tokens.warn } else { tokens.text };
+        row![
+            ui.small(name).width(72),
+            ui.name(value).color(color),
+            ui.small(about),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+    };
+    let nodes = app.data.nodes();
+    let history = || app.data.live.history.iter();
+    let cpu = nodes.iter().map(|node| node.cpu_usage_pct).sum::<f32>();
+    let cpu = cpu / nodes.len().max(1) as f32;
+    let hosts = app.data.cluster.value.as_ref();
+    let hosts = hosts.map_or(&[][..], |cluster| cluster.nodes.as_slice());
+    let asleep = hosts.iter().filter(|node| node.standby).count();
+    let asleep = if asleep > 0 {
+        say!(ui, "nodes-asleep", count = asleep)
+    } else {
+        String::new()
+    };
+    let about = joined([&say!(ui, "nodes-count", count = hosts.len()), &asleep]);
+    let is_high = tokens.is_high(cpu / 100.0);
+    let cpu = column![
+        line(say!(ui, "processor"), ui.percent(cpu), about, is_high),
+        chart::trend(tokens.cpu, history().map(|sample| sample.cpu_pct).collect()),
+    ];
+    let used: u64 = nodes.iter().map(|node| node.memory_used_mib).sum();
+    let whole: u64 = nodes.iter().map(|node| node.memory_total_mib).sum();
+    let taken = share(used as f64, whole as f64);
+    let amount = of_mebibytes(ui, used, whole);
+    let about = ui.percent(taken * 100.0);
+    let memory = column![
+        line(say!(ui, "memory"), amount, about, tokens.is_high(taken)),
+        chart::trend(
+            tokens.memory,
+            history().map(|sample| sample.memory_pct).collect(),
+        ),
+    ];
+    let mut parts = column![
+        ui.title(say!(ui, "cluster")),
+        cpu.spacing(8),
+        memory.spacing(8)
+    ];
+    let watts: f32 = hosts.iter().filter_map(|node| node.watts).sum();
+    if watts > 0.0 {
+        let watts = format!("{watts:.0} W");
+        parts = parts.push(line(say!(ui, "power"), watts, String::new(), false));
+    }
+    parts.spacing(16).into()
+}
+
 fn view_pools(app: &App) -> View<'_> {
     let ui = app.ui();
     let slot = &app.data.pools;
@@ -875,20 +1133,18 @@ fn view_pools(app: &App) -> View<'_> {
         let used = pool.total_bytes.saturating_sub(pool.available_bytes);
         let taken = share(used as f64, pool.total_bytes as f64);
         let amount = format!("{} / {}", ui.bytes(used), ui.bytes(pool.total_bytes));
-        let meter = ui.meter(pool.name.clone(), amount, taken);
-        match forecast(ui, pool) {
-            Some((words, is_soon)) => {
-                let color = if is_soon {
-                    ui.tokens.warn
-                } else {
-                    ui.tokens.muted
-                };
-                column![meter, ui.small(words).color(color)]
-                    .spacing(6)
-                    .into()
-            }
-            None => meter,
+        let amount = ui.body(amount).color(ui.tokens.load_words(taken));
+        let name = row![ui.name(pool.name.as_str()), space::horizontal(), amount];
+        let mut pool_lines = column![name, ui.bar(taken, Length::Fill)].spacing(7);
+        if let Some((words, is_soon)) = forecast(ui, pool) {
+            let color = if is_soon {
+                ui.tokens.warn
+            } else {
+                ui.tokens.muted
+            };
+            pool_lines = pool_lines.push(ui.small(words).color(color));
         }
+        pool_lines.into()
     });
     let content: View<'_> = match (&slot.error, slot.all().is_empty()) {
         (Some(error), true) => ui.small(error.as_str()).into(),
@@ -896,8 +1152,8 @@ fn view_pools(app: &App) -> View<'_> {
         (None, true) => ui.small(say!(ui, "pools-empty")).into(),
         _ => column(pools).spacing(16).into(),
     };
-    let nothing = space::horizontal().width(0);
-    ui.section(say!(ui, "storage-pools"), nothing, content)
+    column![ui.title(say!(ui, "storage-pools")), content]
+        .spacing(14)
         .into()
 }
 

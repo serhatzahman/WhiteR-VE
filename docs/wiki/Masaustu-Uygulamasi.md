@@ -10,10 +10,10 @@
 cargo run --release -p whiter-desktop
 ```
 
-- **Genel bakış**: kümenin yükü, belleği hangi iş yüklerinin kullandığıyla sunucular, aranabilen ve türe veya [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) göre süzülebilen iş yükleri; canlı veya son saat, gün, hafta, ay, yıl için ölçümler.
+- **Genel bakış**: kaç iş yükünün çalıştığını ve sizi kaç şeyin beklediğini söyleyen bir cümle, bekleyenlerin listesi ve her biri için gidilecek yer; her sunucu için bellek haritası ve iş yükü tablosu olan bir panel. İş yükleri aranır, türe ve [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) göre süzülür. Küme ve depolama havuzları sağdadır; bir iş yükünün sayfası canlı veya son saat, gün, hafta, ay, yıl için ölçümleri gösterir.
 - **Seç** ile birkaç iş yükü birden başlatılır, durdurulur, yedeklenir veya etiketlenir. İşler sırayla yapılır, bitene kadar uygulama açık kalmalıdır.
-- Her iş yükünün kendi sayfası vardır: aygıtlar, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. Yandaki listeden her yerden açılır.
-- **Topoloji**: tünellerden ve ağ kartlarından ağlara, oradan sunuculardaki iş yüklerine giden harita. Bir şey seçilince yalnızca onun yolu görünür. Çalışan makine başka sunucuya sürüklenince oraya taşınır.
+- Her iş yükünün kendi sayfası vardır: aygıtlar, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. `Ctrl+K` ile her yerden açılır.
+- **Topoloji**: her ağ için bir satır, her sunucu için bir sütun; tüneller ve ağ kartları soldadır. İş yükü, ağının çizgisiyle sunucusunun kesiştiği yerde durur. Bir şey seçilince yalnızca onun yolu görünür. Çalışan makine başka sunucuya sürüklenince oraya taşınır.
 - **Yeni iş yükü**: hazır imajdan, ISO'dan veya boş diskten sanal makine; sistem konteyneri; Compose stack'i.
 - **Uygulamalar**: [uygulama mağazası](Uygulamalar.md).
 - **Yedekleme**, **Ağ**, **Ayarlar**: yedek depoları, planlar, ağlar, WireGuard, Tailscale, ters proxy, erişim anahtarları, kullanıcılar, kotalar, uyarılar, takvim, imajlar ve önyükleme ortamları.

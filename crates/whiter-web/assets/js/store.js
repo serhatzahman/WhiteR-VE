@@ -62,8 +62,8 @@ export const usage = new Map();
 export const live = [];
 export const liveOf = new Map();
 export const link = { state: 'connecting' };
-/** Which project all views are about. Empty means all of them. */
-export const scope = { project: '' };
+/** Which project all views are about, and what the field at the top looks for. Empty means all of them. */
+export const scope = { project: '', search: '' };
 
 const listeners = new Set();
 let isScheduled = false;

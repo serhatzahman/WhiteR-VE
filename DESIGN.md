@@ -1,43 +1,49 @@
 ---
 name: WhiteR VE
-description: The server console people already know, made carefully, in a pure black and a white theme.
+description: An instrument panel for a few servers, in a pure black and a pure white theme. It says first what waits for an answer.
 colors:
   accent: "#FFFFFF"
-  accent-light: "#0F172A"
+  accent-light: "#0A0A0A"
   on-accent: "#000000"
   on-accent-light: "#FFFFFF"
   page: "#000000"
-  page-light: "#F2F5F9"
+  page-light: "#FFFFFF"
   card: "#0A0A0A"
   card-light: "#FFFFFF"
   hover: "#141414"
-  hover-light: "#F6F8FB"
-  press: "#1F1F1F"
-  press-light: "#E8EDF4"
-  line: "#1F1F1F"
-  line-light: "#DDE4ED"
-  line-soft: "#1A1A1A"
-  line-soft-light: "#E8EDF4"
+  hover-light: "#F5F5F5"
+  press: "#232323"
+  press-light: "#E8E8E8"
+  line: "#242424"
+  line-light: "#E0E0E0"
+  line-soft: "#181818"
+  line-soft-light: "#EDEDED"
   line-field: "#3D3D3D"
-  line-field-light: "#B4C0D0"
-  track: "#262626"
-  track-light: "#DDE4ED"
+  line-field-light: "#B5B5B5"
+  track: "#1C1C1C"
+  track-light: "#EBEBEB"
   button: "#1F1F1F"
   button-light: "#FFFFFF"
   button-hover: "#2B2B2B"
-  button-hover-light: "#EEF2F7"
+  button-hover-light: "#F2F2F2"
+  button-line-light: "#D0D0D0"
   float: "#141414"
   float-light: "#FFFFFF"
   float-line: "#2E2E2E"
-  float-line-light: "#CBD5E1"
-  segment: "#383838"
-  segment-light: "#FFFFFF"
+  float-line-light: "#C8C8C8"
   text: "#FAFAFA"
-  text-light: "#0F172A"
+  text-light: "#0A0A0A"
   second-text: "#C9C9C9"
-  second-text-light: "#334155"
+  second-text-light: "#3A3A3A"
   muted: "#A1A1A1"
-  muted-light: "#526072"
+  muted-light: "#636363"
+  metal: "#E6E6E6"
+  metal-light: "#171717"
+  on-metal: "#000000"
+  on-metal-light: "#FFFFFF"
+  metal-rest: "#5C5C5C"
+  metal-rest-light: "#8C8C8C"
+  on-metal-rest: "#FFFFFF"
   ok: "#10B981"
   ok-light: "#047857"
   warn: "#F59E0B"
@@ -61,69 +67,55 @@ colors:
   net-4: "#2DD4BF"
   net-4-light: "#0F766E"
 typography:
-  display:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "1.75rem"
+  verdict:
+    fontFamily: "Barlow, system-ui, sans-serif"
+    fontSize: "1.625rem"
+    fontWeight: 600
+    lineHeight: 1.2
+  title:
+    fontFamily: "Barlow, system-ui, sans-serif"
+    fontSize: "1.0625rem"
     fontWeight: 600
     lineHeight: 1.3
-    letterSpacing: "-0.03em"
-  display-small:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "1.5rem"
-    fontWeight: 600
-    lineHeight: 1.3
-  headline:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "1.375rem"
-    fontWeight: 600
-    lineHeight: 1.3
-    letterSpacing: "-0.02em"
   dialog-title:
-    fontFamily: "Geist, system-ui, sans-serif"
+    fontFamily: "Barlow, system-ui, sans-serif"
     fontSize: "1.125rem"
     fontWeight: 600
     lineHeight: 1.3
-  title:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 600
-    lineHeight: 1.3
-    letterSpacing: "-0.01em"
   body:
-    fontFamily: "Geist, system-ui, sans-serif"
+    fontFamily: "Barlow, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.45
     fontFeature: "tnum"
   label:
-    fontFamily: "Geist, system-ui, sans-serif"
+    fontFamily: "Barlow, system-ui, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.45
-  small:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "0.75rem"
-    fontWeight: 400
-  smallest:
-    fontFamily: "Geist, system-ui, sans-serif"
-    fontSize: "0.6875rem"
-    fontWeight: 400
+  narrow:
+    fontFamily: "Barlow Semi Condensed, Barlow, system-ui, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 500
+  narrow-strong:
+    fontFamily: "Barlow Semi Condensed, Barlow, system-ui, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 600
   code:
     fontFamily: "ui-monospace, JetBrains Mono, Cascadia Mono, Consolas, monospace"
     fontSize: "0.93em"
 rounded:
-  plate: "6px"
-  control: "8px"
-  menu: "12px"
-  card: "14px"
-  dialog: "16px"
-  pill: "99px"
+  plate: "4px"
+  control: "6px"
+  menu: "8px"
+  panel: "10px"
+  dialog: "12px"
 spacing:
   inside: "8px"
   row: "12px"
-  card: "16px"
+  panel: "16px"
   section: "28px"
-  gutter: "28px"
+  gutter: "32px"
 components:
   button:
     backgroundColor: "{colors.button}"
@@ -145,10 +137,10 @@ components:
     rounded: "{rounded.control}"
     padding: "5px 12px"
     height: "36px"
-  card:
+  panel:
     backgroundColor: "{colors.card}"
     textColor: "{colors.text}"
-    rounded: "{rounded.card}"
+    rounded: "{rounded.panel}"
   menu:
     backgroundColor: "{colors.float}"
     textColor: "{colors.text}"
@@ -162,51 +154,60 @@ components:
   state:
     textColor: "{colors.second-text}"
     typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "2px 10px 2px 8px"
-  plate:
-    typography: "{typography.label}"
+  tag:
+    typography: "{typography.narrow}"
     rounded: "{rounded.plate}"
-    padding: "2px 8px"
+    padding: "1px 7px"
+  plate:
+    typography: "{typography.narrow-strong}"
+    rounded: "{rounded.plate}"
+    padding: "0 10px"
+    height: "36px"
+  memory-block:
+    backgroundColor: "{colors.metal}"
+    textColor: "{colors.on-metal}"
+    typography: "{typography.narrow-strong}"
+    height: "34px"
   meter:
     backgroundColor: "{colors.track}"
-    rounded: "{rounded.pill}"
-    height: "5px"
+    height: "4px"
 ---
 
 # Design System: WhiteR VE
 
-One system for three clients: the web interface (`crates/whiter-web/assets/app.css`), the desktop app (`apps/desktop/src/theme.rs`), and the Android app (`apps/android/.../ui/theme/Theme.kt`). A token without an ending belongs to the dark theme, one that ends in `-light` to the light theme.
+One system for three clients: the web interface (`crates/whiter-web/assets/app.css`), the desktop app (`apps/desktop/src/theme.rs`), and the Android app (`apps/android/.../ui/theme/Theme.kt`). A token without an ending belongs to the dark theme, one that ends in `-light` to the light theme. This document replaces the earlier look ("The Familiar Console") completely.
 
 ## Overview
 
-**Creative North Star: "The Familiar Console"**
+**Creative North Star: "The Instrument Panel"**
 
-People look at this interface for a few seconds, several times a day. So the frame is the one that they already know from other consoles: pages at the left, figures at the top, a table below. Nothing about it has to be learned, and nothing asks for attention but the state of the servers. The quality is in the execution: exact alignment, calm surfaces, and numbers that do not move.
+Whoever runs a few servers opens this interface for a few seconds, several times a day, with one question: does something need me? So the overview answers in a sentence before it shows anything else, lists what waits with the place where it is dealt with, and then shows every host as one panel with a map of its memory and a table of what runs on it. The frame stays out of the way: a bar at the top, a narrow rail of pages at the left.
 
-The page is pure black or a cool white. Cards lie on it with one thin border. Color has a job wherever it appears: the accent marks what can be done and where one is, a measurement keeps its color in every chart, and a network keeps its color wherever it is named.
+The page is pure black or pure white, without any tint. Panels have one thin line. The type is Barlow, a face made from road and machine signs, with its narrower cut wherever words must fit: heads of tables, tags, the rail, and the blocks of the memory map. Color has a job wherever it appears.
 
 **Key Characteristics:**
 
-- Flat cards with one border and generous corners, never one inside another
-- One filled button per page
-- Tables and rows with hairlines instead of boxes
-- Colors that name a measurement, a network, or a problem, and nothing else
+- A sentence in place of a page title on the overview, with the facts in a line below it
+- What waits for a person comes before every figure
+- One panel per host: its state, its figures, a memory map, and its workloads
+- The topology as lanes: one row per network, one column per host
+- Flat surfaces, one line, small corners, no shadows
 - The same names, places, and shapes in all three clients
 
 ## Colors
 
-A neutral page without any blue in the dark theme, a cool white in the light one, and a few colors that each mean one thing.
+A neutral ground without blue in either theme, and a few colors that each mean one thing.
 
 ### Primary
 
-- **Accent** (`accent`, chosen by the user): the filled button, the line under the current tab, the icon of the current page, shares in a meter, focus, and the count at the bell. Platinum (`#FFFFFF` / `#0F172A`) is the default. The others are Silver (`#C0C0C0` / `#52525B`), Ice Blue (`#38BDF8` / `#0369A1`), Emerald (`#10B981` / `#047857`), Violet (`#A78BFA` / `#7C3AED`), Amber (`#F59E0B` / `#B45309`), and Crimson (`#F43F5E` / `#E11D48`). Text on it is black in the dark theme and white in the light one.
+- **Accent** (`accent`, chosen by the user): the filled button, the bar beside the current page, its icon, the line under the current tab, focus, and the count at the bell. Platinum (`#FFFFFF` / `#0A0A0A`) is the default. The others are Silver (`#C0C0C0` / `#52525B`), Ice Blue (`#38BDF8` / `#0369A1`), Emerald (`#10B981` / `#047857`), Violet (`#A78BFA` / `#7C3AED`), Amber (`#F59E0B` / `#B45309`), and Crimson (`#F43F5E` / `#E11D48`). Text on it is black in the dark theme and white in the light one.
 
 ### Neutral
 
-- **Page, Card, Hover, Press:** the four steps of a surface, from the ground to what is chosen.
-- **Line** for borders of cards, **Line soft** between rows, **Line field** around what can be typed into.
+- **Page, Card, Hover, Press:** the steps of a surface, from the ground to what is chosen. In the light theme the page and the card are both white, and the line alone makes a panel.
+- **Line** for borders of panels, **Line soft** between rows, **Line field** around what can be typed into.
 - **Text, Second text, Muted:** what is read first, what explains it, and what is only looked up. Also Muted has a contrast of 4.5:1 on every surface.
+- **Metal** and **Metal rest:** the blocks of the memory map. Metal is what the workloads hold, Metal rest what the host needs itself, and Track what is free.
 
 ### Meaning
 
@@ -218,35 +219,39 @@ A neutral page without any blue in the dark theme, a cool white in the light one
 
 **The Job Rule.** A color without a meaning is removed. Decoration is never a reason.
 
-**The Two Signs Rule.** Color never says something alone. A dot has a word, and a line on the map has a name.
+**The Two Signs Rule.** Color never says something alone. A state is a dot and a word, and the dot of something that rests is a hollow ring. A line on the map has a name.
 
 ## Typography
 
-**Body Font:** Geist, embedded in all three clients. **Code:** the monospaced font of the system.
+**Font:** Barlow in 400, 500, and 600, and Barlow Semi Condensed in 500 and 600, embedded in all three clients (SIL Open Font License). **Code:** the monospaced font of the system, JetBrains Mono in the native clients.
 
-One family in three weights (400, 500, 600). Figures are tabular, so that a number that changes does not move its neighbors.
+The digits of the embedded files all have one width, so that a number that changes does not move its neighbors.
 
 ### Hierarchy
 
-- **Display** (600, 28px, 1.3): the figures at the top of the overview, on the phone 24px.
-- **Headline** (600, 22px, 1.3): the name of the page, once.
-- **Title** (600, 16px, 1.3): the name of a card or section.
-- **Body** (400, 14px, 1.45): everything else. Buttons, tabs, and names use 500.
-- **Label** (400, 13px, 1.45): details, states, heads of tables.
-- **Small** (12px) for numbers in the tree and below the icons of the bar on the phone, **Smallest** (11px) there on a screen below 352px. The titles of dialogs have 18px.
+- **Verdict** (600, 26px, 1.2): the sentence at the top of the overview, and the name of every other page. On the phone 24px.
+- **Title** (600, 17px, 1.3): the name of a panel or a section, and the name of a host.
+- **Body** (400, 14px, 1.45): everything else. Buttons, tabs, and names use 500. On the phone 15sp.
+- **Label** (400, 13px, 1.45): details and the words of a state.
+- **Narrow** (Semi Condensed 500, 13px): heads of tables, tags, the names in the rail and in the bar at the bottom of the phone, and the words in a memory block. The name in a block and on a plate uses 600.
+- The titles of dialogs have 18px.
 - **Code** (0.93em): only what is typed or copied as it is, such as keys, commands, and paths. Addresses are ordinary text.
 
 ### Named Rules
 
 **The Sentence Rule.** Titles, labels, and buttons are written like sentences. There are no capitals throughout and no small headings above headings.
 
+**The Comma Rule.** Facts in one line are separated by a comma and a space, never by a dot in the middle of the line.
+
 ## Layout
 
-At the left is a rail of 240px with the lockup, the project, the pages, and the tree of hosts and workloads. The page beside it has a gutter of 28px and is at most 1440px wide, tables and the map 1920px. The title of a page is at the left, its search, main action, and bell are at the right, all on one line.
+A bar of 56px at the top holds the lockup, the project, the search of everything, the running tasks, the bell, the button for something new, and the account. A rail of 84px at the left holds the pages, each as an icon above its name. The current page has a bar of 3px in the accent at its edge, its icon in the accent, and its name in the color of text. The page beside it has a gutter of 32px.
 
-Below 62em, the rail becomes a bar at the top and one at the bottom, and the columns of a table become rows with two lines. The phone app has the same two bars, cards inset by 16dp, and content of at most 720dp.
+The head of a page has its name at the left with one line of facts below it, and its search and main action at the right. On the overview a column of 300px at the right holds the cluster with its two trends and the storage pools. It moves below the workloads when the window is narrow.
 
-Controls are 36px high with a mouse and at least 44px (48dp on Android) with a finger.
+Below 62em the web interface has the bar at the top and a bar at the bottom in place of the rail, and the columns of a table become rows with two lines. The phone app has the same two bars (*Overview, Topology, Apps, Backup, Menu*), panels inset by 16dp, and content of at most 720dp.
+
+Controls are 36px high with a mouse and at least 44px (48dp on Android) with a finger. Rows of a table are 44px high.
 
 ## Elevation & Depth
 
@@ -254,29 +259,35 @@ There are no shadows. Depth comes from the surface: page, card, float. What floa
 
 ## Shapes
 
-The corners follow the size of the thing: plates 6px, controls 8px, menus 12px, cards 14px, dialogs 16px, pills round. Borders are 1px. Inside a card, rows touch its edges and are separated by hairlines.
+Small corners, as on an instrument: plates and tags 4px, controls 6px, menus 8px, panels 10px, dialogs 12px. Only a dot is round. Borders are 1px. Inside a panel, rows touch its edges and are separated by hairlines. No panel has a colored stripe at one side.
 
 ## Components
 
 ### Buttons
 
-Calm surfaces, and one that is not. **Main** is filled with the accent and exists once per page or dialog. The normal button has the surface `button` and no border in the dark theme, a white surface and a border in the light one. **Ghost** is for icons and what is seldom needed, **Danger** is a tint of 14 % of Err with text in Err. Under the pointer, the surface gets one step lighter (darker in the light theme). Disabled buttons have an opacity of 45 %.
+Calm surfaces, and one that is not. **Main** is filled with the accent and exists once per page or dialog. The normal button has the surface `button` and no border in the dark theme, a white surface and a border in the light one. **Ghost** is for icons and what is seldom needed, **Danger** is a tint of Err with text in Err. Under the pointer, the surface gets one step lighter (darker in the light theme). Disabled buttons have an opacity of 45 %.
 
 ### States
 
-A pill with a tint of 9 % of the text, a dot of 7px, and a word. Only a warning and an error color the word as well.
+A dot of 8px and a word, without a surface behind them. The dot is filled while something goes on and a hollow ring when it rests (stopped, a template, a host that sleeps). Only a warning and an error color the word as well.
 
-### Plates
+### Tags and Plates
 
-The name of a network: its color as text on a tint of 14 % of it.
+A tag is a word in the narrow font with a line around it. A plate is the name of a network on the map: its color as text on a tint of it.
 
-### Cards and Tables
+### Waiting List
 
-A card has a title and content, and no card is inside. A table is flat: heads in Label and Muted, rows of 49px with hairlines, numbers at the right, and the whole row leads to the workload. Icons in lists have no tile behind them. Only applications have one, because it stands for their logo.
+The first thing on the overview after the sentence, between two lines and without a panel: requests for an approval (with **Deny** before **Approve**), hosts that cannot be reached, workloads that failed or were isolated, storage pools that are lost or fill up within 14 days, and applications with an update. Every entry has an icon, a sentence, one line that says what helps, and the way to the place where it is dealt with. If nothing waits, the list is not there and the sentence says so.
+
+### Host Panels
+
+One panel per host. Its head has the name, the state, the power if it is measured, the load of the processors, the memory, and a menu. Below it is the **memory map**: one block for each workload that holds memory, the largest first, then what the host needs itself, then what is free, all in true proportion. A block that is wide enough names its workload and the amount. Below the map is the table of the workloads of this host: name, state, number, kind, tags, processor, memory, address, and the actions. A panel can be folded.
+
+On the phone the same panel has the memory of the host at the right of its head and one row per workload with two lines.
 
 ### Meters and Charts
 
-A meter is a round bar of 5px. A chart has a line of 2px in the color of its measurement over an area with 14 % of it. Values are written beside it.
+A meter is a flat bar of 4px. A trend has a line of 2px in the color of its measurement over an area with 14 % of it, and the value is written beside it.
 
 ### Inputs
 
@@ -284,20 +295,19 @@ Card surface with the border `line-field`. Focus is an outline of 2px in the acc
 
 ### Navigation
 
-The current page has the surface `press` and its icon in the accent. Tabs have a line of 2px below them. A choice between a few things is a sunken container with a raised piece in it.
+Tabs have a line of 2px below them. A choice between a few things is a row of pieces in one frame, the chosen one on the surface `press`. On the overview each kind of workload says how many there are of it.
 
 ### Topology
 
-A map in three columns from outside to inside: network cards and tunnels, networks, hosts with their workloads. It has no card around it. Lines run at right angles with round corners, in the color of their network. Choosing something shows its path, lets the rest step back to 32 %, and explains it in a dock at the bottom. On the phone the columns are groups below each other.
+Lanes in place of a drawn graph. The first column holds what leads outside (network cards, tunnels, VPNs), the second the networks, and every host has a column of its own with its name, state, and load at the top. Every network is one row with a line in its color that runs through all columns. Where a host has workloads in that network, a short line drops from it, and the workloads hang on it as chips. Networks that are broken and the ways of a VPN have a dashed line. Workloads that use the address of their host and those without a network have rows of their own, and so has the management of the cluster itself.
 
-### Approvals
-
-A request that waits is the first thing on the overview: what is wanted, by whom, and **Deny** before **Approve**.
+Choosing something shows its path, lets the rest step back, and explains it in a dock at the bottom. On the desktop, dropping a workload on another host moves it, and the menu does the same without a mouse. On the phone and in a narrow window of the web interface, every lane is a panel, with the hosts below each other.
 
 ## Do's and Don'ts
 
 ### Do:
 
+- **Do** say on the overview what goes on, in a sentence, before any number.
 - **Do** give a page one filled button and put what is seldom needed in the menu behind the ellipsis.
 - **Do** show true proportions, or no picture at all.
 - **Do** say on an empty page why it is empty, and offer the next step.
@@ -307,7 +317,9 @@ A request that waits is the first thing on the overview: what is wanted, by whom
 ### Don't:
 
 - **Don't** use shadows, gradients, glass, or glow.
-- **Don't** put a card into a card or an icon into a tile.
-- **Don't** add blue to the dark theme (`#000000`, `#0A0A0A`, `#141414`).
+- **Don't** put a panel into a panel, an icon into a tile, or a colored stripe at the side of a panel.
+- **Don't** tint the ground: the dark theme is `#000000`, `#0A0A0A`, `#141414`, and the light one is white.
+- **Don't** join facts with a dot in the middle of the line, and do not write in capitals.
+- **Don't** put a state into a pill.
 - **Don't** use emojis or icons from another set than Lucide.
 - **Don't** let a control move when a neighbor changes its text.

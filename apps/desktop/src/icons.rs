@@ -45,6 +45,7 @@ icons! {
     ChevronDown = "chevron-down",
     ChevronRight = "chevron-right",
     ChevronUp = "chevron-up",
+    CircleArrowUp = "circle-arrow-up",
     CircleCheck = "circle-check",
     CircleX = "circle-x",
     CircuitBoard = "circuit-board",

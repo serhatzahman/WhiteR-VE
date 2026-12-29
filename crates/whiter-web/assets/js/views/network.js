@@ -61,8 +61,8 @@ function addNetwork() {
 function networkRow(network) {
   const { segment } = network;
   const kinds = { internal: t('segment-internal'), uplink: `${t('segment-uplink')} ${segment.interface}`, vlan: `VLAN ${segment.vlan}, ${segment.interface}`, vxlan: `VXLAN ${segment.vni}` };
-  const about = [network.address ?? t('web-no-address'), network.nat && 'NAT', network.dhcp && t('dhcp-leases', { count: network.leases?.length ?? 0 }), network.vlan_aware && t('vlan-aware'), network.project_id ?? t('all-projects')].filter(Boolean).join(' · ');
-  return row(line(network.active ? 'ok' : 'err', h('span', { class: `plate ${networkTone(network.name)}` }, network.name), t(network.active ? 'web-active' : 'web-inactive')), [`${kinds[segment.type]} · ${about}`, network.description && h('div', { class: 'detail' }, network.description), problem(network.error)],
+  const about = [network.address ?? t('web-no-address'), network.nat && 'NAT', network.dhcp && t('dhcp-leases', { count: network.leases?.length ?? 0 }), network.vlan_aware && t('vlan-aware'), network.project_id ?? t('all-projects')].filter(Boolean).join(', ');
+  return row(line(network.active ? 'ok' : 'err', h('span', { class: `plate ${networkTone(network.name)}` }, network.name), t(network.active ? 'web-active' : 'web-inactive')), [`${kinds[segment.type]}, ${about}`, network.description && h('div', { class: 'detail' }, network.description), problem(network.error)],
     session.isAdmin && removal(network.name, ['networks', network.name], ['networks']));
 }
 
@@ -121,7 +121,7 @@ function dropPeer(tunnel, peer) {
 
 function tunnelRows(tunnel) {
   const copy = () => navigator.clipboard?.writeText(tunnel.public_key).catch(() => {});
-  const own = row(line(tunnel.active ? 'ok' : 'err', tunnel.name, t(tunnel.active ? 'web-active' : 'web-inactive')), [`${tunnel.address} · UDP ${tunnel.listen_port}`, h('div', { class: 'mono detail' }, tunnel.public_key), problem(tunnel.error)],
+  const own = row(line(tunnel.active ? 'ok' : 'err', tunnel.name, t(tunnel.active ? 'web-active' : 'web-inactive')), [`${tunnel.address}, UDP ${tunnel.listen_port}`, h('div', { class: 'mono detail' }, tunnel.public_key), problem(tunnel.error)],
     button(t('web-peer-add'), () => addPeer(tunnel), { symbol: 'plus' }),
     menu(`${t('web-more')}: ${tunnel.name}`, () => [
       window.isSecureContext && { label: t('copy-public-key'), symbol: 'copy', run: copy },
@@ -132,7 +132,7 @@ function tunnelRows(tunnel) {
     // Seconds since 1970, not milliseconds.
     const seen = known?.last_handshake && known.last_handshake * 1000;
     const isRecent = seen && Date.now() - seen < 180000;
-    const about = [peer.allowed_ips.join(', '), seen ? t('web-last-seen', { time: time(seen) }) : t('web-never-seen'), known && seen && `${bytes(known.received_bytes)} / ${bytes(known.sent_bytes)}`].filter(Boolean).join(' · ');
+    const about = [peer.allowed_ips.join(', '), seen ? t('web-last-seen', { time: time(seen) }) : t('web-never-seen'), known && seen && `${bytes(known.received_bytes)} / ${bytes(known.sent_bytes)}`].filter(Boolean).join(', ');
     return h('div', { class: 'indent' }, row(line(isRecent ? 'ok' : 'muted', peer.name, isRecent && t('connected')), about, button(t('remove'), () => dropPeer(tunnel, peer), { kind: 'btn btn-ghost' })));
   });
   return [own, peers];
@@ -171,7 +171,7 @@ function joinTailnet() {
 
 function tailnetRow(status) {
   const isRunning = status.state === 'Running';
-  const about = [status.dns_name, ...(status.addresses ?? []), status.tailnet].filter(Boolean).join(' · ');
+  const about = [status.dns_name, ...(status.addresses ?? []), status.tailnet].filter(Boolean).join(', ');
   return row(line(isRunning ? 'ok' : 'warn', nodes().length === 1 ? nodes()[0].name : location.hostname, isRunning ? t('connected') : status.state === 'NeedsLogin' ? t('web-tailnet-login') : status.state),
     [about, isRunning && `${t('peers-online')}: ${status.peers_online} / ${status.peers_total}`, ...(status.warnings ?? []).map(problem)],
     session.isAdmin && button(t('tailnet-join'), joinTailnet, { symbol: 'settings' }),
@@ -210,7 +210,7 @@ function routeRow(route) {
   const places = [route.domain && `${route.https ? 'https' : 'http'}://${route.domain}`, route.tailnet && `Tailscale :${route.tailnet.port}`].filter(Boolean).join(', ');
   const secured = { valid: ['ok', certificate?.expires_utc && t('certificate-until', { time: time(certificate.expires_utc) })], pending: ['warn', t('certificate-pending')], failed: ['err', t('certificate-failed')] }[certificate?.state] ?? ['ok', ''];
   const known = workload(route.vmid);
-  return row(line(route.upstream ? secured[0] : 'muted', places || String(route.port), secured[1]), [`${known ? `${known.name} (${route.vmid})` : route.vmid} · ${route.upstream ?? t('web-route-waiting', { port: route.port })}`, problem(certificate?.error), problem(route.tailnet_error)],
+  return row(line(route.upstream ? secured[0] : 'muted', places || String(route.port), secured[1]), [`${known ? `${known.name} (${route.vmid})` : route.vmid}, ${route.upstream ?? t('web-route-waiting', { port: route.port })}`, problem(certificate?.error), problem(route.tailnet_error)],
     session.canOperate && removal(places || String(route.vmid), ['proxy', 'routes', route.id], ['routes']));
 }
 
@@ -236,7 +236,7 @@ function addToken() {
 
 function tokenRow(token) {
   const scopes = { read_only: 'role-read-only', operator: 'role-operator', admin: 'role-admin', notices: 'scope-notices' };
-  const about = [token.username, t(scopes[token.scope]), token.projects.length ? token.projects.join(', ') : t('all-projects'), t('valid-until', { time: time(token.expires_utc) })].join(' · ');
+  const about = [token.username, t(scopes[token.scope]), token.projects.length ? token.projects.join(', ') : t('all-projects'), t('valid-until', { time: time(token.expires_utc) })].join(', ');
   return row(token.name, [about, token.mcp && t('token-mcp')], removal(token.name, ['auth', 'tokens', token.id], ['tokens']));
 }
 

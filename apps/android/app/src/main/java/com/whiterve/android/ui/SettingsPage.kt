@@ -283,7 +283,7 @@ private fun AlertEntry(model: AppModel, session: Session, rule: AlertItem) {
     val limit = if (rule.metric == Metric.TEMPERATURE) "> ${rule.threshold.toInt()} \u00B0C" else "> ${formatPercent(rule.threshold)}"
     Entry(
         name(rule.metric),
-        detail = "${stringResource(R.string.alert_for, limit, rule.durationSecs.toInt())} \u00B7 ${rule.project}",
+        detail = "${stringResource(R.string.alert_for, limit, rule.durationSecs.toInt())}, ${rule.project}",
         left = { Dot(if (rule.enabled) WhiteR.colors.ok else WhiteR.colors.muted) },
     ) {
         if (session.canOperate) {

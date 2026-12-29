@@ -119,7 +119,7 @@ function build() {
       fill(picker, options([['', t('filter-all')], ...categories.map((id) => [id, nameOfCategory(id)])], category));
       fill(catalog, offers.length ? offers.filter((app) => !category || app.category === category).map((app) => h('li', null,
         h('div', { class: 'line-main' }, h('h3', null, app.name), h('span', { class: 'detail' }, nameOfCategory(app.category)), h('p', null, words(app.about))),
-        h('div', { class: 'catalog-foot' }, h('span', { class: 'detail' }, `${t('memory')} ${mebibytes(app.memory_mib)} · ${t('web-disk')} ${app.disk_gib} GB`), session.canOperate && h('button', { type: 'button', class: 'btn', 'aria-label': `${t('app-install')}: ${app.name}`, onclick: () => install(app) }, t('app-install')))))
+        h('div', { class: 'catalog-foot' }, h('span', { class: 'detail' }, `${t('memory')} ${mebibytes(app.memory_mib)}, ${t('web-disk')} ${app.disk_gib} GB`), session.canOperate && h('button', { type: 'button', class: 'btn', 'aria-label': `${t('app-install')}: ${app.name}`, onclick: () => install(app) }, t('app-install')))))
         : h('li', { class: 'empty' }, data.apps === undefined ? t('loading') : t('nothing-found')));
     },
   };

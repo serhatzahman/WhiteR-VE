@@ -11,13 +11,13 @@
 
 The app in `apps/android` manages a cluster from a phone or tablet with Android 8 or newer. It is written with Jetpack Compose and draws everything itself, so there is no web view. Everything that talks to `whiterd` is the same Rust code as in the desktop client: `whiter-ffi` makes `whiter-client` and `whiter-console` available to Kotlin.
 
-- **Overview**: open approvals, load of the cluster, hosts, and all workloads with their consoles. The menu beside a workload starts, stops, and backs it up. **Isolate** cuts a guest off from every network at once, after a slider so that it does not happen by accident.
+- **Overview**: a sentence that says how many workloads run and how many things wait for you, then the list of what waits (approvals, hosts that cannot be reached, workloads that failed, storage that fills up, updates of apps), and every host with a map of its memory and its workloads. The menu beside a workload starts, stops, and backs it up. **Isolate** cuts a guest off from every network at once, after a slider so that it does not happen by accident.
 - Tap a [tag](Containers-and-Stacks.md#tags-and-notes) to see only the workloads that have it. The menu beside it starts, stops, or backs up all of them.
 - A workload has a page of its own with its tags and notes, graphs, [snapshots](Snapshots-and-Graphs.md), backups, and the audit log. New machines and containers are created with **+** at the top.
 - **Apps**: the [app store](Apps.md), and the pages of what is installed.
 - **Backup**: repositories, restore points, and instant recovery.
-- **Network**: networks with the addresses they have given out, WireGuard, Tailscale and Headscale, and published services.
-- **Menu > Topology**: a map of what is connected to what. Tap a workload, a network, or a host to see its path.
+- **Topology**: one panel for each network, with the hosts below it and their workloads on a line in the color of the network. Tap a workload, a network, or a host to see its path.
+- **Menu > Network**: networks with the addresses they have given out, WireGuard, Tailscale and Headscale, and published services.
 - **Menu > Hosts**: maintenance, disks, energy, the [UPS](Power-Failures.md), and [updates](Installation.md#updates). **Menu > Shared folders**: [network drives](Shared-Folders.md). **Menu > Users**: [who can log in](Users.md). **Menu > MCP and tokens**: access and approvals of AI assistants.
 - **Menu > Settings**: account, clusters, [notifications](Notifications.md#on-the-phone), alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
 - A widget for the home screen shows the workloads, the load, and the open approvals.

@@ -74,8 +74,6 @@
     <string name="kpi_workloads">Running</string>
     <string name="kpi_cpu" translatable="false">CPU</string>
     <string name="kpi_memory">Memory</string>
-    <string name="kpi_storage">Storage</string>
-    <string name="running_workloads">Running workloads</string>
     <string name="kpi_isolated">Isolated: %1$d</string>
     <string name="kpi_of_hosts">Hosts online: %1$d of %2$d</string>
     <string name="problems">The cluster needs attention</string>
@@ -445,7 +443,6 @@
     <string name="release_note">The workload is switched off. It gets its network back when you start it again, so make sure first that nothing in it is still wrong.</string>
     <string name="topology">Topology</string>
     <string name="topology_hint">Choose a workload, a network, or a host to see how it is connected</string>
-    <string name="map_outside">Outside</string>
     <string name="map_through_host">Through the host</string>
     <string name="map_more">Show more: %1$d</string>
     <string name="map_devices">Devices: %1$d</string>
@@ -476,7 +473,7 @@
     <string name="assistants">MCP and tokens</string>
     <string name="assistants_access">Access of assistants</string>
     <string name="tokens_other">Other tokens</string>
-    <string name="menu_topology">A map of what is connected to what</string>
+    <string name="menu_network">Networks, tunnels, and Tailscale</string>
     <string name="menu_hosts">Maintenance, updates, power, and disks</string>
     <string name="menu_assistants">Access of AI assistants, and approvals</string>
     <string name="menu_settings">Account, appearance, security, notices, and e-mail</string>
@@ -650,4 +647,38 @@
     <string name="apps_newer">New version of: %1$s</string>
     <string name="apps_update_safe">Go back by itself if it does not work</string>
     <string name="apps_update_safe_hint">A snapshot is taken before the update. If the services do not run within three minutes, everything is as before again, without what was written in those minutes.</string>
+    <plurals name="verdict_running">
+        <item quantity="one">%1$d workload is running</item>
+        <item quantity="other">%1$d workloads are running</item>
+    </plurals>
+    <string name="verdict_calm">Nothing needs you</string>
+    <plurals name="verdict_waiting">
+        <item quantity="one">%1$d thing needs you</item>
+        <item quantity="other">%1$d things need you</item>
+    </plurals>
+    <string name="wait_host">%1$s cannot be reached</string>
+    <string name="wait_host_about">The state of its workloads is unknown.</string>
+    <string name="wait_workload_error">%1$s has failed</string>
+    <string name="wait_workload_error_about">Look at its details, then start it again.</string>
+    <string name="wait_workload_isolated">%1$s is isolated from the network</string>
+    <string name="wait_workload_isolated_about">Lift the isolation once it has been examined.</string>
+    <string name="wait_pool_lost">Storage pool %1$s cannot be reached</string>
+    <string name="wait_pool_lost_about">The disks on it cannot be used.</string>
+    <string name="wait_pool_today">Pool %1$s will be full within a day</string>
+    <plurals name="wait_pool_filling">
+        <item quantity="one">Pool %1$s will be full in about %2$d day</item>
+        <item quantity="other">Pool %1$s will be full in about %2$d days</item>
+    </plurals>
+    <string name="wait_pool_used">%1$s in use</string>
+    <string name="wait_update_about">It can be updated on the Apps page.</string>
+    <string name="host_empty">No workloads on this host</string>
+    <string name="memory_system">System</string>
+    <string name="memory_others">System and others</string>
+    <string name="memory_free">%1$s free</string>
+    <string name="map_shared_about">Shares the address of the host</string>
+    <string name="map_isolated_about">No connection to the outside</string>
+    <string name="map_management">Management</string>
+    <string name="map_management_about">Through the VPN only</string>
+    <string name="map_web_ui">Web interface</string>
+    <string name="map_tunnel">Tunnel</string>
 </resources>

@@ -197,7 +197,7 @@ function remove(one, point) {
 function repositoryRow(one) {
   const condition = one.available === null ? ['muted', one.node] : one.available ? ['ok', t('repository-available')] : ['err', t('repository-missing')];
   const space = one.total_bytes ? `${bytes(one.total_bytes - (one.free_bytes ?? 0))} / ${bytes(one.total_bytes)}` : null;
-  const about = [one.path, one.node, one.immutable && t('immutable'), one.protect_days ? t('protected-days', { count: one.protect_days }) : null, space].filter(Boolean).join(' · ');
+  const about = [one.path, one.node, one.immutable && t('immutable'), one.protect_days ? t('protected-days', { count: one.protect_days }) : null, space].filter(Boolean).join(', ');
   const act = (verb, key) => button(t(key), () => request(`${t(key)}: ${one.name}`, 'POST', ['backup', 'repositories', one.name, verb], undefined, { topics: ['repositories'] }));
   const forget = () => askGuarded({
     label: t('repository-forget', { name: one.name }),
@@ -217,7 +217,7 @@ function planRow(plan) {
   const known = CALENDARS.find(([cron]) => cron === plan.calendar);
   const { projects = [], tags = [], vmids = [] } = plan.select ?? {};
   const what = plan.select?.all ? t('plan-all') : [...projects, ...tags, ...vmids.map((vmid) => workload(vmid)?.name ?? vmid)].join(', ');
-  const about = [what, known ? t(known[1]) : plan.calendar, plan.timezone, plan.copy_to ? `${plan.repository} → ${plan.copy_to}` : plan.repository, !plan.enabled && t('disabled')].filter(Boolean).join(' · ');
+  const about = [what, known ? t(known[1]) : plan.calendar, plan.timezone, plan.copy_to ? `${plan.repository} → ${plan.copy_to}` : plan.repository, !plan.enabled && t('disabled')].filter(Boolean).join(', ');
   const run = () => request(t('job-run-plan', { name: plan.name }), 'POST', ['backup', 'plans', plan.name, 'run'], undefined, { topics: ['plans'] });
   const drop = () => ask({
     title: t('remove-title', { name: plan.name }),
@@ -231,7 +231,7 @@ function planRow(plan) {
 
 function recoveryRow(one) {
   const settle = () => request(t('job-settle', { name: one.name }), 'POST', ['workloads', one.vmid, 'settle'], undefined, { topics: ['recoveries', 'workloads'] });
-  return row(`${one.name} (${one.vmid})`, [`${one.repository} · ${t(one.purpose === 'test' ? 'recovery-test' : 'recovery-instant')}`, one.last_error && h('div', { class: 'err-text' }, one.last_error)],
+  return row(`${one.name} (${one.vmid})`, [`${one.repository}, ${t(one.purpose === 'test' ? 'recovery-test' : 'recovery-instant')}`, one.last_error && h('div', { class: 'err-text' }, one.last_error)],
     session.canOperate && one.purpose !== 'test' && button(t('settle'), settle));
 }
 
@@ -274,9 +274,9 @@ function build() {
       fill(points, list(own.map((one) => {
         const latest = one.points[one.points.length - 1];
         const guarded = latest.protected_until_utc && new Date(latest.protected_until_utc) > new Date();
-        const about = [time(latest.taken_utc), t('web-points', { count: one.points.length }), t('stored-size', { size: bytes(one.stored_bytes) }), guarded && t('protected-until', { time: time(latest.protected_until_utc) })].filter(Boolean).join(' · ');
+        const about = [time(latest.taken_utc), t('web-points', { count: one.points.length }), t('stored-size', { size: bytes(one.stored_bytes) }), guarded && t('protected-until', { time: time(latest.protected_until_utc) })].filter(Boolean).join(', ');
         const check = () => request(t('job-check-backup', { name: one.name, time: time(latest.taken_utc) }), 'POST', pathOf(stored.name, one, latest, 'check'));
-        return row([h('span', null, one.name), h('span', { class: 'quiet' }, `${one.vmid} · ${one.project_id}`)], about,
+        return row([h('span', null, one.name), h('span', { class: 'quiet' }, `${one.vmid}, ${one.project_id}`)], about,
           session.canOperate && button(t('restore'), () => restore(stored.name, one, latest)),
           session.canOperate && menu(`${t('web-more')}: ${one.name}`, () => [
             { label: t('web-check'), symbol: 'check', run: check },

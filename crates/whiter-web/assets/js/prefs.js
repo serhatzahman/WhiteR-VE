@@ -3,7 +3,7 @@
 const PREFIX = 'whiter.';
 
 export const ACCENTS = {
-  platinum: { dark: '#FFFFFF', light: '#0F172A', onDark: '#000000', onLight: '#FFFFFF' },
+  platinum: { dark: '#FFFFFF', light: '#0A0A0A', onDark: '#000000', onLight: '#FFFFFF' },
   silver: { dark: '#C0C0C0', light: '#52525B', onDark: '#000000', onLight: '#FFFFFF' },
   'ice-blue': { dark: '#38BDF8', light: '#0369A1', onDark: '#000000', onLight: '#FFFFFF' },
   emerald: { dark: '#10B981', light: '#047857', onDark: '#000000', onLight: '#FFFFFF' },

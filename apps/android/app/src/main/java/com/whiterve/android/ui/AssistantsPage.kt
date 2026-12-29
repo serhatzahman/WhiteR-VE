@@ -57,7 +57,7 @@ private fun TokenEntry(model: AppModel, session: Session, token: AccessToken) {
     var isAsking by rememberSaveable(token.id) { mutableStateOf(false) }
     Entry(
         token.name,
-        detail = stringResource(R.string.token_until, "${token.username} \u00B7 ${nameOfScope(token.scope)}", formatTime(token.expiresUtc)),
+        detail = stringResource(R.string.token_until, "${token.username}, ${nameOfScope(token.scope)}", formatTime(token.expiresUtc)),
         left = { Symbol(R.drawable.ic_key_round) },
     ) { Tool(R.drawable.ic_trash_2, "${stringResource(R.string.token_revoke)}: ${token.name}") { isAsking = true } }
     if (isAsking) {

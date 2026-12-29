@@ -31,7 +31,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -193,19 +192,20 @@ fun Muted(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.col
 fun Number(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.text, style: TextStyle = MaterialTheme.typography.labelLarge) =
     Text(text, modifier, color = color, maxLines = 1, style = style.copy(fontFeatureSettings = "tnum"))
 
+/** Filled while something goes on. What rests is only a ring, so that the shape tells it too. */
 @Composable
-fun Dot(color: Color, modifier: Modifier = Modifier) = Box(modifier.size(8.dp).background(color, CircleShape))
+fun Dot(color: Color, modifier: Modifier = Modifier) = if (color == WhiteR.colors.muted) {
+    Box(modifier.size(8.dp).border(1.5.dp, color, CircleShape))
+} else {
+    Box(modifier.size(8.dp).background(color, CircleShape))
+}
 
 /** How something is, never only as a color. */
 @Composable
 fun Condition(text: String, color: Color, modifier: Modifier = Modifier) {
     val colors = WhiteR.colors
-    Row(
-        modifier.clip(CircleShape).background(colors.text.copy(alpha = 0.09f)).padding(start = 8.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Dot(color, Modifier.size(7.dp))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Dot(color)
         val words = if (color == colors.err || color == colors.warn) color else colors.secondary
         Text(text, color = words, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -221,17 +221,17 @@ fun Remark(text: String, color: Color, modifier: Modifier = Modifier) = Row(modi
 @Composable
 fun Badge(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.secondary) = Text(
     text,
-    modifier.clip(MaterialTheme.shapes.extraSmall).background(color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp),
+    modifier.clip(MaterialTheme.shapes.extraSmall).background(color.copy(alpha = 0.14f)).padding(horizontal = 7.dp, vertical = 2.dp),
     color = color,
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
-    style = MaterialTheme.typography.labelMedium,
+    style = MaterialTheme.typography.labelSmall,
 )
 
 /** How much of something is used, between 0 and 1. */
 @Composable
 fun Meter(share: Float, modifier: Modifier = Modifier, color: Color = WhiteR.colors.load(share)) {
-    Box(modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(WhiteR.colors.track)) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(WhiteR.colors.track)) {
         Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
     }
 }
@@ -365,8 +365,7 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier 
             val isChosen = value == chosen
             Box(
                 Modifier
-                    .heightIn(min = 40.dp)
-                    .clip(MaterialTheme.shapes.extraSmall)
+                    .heightIn(min = 42.dp)
                     .background(if (isChosen) colors.segment else Color.Transparent)
                     .selectable(isChosen, role = Role.RadioButton) { onChoose(value) }
                     .padding(horizontal = 12.dp),
@@ -379,10 +378,9 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier 
     val outside = modifier
         .widthIn(max = 480.dp)
         .fillMaxWidth()
-        .clip(RoundedCornerShape(9.dp))
-        .background(colors.pressed)
+        .clip(MaterialTheme.shapes.small)
+        .border(1.dp, colors.border, MaterialTheme.shapes.small)
         .horizontalScroll(rememberScrollState())
-        .padding(3.dp)
         .selectableGroup()
     Layout(content, outside) { parts, room ->
         val widths = parts.map { it.maxIntrinsicWidth(Constraints.Infinity) }

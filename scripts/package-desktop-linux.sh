@@ -46,7 +46,7 @@ notices="${tree}/usr/share/doc/whiter-desktop/copyright"
 mkdir -p "$(dirname "${notices}")"
 {
     echo "WhiteR VE is licensed under the Apache License 2.0."
-    for file in fonts/Geist-OFL.txt fonts/JetBrainsMono-OFL.txt icons/LICENSE; do
+    for file in fonts/Barlow-OFL.txt fonts/JetBrainsMono-OFL.txt icons/LICENSE; do
         printf '\n---- %s ----\n\n' "${file}"
         cat "apps/desktop/assets/${file}"
     done

@@ -13,10 +13,12 @@ use crate::theme::{self, Tokens, faded};
 
 pub type View<'a> = Element<'a, Message>;
 
-pub const RADIUS: f32 = 14.0;
-const FLOAT_RADIUS: f32 = 12.0;
-const DIALOG_RADIUS: f32 = 16.0;
-pub const CONTROL_RADIUS: f32 = 8.0;
+pub const RADIUS: f32 = 10.0;
+const FLOAT_RADIUS: f32 = 8.0;
+const DIALOG_RADIUS: f32 = 12.0;
+pub const CONTROL_RADIUS: f32 = 6.0;
+/// Of names of networks and of tags.
+const PLATE_RADIUS: f32 = 4.0;
 /// Between a card and what is in it.
 pub const INSET: f32 = 16.0;
 /// Of one line in a control, which is twice as high.
@@ -72,12 +74,12 @@ impl<'a> Ui<'a> {
     }
 
     pub fn title(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 16.0, theme::STRONG, self.tokens.text)
+        self.label(content, 17.0, theme::STRONG, self.tokens.text)
     }
 
     /// What a page is about.
     pub fn heading(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 22.0, theme::STRONG, self.tokens.text)
+        self.label(content, 26.0, theme::STRONG, self.tokens.text)
     }
 
     pub fn body(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
@@ -106,14 +108,31 @@ impl<'a> Ui<'a> {
 
     pub fn dot(&self, color: Color) -> View<'a> {
         container(Space::new())
-            .width(7)
-            .height(7)
+            .width(8)
+            .height(8)
             .style(move |_| container::Style {
                 background: Some(color.into()),
-                border: Border::default().rounded(3.5),
+                border: Border::default().rounded(4),
                 ..container::Style::default()
             })
             .into()
+    }
+
+    /// A dot that is not filled: something is switched off.
+    pub fn ring(&self, color: Color) -> View<'a> {
+        container(Space::new())
+            .width(8)
+            .height(8)
+            .style(move |_| container::Style {
+                border: Border::default().rounded(4).width(1.5).color(color),
+                ..container::Style::default()
+            })
+            .into()
+    }
+
+    /// For what must fit: heads of tables and the names of pages in the rail.
+    pub fn narrow(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+        self.label(content, 12.5, theme::NARROW, self.tokens.muted)
     }
 
     /// A state with its name, because colors alone do not tell enough.
@@ -122,14 +141,15 @@ impl<'a> Ui<'a> {
             Tone::Warn | Tone::Err => self.tone(tone),
             _ => self.tokens.secondary,
         };
-        let fill = faded(self.tokens.text, 0.09);
         let name = self.small(name).color(color).wrapping(text::Wrapping::None);
-        let content = row![self.dot(self.tone(tone)), name]
-            .spacing(6)
-            .align_y(Alignment::Center);
-        container(content)
-            .padding(Padding::from([2, 10]).left(8))
-            .style(move |_| framed(fill, Color::TRANSPARENT, 11.0))
+        let mark = if tone == Tone::Neutral {
+            self.ring(self.tokens.muted)
+        } else {
+            self.dot(self.tone(tone))
+        };
+        row![mark, name]
+            .spacing(7)
+            .align_y(Alignment::Center)
             .into()
     }
 
@@ -149,14 +169,11 @@ impl<'a> Ui<'a> {
         about: Option<View<'a>>,
         actions: Vec<View<'a>>,
     ) -> View<'a> {
-        let mut name = row![self.heading(name)]
-            .spacing(12)
-            .align_y(Alignment::Center);
+        let mut name = column![self.heading(name)].spacing(1);
         if let Some(about) = about {
-            // Both stand on the same line.
-            name = name.push(container(about).padding(Padding::ZERO.top(3)));
+            name = name.push(about);
         }
-        let name = container(name.wrap().vertical_spacing(2)).width(Length::Fill);
+        let name = container(name).width(Length::Fill);
         let mut head = row![name].spacing(8).align_y(Alignment::Center);
         for action in actions {
             head = head.push(action);
@@ -196,7 +213,7 @@ impl<'a> Ui<'a> {
         let name = self.label(name, 13.0, theme::MEDIUM, color);
         container(name.wrapping(text::Wrapping::None))
             .padding(Padding::from([2, 8]))
-            .style(move |_| framed(fill, Color::TRANSPARENT, 6.0))
+            .style(move |_| framed(fill, Color::TRANSPARENT, PLATE_RADIUS))
             .into()
     }
 
@@ -209,17 +226,17 @@ impl<'a> Ui<'a> {
         let content = self.label(content, 13.0, theme::MEDIUM, color);
         container(content.wrapping(text::Wrapping::None))
             .padding(Padding::from([2, 8]))
-            .style(move |_| framed(fill, Color::TRANSPARENT, 6.0))
+            .style(move |_| framed(fill, Color::TRANSPARENT, PLATE_RADIUS))
             .into()
     }
 
     /// Something that people have called it, in contrast to what the program says.
     pub fn tag(&self, name: impl text::IntoFragment<'a>) -> View<'a> {
-        let line = self.tokens.platinum;
-        let name = self.label(name, 12.0, theme::TEXT, self.tokens.secondary);
+        let line = self.tokens.border;
+        let name = self.label(name, 12.5, theme::NARROW, self.tokens.secondary);
         container(name.wrapping(text::Wrapping::None))
-            .padding(Padding::from([0, 6]))
-            .style(move |_| framed(Color::TRANSPARENT, line, 6.0))
+            .padding(Padding::from([1, 7]))
+            .style(move |_| framed(Color::TRANSPARENT, line, PLATE_RADIUS))
             .into()
     }
 
@@ -353,7 +370,7 @@ impl<'a> Ui<'a> {
                     };
                     button::Style {
                         background: Some(fill.into()),
-                        border: Border::default().rounded(6),
+                        border: Border::default().rounded(5),
                         ..button::Style::default()
                     }
                 })
@@ -362,7 +379,7 @@ impl<'a> Ui<'a> {
         });
         container(row(pills).spacing(2))
             .padding(3)
-            .style(move |_| framed(tokens.pressed, Color::TRANSPARENT, 9.0))
+            .style(move |_| framed(Color::TRANSPARENT, tokens.border, 7.0))
             .into()
     }
 
@@ -438,11 +455,11 @@ impl<'a> Ui<'a> {
         let share = if share.is_finite() { share } else { 0.0 };
         container(
             progress_bar(0.0..=1.0, share.clamp(0.0, 1.0))
-                .girth(5)
+                .girth(4)
                 .style(move |_| progress_bar::Style {
                     background: track.into(),
                     bar: color.into(),
-                    border: Border::default().rounded(2.5),
+                    border: Border::default().rounded(2),
                 }),
         )
         .width(width)
@@ -817,10 +834,28 @@ pub fn whole_number(language: Language, value: f32) -> String {
     result
 }
 
+/// How wide a text is in one line.
+pub fn width_of(content: &str, size: f32, font: Font) -> f32 {
+    use iced::advanced::text::{self as plain, Paragraph as _};
+    type Paragraph = <iced::Renderer as plain::Renderer>::Paragraph;
+    let paragraph = Paragraph::with_text(plain::Text {
+        content,
+        bounds: iced::Size::INFINITE,
+        size: size.into(),
+        line_height: plain::LineHeight::default(),
+        font,
+        align_x: plain::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: plain::Shaping::default(),
+        wrapping: plain::Wrapping::None,
+    });
+    paragraph.min_bounds().width
+}
+
 /// Different facts about one thing.
 pub fn joined<const N: usize>(parts: [&str; N]) -> String {
     let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
-    parts.join(" · ")
+    parts.join(", ")
 }
 
 pub fn share(part: f64, whole: f64) -> f32 {
@@ -860,7 +895,7 @@ mod tests {
         assert_eq!(percent(en, -0.0), "0%");
         assert_eq!(whole_number(tr, 1_234_567.0), "1.234.567");
         assert_eq!(whole_number(en, 736.0), "736");
-        assert_eq!(joined(["100", "", "KVM"]), "100 · KVM");
+        assert_eq!(joined(["100", "", "KVM"]), "100, KVM");
         assert_eq!(share(1.0, 0.0), 0.0);
         assert_eq!(local_time("not a time"), "not a time");
     }

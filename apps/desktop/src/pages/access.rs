@@ -40,7 +40,7 @@ fn view_projects(app: &App) -> View<'_> {
         let vcpus: u32 = used.iter().map(|known| u32::from(known.vcpus)).sum();
         let memory: u64 = used.iter().map(|known| known.memory.to_mib()).sum();
         let detail = format!(
-            "{vcpus} / {} vCPU · {} / {} RAM · {} GB",
+            "{vcpus} / {} vCPU, {} / {} RAM, {} GB",
             quota.max_vcpus,
             ui.mebibytes(memory),
             ui.mebibytes(quota.max_memory_mib),
@@ -200,7 +200,7 @@ fn view_user<'a>(app: &'a App, user: &'a UserPublicView) -> View<'a> {
             act(Icon::Ban, say!(ui, "user-disable"), disable);
         }
     }
-    let detail = detail.join(" · ");
+    let detail = detail.join(", ");
     ui.entry(Icon::User, tone, user.username.clone(), detail, right)
 }
 
@@ -230,7 +230,7 @@ fn view_sso(app: &App) -> View<'_> {
                 Icon::Globe,
                 Tone::Ok,
                 sso.name.clone(),
-                format!("{} · {domains} · {users}", sso.issuer),
+                format!("{}, {domains}, {users}", sso.issuer),
                 vec![trash(ui, Dialog::RemoveSso(sso.name.clone()))],
             );
             ui.list(vec![entry])

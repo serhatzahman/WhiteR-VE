@@ -83,7 +83,7 @@ private fun About(version: ServerVersion, onInstall: () -> Unit) {
     }
     val checked = version.checkedUtc?.let { stringResource(R.string.update_checked, formatTime(it)) }
     Remark(text, color)
-    Muted(listOfNotNull("whiterd ${version.current}", checked).joinToString(" \u00B7 "), Modifier.padding(top = 4.dp))
+    Muted(listOfNotNull("whiterd ${version.current}", checked).joinToString(), Modifier.padding(top = 4.dp))
     Trouble(version.problem)
     if (latest == null) return
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,7 +103,7 @@ private fun describe(state: BatteryState): String = listOfNotNull(
     state.chargePct?.let { stringResource(R.string.ups_charged, formatPercent(it.toFloat())) },
     state.minutesLeft?.let { stringResource(R.string.ups_lasts, it.toInt()) },
     state.loadPct?.let { stringResource(R.string.ups_load, formatPercent(it.toFloat())) },
-).joinToString(" \u00B7 ")
+).joinToString()
 
 /** What keeps the host running for a while when the power fails. */
 @Composable

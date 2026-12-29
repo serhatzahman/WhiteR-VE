@@ -97,15 +97,15 @@ fn view_network<'a>(app: &'a App, state: &'a NetworkState) -> View<'a> {
     let segment = match &network.segment {
         Segment::Internal => say!(ui, "segment-internal"),
         Segment::Uplink { interface } => format!("{} {interface}", say!(ui, "segment-uplink")),
-        Segment::Vlan { interface, vlan } => format!("VLAN {vlan} · {interface}"),
-        Segment::Vxlan { vni, peers, .. } => format!("VXLAN {vni} · {}", peers.len() + 1),
+        Segment::Vlan { interface, vlan } => format!("VLAN {vlan}, {interface}"),
+        Segment::Vxlan { vni, peers, .. } => format!("VXLAN {vni}, {}", peers.len() + 1),
     };
     let mut detail = segment;
     if let Some(address) = &network.address {
-        detail = format!("{detail} · {address}");
+        detail = format!("{detail}, {address}");
     }
     if !network.description.is_empty() {
-        detail = format!("{detail} · {}", network.description);
+        detail = format!("{detail}, {}", network.description);
     }
     if let Some(error) = &state.error {
         detail.clone_from(error);
@@ -228,7 +228,7 @@ fn view_tunnel<'a>(app: &'a App, state: &'a TunnelState) -> View<'a> {
     let tunnel = &state.tunnel;
     let detail = match &state.error {
         Some(error) => error.clone(),
-        None => format!("{} · UDP {}", tunnel.address, tunnel.listen_port),
+        None => format!("{}, UDP {}", tunnel.address, tunnel.listen_port),
     };
     let tone = state_tone(state.active, state.error.as_ref());
     let copy = Some(Message::Copy(tunnel.public_key.clone()));
@@ -299,7 +299,7 @@ fn view_route<'a>(app: &'a App, state: &'a RouteState) -> View<'a> {
     let workload = app.data.workload(route.vmid);
     let workload = workload.map_or_else(|| route.vmid.to_string(), |known| known.name.clone());
     let upstream = state.upstream.as_deref().unwrap_or("-");
-    let mut detail = format!("{workload}:{} · {upstream}", route.port);
+    let mut detail = format!("{workload}:{}, {upstream}", route.port);
     let mut right = Vec::new();
     match &state.certificate {
         Some(Certificate::Valid { expires_utc }) => {
@@ -395,7 +395,7 @@ fn view_assistants(app: &App) -> View<'_> {
         let expires = local_time(&token.expires_utc.to_rfc3339());
         let until = say!(ui, "valid-until", time = expires);
         let projects = token.projects.join(", ");
-        let detail = format!("{} · {projects} · {until}", token.username);
+        let detail = format!("{}, {projects}, {until}", token.username);
         let scope = match token.scope.as_str() {
             "admin" => say!(ui, "role-admin"),
             "operator" => say!(ui, "role-operator"),
@@ -485,7 +485,7 @@ fn view_record<'a>(app: &'a App, record: &'a AuditRecord) -> View<'a> {
     right.extend(failure);
     let time = local_time(&record.timestamp_utc);
     let detail = format!(
-        "{} · {time} · {}",
+        "{}, {time}, {}",
         record.actor,
         app.describe_target(&record.target)
     );

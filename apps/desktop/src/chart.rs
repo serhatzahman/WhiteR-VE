@@ -98,8 +98,8 @@ struct Spark {
     values: Vec<f32>,
 }
 
-/// A small line without a scale at the bottom of a card, which only shows the direction.
-pub fn spark<'a>(color: Color, values: Vec<f32>) -> View<'a> {
+/// A small line without a scale, which only shows the direction.
+pub fn trend<'a>(color: Color, values: Vec<f32>) -> View<'a> {
     let spark = Canvas::new(Spark { color, values });
     spark.width(Length::Fill).height(44).into()
 }
@@ -115,7 +115,7 @@ impl canvas::Program<Message> for Spark {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
-        const CORNER: f32 = crate::ui::RADIUS - 1.0;
+        const CORNER: f32 = 2.0;
         let mut frame = Frame::new(renderer, bounds.size());
         let (width, height) = (bounds.width, bounds.height);
         let lowest = self.values.iter().copied().fold(f32::INFINITY, f32::min);
@@ -135,7 +135,6 @@ impl canvas::Program<Message> for Spark {
         let area = Path::new(|path| {
             path.move_to(Point::new(0.0, height - CORNER));
             points().for_each(|point| path.line_to(point));
-            // Its corners are those of the card.
             path.line_to(Point::new(width, height - CORNER));
             let corner = Point::new(width, height);
             path.quadratic_curve_to(corner, Point::new(width - CORNER, height));

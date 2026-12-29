@@ -152,7 +152,7 @@ function snapshots(one) {
     const bringBack = button(t('snapshot-restore'), () => guard('restore_snapshot', name, { method: 'POST', label: t('job-restore-snapshot', { name: one.name, snapshot: name }), note: t('snapshot-restore-note'), submit: t('snapshot-restore') }), { disabled: isRunning(one) || progress !== 'ready', title: isRunning(one) ? t('snapshot-restore-stopped') : null });
     const drop = button(t('delete'), () => guard('delete_snapshot', name, { method: 'DELETE', label: t('job-delete-snapshot', { name: one.name, snapshot: name }), note: t('snapshot-delete-note'), submit: t('delete') }), { kind: 'btn btn-ghost' });
     const copy = button(t('snapshot-clone'), () => clone(one, name), { disabled: progress !== 'ready' });
-    const element = row(name, [[time(at), progress === 'ready' ? contents[content] && t(contents[content]) : t('snapshot-incomplete'), by].filter(Boolean).join(' · '), description], ...(session.canOperate ? [copy, bringBack, drop] : []));
+    const element = row(name, [[time(at), progress === 'ready' ? contents[content] && t(contents[content]) : t('snapshot-incomplete'), by].filter(Boolean).join(', '), description], ...(session.canOperate ? [copy, bringBack, drop] : []));
     element.key = name;
     return element;
   });
@@ -163,7 +163,7 @@ function backups() {
   if (!details?.backups) return h('p', { class: 'empty' }, t('loading'));
   const rows = details.backups.map(({ point, backup, repository }) => {
     const guarded = point.protected_until_utc && new Date(point.protected_until_utc) > new Date();
-    const element = row(time(point.taken_utc), [[repository, guarded && t('protected-until', { time: time(point.protected_until_utc) })].filter(Boolean).join(' · ')],
+    const element = row(time(point.taken_utc), [[repository, guarded && t('protected-until', { time: time(point.protected_until_utc) })].filter(Boolean).join(', ')],
       session.canOperate && button(t('restore'), () => restore(repository, backup, point)));
     element.key = `${repository} ${point.id}`;
     return element;
@@ -178,7 +178,7 @@ function audit() {
   const done = details.audit.filter((record) => record.outcome !== 'intent');
   return list(done.slice(0, 50).map((record) => row(
     [dot(outcomes[record.outcome] ?? 'muted'), h('span', null, record.action)],
-    [time(record.timestamp_utc), record.actor, `#${record.sequence}`, record.via_mcp && 'MCP', record.jit_approved && t('web-approved')].filter(Boolean).join(' · '),
+    [time(record.timestamp_utc), record.actor, `#${record.sequence}`, record.via_mcp && 'MCP', record.jit_approved && t('web-approved')].filter(Boolean).join(', '),
   )), t('audit-empty'));
 }
 
@@ -191,7 +191,7 @@ function headOf(one) {
     !isTemplate(one) && !isRunning(one) && button(t('start'), () => start(one), { kind: 'btn btn-main', symbol: 'play', disabled: !canStart(one) }),
     menu(t('web-more'), further, { kind: 'btn btn-icon' }),
   ];
-  const head = pageHead(one.name, [state(status(one)), h('span', null, [one.vmid, KINDS[one.kind], one.project_id, one.node].join(' · '))], actions);
+  const head = pageHead(one.name, [state(status(one)), h('span', null, [one.vmid, KINDS[one.kind], one.project_id, one.node].join(', '))], actions);
   // Its buttons are about this workload in this state.
   head.key = `${one.vmid} ${one.status}`;
   return head;
