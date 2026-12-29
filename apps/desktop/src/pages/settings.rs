@@ -14,7 +14,7 @@ use crate::i18n::Language;
 use crate::icons::Icon;
 use crate::say;
 use crate::shell::page_head;
-use crate::theme::{ACCENTS, accent_color};
+use crate::theme::{ACCENTS, accent_stops, metal_of};
 use crate::ui::{CONTROL_RADIUS, GAP, Kind, Tone, Ui, View, local_time};
 use crate::work::{Call, Operation};
 
@@ -116,15 +116,15 @@ fn view_appearance(app: &App) -> View<'_> {
     ]
     .map(|(name, theme)| (name, theme == prefs.theme, change(Preference::Theme(theme))));
     let accents = ACCENTS.map(|accent| {
-        let color = accent_color(accent, ui.tokens.is_dark);
+        let stops = accent_stops(accent, ui.tokens.is_dark);
         let is_active = accent == prefs.accent;
         let name = accent_name(ui, accent);
         let swatch = container(space::horizontal())
-            .width(16)
-            .height(16)
+            .width(18)
+            .height(18)
             .style(move |_| container::Style {
-                background: Some(color.into()),
-                border: Border::default().rounded(8),
+                background: Some(metal_of(stops, 1.0)),
+                border: Border::default().rounded(9),
                 ..container::Style::default()
             });
         let line = row![swatch, ui.body(name)]
@@ -136,12 +136,17 @@ fn view_appearance(app: &App) -> View<'_> {
             .style(move |_, status| {
                 let is_hot = matches!(status, button::Status::Hovered);
                 let line = match (is_active, is_hot) {
-                    (true, _) => tokens.accent,
+                    (true, _) => tokens.text,
                     (false, true) => tokens.muted,
-                    (false, false) => tokens.platinum,
+                    (false, false) => tokens.border,
+                };
+                let fill = if is_active {
+                    tokens.segment
+                } else {
+                    tokens.surface
                 };
                 button::Style {
-                    background: Some(tokens.surface.into()),
+                    background: Some(fill.into()),
                     border: Border::default()
                         .rounded(CONTROL_RADIUS)
                         .width(1)

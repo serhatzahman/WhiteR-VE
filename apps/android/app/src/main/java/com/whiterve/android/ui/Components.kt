@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -72,6 +73,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -79,6 +81,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -162,12 +165,14 @@ fun Picture(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color =
 @Composable
 fun Symbol(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = WhiteR.colors.muted) = Picture(icon, modifier.size(20.dp), tint)
 
-/** Stands for an application, which has no picture of its own. */
+/** What stands at the start of a line in a list: a picture in a small square. */
 @Composable
-fun Sign(@DrawableRes icon: Int) = Box(
-    Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(WhiteR.colors.pressed),
+fun Sign(@DrawableRes icon: Int, modifier: Modifier = Modifier, tint: Color = WhiteR.colors.secondary) = Box(
+    modifier.size(38.dp).clip(SquareShape).background(WhiteR.colors.segment).border(1.dp, WhiteR.colors.border, SquareShape),
     contentAlignment = Alignment.Center,
-) { Picture(icon, tint = WhiteR.colors.secondary) }
+) { Picture(icon, tint = tint) }
+
+private val SquareShape = RoundedCornerShape(10.dp)
 
 /** Heading of several cards. */
 @Composable
@@ -221,7 +226,12 @@ fun Remark(text: String, color: Color, modifier: Modifier = Modifier) = Row(modi
 @Composable
 fun Badge(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.colors.secondary) = Text(
     text,
-    modifier.clip(MaterialTheme.shapes.extraSmall).background(color.copy(alpha = 0.14f)).padding(horizontal = 7.dp, vertical = 2.dp),
+    // What only names something is a plate. A color says how something is.
+    (if (color == WhiteR.colors.secondary) {
+        modifier.clip(CircleShape).background(WhiteR.colors.segment).border(1.dp, WhiteR.colors.border, CircleShape)
+    } else {
+        modifier.clip(CircleShape).background(color.copy(alpha = 0.14f))
+    }).padding(horizontal = 9.dp, vertical = 2.dp),
     color = color,
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
@@ -231,8 +241,11 @@ fun Badge(text: String, modifier: Modifier = Modifier, color: Color = WhiteR.col
 /** How much of something is used, between 0 and 1. */
 @Composable
 fun Meter(share: Float, modifier: Modifier = Modifier, color: Color = WhiteR.colors.load(share)) {
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(WhiteR.colors.track)) {
-        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
+    val colors = WhiteR.colors
+    // The accent is drawn as metal. Other colors say how something is.
+    val fill = if (color == colors.accent) colors.bar else SolidColor(color)
+    Box(modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(colors.track)) {
+        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(fill))
     }
 }
 
@@ -256,14 +269,25 @@ fun Primary(
     color: Color = WhiteR.colors.accent,
     onColor: Color = WhiteR.colors.onAccent,
     onClick: () -> Unit,
-) = Button(
-    onClick,
-    modifier,
-    enabled,
-    shape = MaterialTheme.shapes.small,
-    colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
-    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-) { Labeled(text, icon) }
+) {
+    val colors = WhiteR.colors
+    val shape = MaterialTheme.shapes.small
+    // The accent is drawn as metal, from its bright edge at the top to its dark one.
+    val fill = if (color == colors.accent) colors.metal else SolidColor(color)
+    Button(
+        onClick,
+        modifier.clip(shape).background(fill, shape, if (enabled) 1f else 0.35f),
+        enabled,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = onColor,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = onColor.copy(alpha = 0.7f),
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    ) { Labeled(text, icon, FontWeight.Bold) }
+}
 
 @Composable
 fun Secondary(
@@ -279,9 +303,13 @@ fun Secondary(
     enabled,
     shape = MaterialTheme.shapes.small,
     border = BorderStroke(1.dp, WhiteR.colors.buttonLine),
-    colors = ButtonDefaults.buttonColors(containerColor = WhiteR.colors.button, contentColor = color),
-    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-) { Labeled(text, icon) }
+    colors = ButtonDefaults.buttonColors(
+        containerColor = WhiteR.colors.button,
+        contentColor = color,
+        disabledContainerColor = Color.Transparent,
+    ),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+) { Labeled(text, icon, FontWeight.SemiBold) }
 
 /** Shows more of what is already here. */
 @Composable
@@ -295,12 +323,12 @@ fun Quiet(text: String, @DrawableRes icon: Int, modifier: Modifier = Modifier, o
 }
 
 @Composable
-private fun Labeled(text: String, @DrawableRes icon: Int?) {
+private fun Labeled(text: String, @DrawableRes icon: Int?, weight: FontWeight) {
     if (icon != null) {
         Icon(painterResource(icon), null, Modifier.size(16.dp))
-        Spacer(Modifier.width(7.dp))
+        Spacer(Modifier.width(8.dp))
     }
-    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = weight)
 }
 
 @Composable
@@ -363,10 +391,13 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier 
     val content = @Composable {
         options.forEach { (value, label) ->
             val isChosen = value == chosen
+            val inside = RoundedCornerShape(7.dp)
             Box(
                 Modifier
                     .heightIn(min = 42.dp)
+                    .clip(inside)
                     .background(if (isChosen) colors.segment else Color.Transparent)
+                    .border(1.dp, if (isChosen) colors.border else Color.Transparent, inside)
                     .selectable(isChosen, role = Role.RadioButton) { onChoose(value) }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
@@ -378,8 +409,10 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier 
     val outside = modifier
         .widthIn(max = 480.dp)
         .fillMaxWidth()
-        .clip(MaterialTheme.shapes.small)
-        .border(1.dp, colors.border, MaterialTheme.shapes.small)
+        .clip(MaterialTheme.shapes.large)
+        .background(colors.surface)
+        .border(1.dp, colors.border, MaterialTheme.shapes.large)
+        .padding(3.dp)
         .horizontalScroll(rememberScrollState())
         .selectableGroup()
     Layout(content, outside) { parts, room ->
@@ -409,7 +442,8 @@ fun <T> Tabs(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Mod
                     .heightIn(min = 48.dp)
                     .selectable(isChosen, role = Role.Tab) { onChoose(value) }
                     .drawBehind {
-                        if (isChosen) drawRect(colors.accent, Offset(8.dp.toPx(), size.height - 2.dp.toPx()), Size(size.width - 16.dp.toPx(), 2.dp.toPx()))
+                        // A line in the accent below the one that is open.
+                        if (isChosen) drawRect(colors.accent, Offset(8.dp.toPx(), size.height - 3.dp.toPx()), Size(size.width - 16.dp.toPx(), 3.dp.toPx()))
                     }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -439,9 +473,11 @@ fun Toggle(text: String, checked: Boolean, modifier: Modifier = Modifier, hint: 
             onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
+                checkedTrackColor = WhiteR.colors.accent,
+                checkedThumbColor = WhiteR.colors.onAccent,
                 uncheckedTrackColor = WhiteR.colors.track,
-                uncheckedBorderColor = WhiteR.colors.track,
-                uncheckedThumbColor = if (WhiteR.colors.isDark) WhiteR.colors.secondary else WhiteR.colors.surface,
+                uncheckedBorderColor = WhiteR.colors.platinum,
+                uncheckedThumbColor = WhiteR.colors.muted,
             ),
         )
     }

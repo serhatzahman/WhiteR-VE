@@ -1,7 +1,7 @@
 // The hosts themselves: new versions of the server, and what happens when the power fails.
 
 import { call, get } from '../api.js';
-import { button, h, heading, menu, row } from '../dom.js';
+import { button, h, heading, menu, rowOf } from '../dom.js';
 import { optional } from '../form.js';
 import { number, percent, time } from '../format.js';
 import { t } from '../i18n.js';
@@ -54,7 +54,7 @@ function updateRow(host) {
   const isRunning = installation?.state === 'running';
   const [tone, state] = isRunning ? ['warn', t('job-working')] : latest ? ['warn', t('update-available', { version: latest })] : current ? ['ok', t('update-current')] : ['err', t('status-unknown')];
   const checked = host.checked_utc && t('update-checked', { time: time(host.checked_utc) });
-  return row(titled(tone, node, state), [
+  return rowOf('server', titled(tone, node, state), [
     [current && `whiterd ${current}`, checked].filter(Boolean).join(', '),
     host.page && h('a', { class: 'detail', href: host.page, target: '_blank', rel: 'noopener noreferrer' }, t('update-news')),
     problem(host.problem ?? installation?.reason),
@@ -104,7 +104,7 @@ function upsRow(host) {
     status.runtime_secs && t('ups-lasts', { minutes: number(Math.floor(status.runtime_secs / 60)) }),
     status.load_pct !== null && status.load_pct !== undefined && t('ups-load', { value: percent(status.load_pct) }),
   ].filter(Boolean).join(', ');
-  return row(titled(tone, node, state), [measured, problem(host.problem)],
+  return rowOf('plug', titled(tone, node, state), [measured, problem(host.problem)],
     button(t(settings ? 'edit' : 'tailnet-join'), () => setUpUps(host)),
     settings && menu(`${t('web-more')}: ${t('ups')} ${node}`, () => [{ label: t('remove'), symbol: 'trash-2', danger: true, run: () => drop(t('ups'), ['host', 'ups'], ['ups'], t('ups-remove-note'), { node }) }]));
 }

@@ -143,6 +143,34 @@ export function row(title, details, ...right) {
   return h('div', { class: 'line-row' }, h('div', { class: 'line-main' }, h('div', { class: 'line-title' }, title), lines), h('div', { class: 'actions' }, right));
 }
 
+/** The square in front of a row that says what kind of thing it is. */
+export function square(symbol, tone = '') {
+  return h('span', { class: `sq ${tone}`, 'aria-hidden': 'true' }, icon(symbol));
+}
+
+/** A row that begins with the square of its kind. */
+export function rowOf(symbol, title, details, ...right) {
+  const one = row(title, details, ...right);
+  one.prepend(symbol instanceof Node ? symbol : square(symbol));
+  return one;
+}
+
+/** Something that is on or off. `label` says what, for those who do not see where it stands. */
+export function switchOf(label, isOn, change, { disabled } = {}) {
+  return h('button', { type: 'button', key: `switch ${label}`, class: 'switch', role: 'switch', 'aria-checked': String(isOn), 'aria-label': label, title: label, disabled, onclick: () => change(!isOn) });
+}
+
+/** One of the figures at the top of a page: what it is, which time it covers, its value, and what explains it. */
+export function tile(label, about, value, ...body) {
+  return h('div', { class: 'tile', key: label }, h('div', { class: 'tile-head' }, h('span', null, label), about && h('span', null, about)), h('strong', { class: 'tile-value' }, value), body);
+}
+
+/** A line below the value of a tile. With a tone it has an icon, so that the color is not alone. */
+export function tileNote(words, tone = '') {
+  const symbol = { ok: 'circle-check', warn: 'triangle-alert', err: 'triangle-alert' }[tone];
+  return h('p', { class: `tile-note ${tone}` }, symbol && icon(symbol), h('span', null, words));
+}
+
 export function list(rows, empty) {
   return h('div', { class: 'line-list' }, rows.length ? rows : h('p', { class: 'empty' }, empty));
 }

@@ -95,7 +95,16 @@ pub fn view(app: &App) -> View<'_> {
         app::Message::Topology(Message::Search(search))
     });
     let hint = ui.body(say!(ui, "map-hint")).color(ui.tokens.muted);
-    let name = say!(ui, "tab-topology");
+    let shown = app.data.workloads.all().iter();
+    let shown = shown.filter(|one| app.shows(&one.project_id) && !is_template(one));
+    let hosts = app.data.cluster.value.as_ref();
+    let name = say!(
+        ui,
+        "topology-verdict",
+        workloads = shown.count(),
+        hosts = hosts.map_or(0, |cluster| cluster.nodes.len()),
+        networks = app.data.networks.all().len()
+    );
     let head = page_head(app, name, Some(hint.into()), vec![search]);
     let map = responsive(move |size| view_map(app, size));
     column![head, map].spacing(16).into()

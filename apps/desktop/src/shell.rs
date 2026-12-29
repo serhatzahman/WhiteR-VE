@@ -1,8 +1,11 @@
-//! What surrounds every page: the bar at the top, the rail of pages, the running tasks, and what
-//! lies on top.
+//! What surrounds every page: the bar at the top with the pages, the running tasks, and what lies
+//! on top.
 
-use iced::widget::{button, column, container, row, rule, space, stack, text};
-use iced::{Alignment, Length, Padding, Size, window};
+use std::f32::consts::FRAC_PI_2;
+
+use iced::gradient::Linear;
+use iced::widget::{button, column, container, responsive, row, space, stack, text};
+use iced::{Alignment, Background, Length, Padding, Size, window};
 use iced::{Border, Color};
 use whiter_client::{NoApproval, TaskState};
 use whiter_core::{ThemeMode, UserRole};
@@ -15,7 +18,10 @@ use crate::icons::Icon;
 use crate::logo;
 use crate::pages::{self, overview, workload};
 use crate::popover::popover;
-use crate::ui::{BAR, CONTROL_RADIUS, Kind, LINE, Tone, Ui, View, floating, framed, joined};
+use crate::theme::{self, Tokens};
+use crate::ui::{
+    BAR, CONTROL_RADIUS, Kind, LINE, Tone, Ui, View, floating, framed, joined, width_of,
+};
 use crate::work::Progress;
 use crate::{key, say};
 
@@ -33,9 +39,14 @@ pub fn window(size: Size, least: Size) -> window::Settings {
     settings
 }
 
-/// The rail of pages, with a symbol above each name.
-const RAIL: f32 = 84.0;
-const TOP: f32 = 56.0;
+/// The bar at the top.
+const TOP: f32 = 60.0;
+/// The pages, when they need a line of their own.
+const PAGES: f32 = 46.0;
+/// Between the edge of the window and what is in it.
+const GUTTER: f32 = 28.0;
+const PROJECTS: f32 = 184.0;
+const SEARCH: f32 = 260.0;
 const ACCOUNT_MENU: f32 = 240.0;
 
 pub fn view(app: &App) -> View<'_> {
@@ -58,25 +69,20 @@ pub fn view(app: &App) -> View<'_> {
         if !app.data.live.is_connected && app.data.cluster.value.is_some() {
             let note = say!(ui, "connection-lost");
             let note = ui.notice(Icon::TriangleAlert, Tone::Warn, note);
-            let sides = Padding::from([0, 28]).top(16);
+            let sides = Padding::from([0.0, GUTTER]).top(16);
             content = content.push(container(note).padding(sides));
         }
         let page = container(page)
-            .padding(Padding::from([20, 28]).right(28.0 - BAR).bottom(0))
+            .padding(Padding::from([24.0, GUTTER]).right(GUTTER - BAR).bottom(0))
             .width(Length::Fill)
             .height(Length::Fill);
         content = content.push(page);
         if app.is_drawer_open {
             content = content.push(ui.line()).push(view_tasks(app));
         }
-        let edge = rule::vertical(1).style(move |_| rule::Style {
-            color: tokens.border,
-            radius: 0.0.into(),
-            fill_mode: rule::FillMode::Full,
-            snap: true,
-        });
-        let below = row![view_rail(app), edge, content].height(Length::Fill);
-        column![view_top(app), ui.line(), below].into()
+        // The bar at the top is as wide as the window, and it has to know how much fits.
+        let top = responsive(move |size| view_top(app, size.width)).height(Length::Shrink);
+        column![top, content.height(Length::Fill)].into()
     };
     let base = container(content)
         .width(Length::Fill)
@@ -208,127 +214,169 @@ pub fn page_head<'a>(
     app.ui().page_head(name, about, actions)
 }
 
-/// Which cluster and project, the search, and what waits: the same on every page.
-fn view_top(app: &App) -> View<'_> {
-    let ui = app.ui();
+/// What draws the bar at the top, which is black on a light page too.
+fn top_ui(app: &App) -> Ui<'_> {
+    Ui {
+        tokens: Tokens::dark(app.prefs.accent),
+        text: &app.text,
+    }
+}
+
+/// The pages, which cluster and project, the search, and what waits: the same on every page.
+fn view_top(app: &App, width: f32) -> View<'_> {
+    let ui = top_ui(app);
     let tokens = ui.tokens;
+    let pages = Page::ALL.map(|page| page_name(ui, page).1);
+    let pages_width: f32 = pages
+        .iter()
+        .map(|name| width_of(name, 14.0, theme::MEDIUM) + 26.0)
+        .sum();
+    let running = view_running(app, ui);
+    let user = app.session.as_ref().map(|session| &session.user);
+    let name = user.map_or("", |user| user.username.as_str());
+    let account_width = width_of(name, 14.0, theme::MEDIUM).max(width_of(
+        &role_name(ui, app.role()),
+        12.0,
+        theme::TEXT,
+    )) + 78.0;
+    // Symbols with their hints, and the room between everything.
+    let rest = logo::width(32.0) + PROJECTS + account_width + running.1 + 3.0 * 38.0 + 110.0;
+    let room = width - 2.0 * GUTTER - rest;
+    let in_one_line = room >= pages_width + 38.0;
+    let has_field = !in_one_line || room >= pages_width + SEARCH;
+
+    let search = Message::Palette(crate::palette::Message::Open);
     let hint = say!(ui, "search-everything");
-    let field = row![
-        ui.icon(Icon::Search, 16.0, tokens.muted),
-        ui.body(hint)
-            .color(tokens.muted)
-            .line_height(LINE)
-            .width(Length::Fill),
-        ui.small("Ctrl+K").size(12),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-    let field = button(field)
-        .width(340)
-        .padding(Padding::from([9, 12]))
-        .style(move |_, status| {
-            let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let line = if is_hot {
-                tokens.muted
-            } else {
-                tokens.platinum
-            };
-            button::Style {
-                background: Some(tokens.canvas.into()),
-                text_color: tokens.text,
-                border: Border::default()
-                    .rounded(CONTROL_RADIUS)
-                    .width(1)
-                    .color(line),
-                ..button::Style::default()
-            }
-        })
-        .on_press(Message::Palette(crate::palette::Message::Open));
-    let mut bar = row![
-        logo::view(app, 32.0),
-        space::horizontal().width(8),
-        container(view_projects(app)).width(200),
-        field,
-        space::horizontal(),
-        view_running(app),
-        view_bell(app),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    let search: View<'_> = if has_field {
+        let field = row![
+            ui.icon(Icon::Search, 16.0, tokens.muted),
+            ui.body(hint)
+                .color(tokens.muted)
+                .line_height(LINE)
+                .wrapping(text::Wrapping::None)
+                .width(Length::Fill),
+            ui.small("Ctrl+K").size(12),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        button(container(field).clip(true))
+            .width(SEARCH)
+            .padding(Padding::from([9, 12]))
+            .style(move |_, status| {
+                let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let line = if is_hot { tokens.muted } else { tokens.border };
+                button::Style {
+                    background: Some(tokens.surface.into()),
+                    text_color: tokens.text,
+                    border: Border::default()
+                        .rounded(CONTROL_RADIUS)
+                        .width(1)
+                        .color(line),
+                    ..button::Style::default()
+                }
+            })
+            .on_press(search)
+            .into()
+    } else {
+        ui.icon_button(Icon::Search, format!("{hint} (Ctrl+K)"), Some(search))
+    };
+
+    let mut bar = row![logo::view_on(app, ui.tokens, 32.0)]
+        .spacing(10)
+        .align_y(Alignment::Center);
+    bar = bar.push(space::horizontal().width(8));
+    if in_one_line {
+        bar = bar.push(view_pages(app, ui, TOP));
+    }
+    bar = bar.push(space::horizontal());
+    bar = bar.push(container(view_projects(app, ui)).width(PROJECTS));
+    bar = bar.push(search).push(running.0).push(view_bell(app, ui));
     if app.can_operate() {
         let open = Some(Message::Menu(Menu::Create(Place::Top)));
         let add = ui.icon_button(Icon::Plus, say!(ui, "new-workload"), open);
         bar = bar.push(create(app, Place::Top, add));
     }
-    container(bar.push(view_account(app)))
-        .padding(Padding::from([0, 16]))
+    let bar = container(bar.push(view_account(app, ui)))
+        .padding(Padding::from([0.0, GUTTER]))
         .height(TOP)
         .width(Length::Fill)
-        .align_y(Alignment::Center)
+        .align_y(Alignment::Center);
+    let mut top = column![bar];
+    if !in_one_line {
+        let pages = container(view_pages(app, ui, PAGES))
+            .padding(Padding::from([0.0, GUTTER - 12.0]))
+            .width(Length::Fill);
+        top = top.push(ui.line()).push(pages);
+    }
+    // A thin line of platinum, which is brightest in its middle.
+    let edge = [
+        (0.0, 0x1E_1E1E),
+        (0.22, 0xB9_BEC6),
+        (0.5, 0xF4_F5F7),
+        (0.78, 0xB9_BEC6),
+        (1.0, 0x1E_1E1E),
+    ];
+    let edge = edge
+        .into_iter()
+        .fold(Linear::new(FRAC_PI_2), |line, (at, rgb)| {
+            let [_, red, green, blue] = u32::to_be_bytes(rgb);
+            line.add_stop(at, Color::from_rgb8(red, green, blue))
+        });
+    let edge = container(space::horizontal())
+        .height(1)
+        .style(move |_| container::Style {
+            background: Some(Background::Gradient(edge.into())),
+            ..container::Style::default()
+        });
+    container(top.push(edge))
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(tokens.canvas.into()),
+            ..container::Style::default()
+        })
         .into()
 }
 
-/// The pages. A bar in the accent color is beside the one that is open.
-fn view_rail(app: &App) -> View<'_> {
-    let ui = app.ui();
+/// The pages. A line of metal is below the one that is open.
+fn view_pages<'a>(app: &'a App, ui: Ui<'a>, height: f32) -> View<'a> {
     let tokens = ui.tokens;
     let pages = Page::ALL.map(|page| {
-        let (icon, name) = page_name(ui, page);
+        let (_, name) = page_name(ui, page);
         let is_here = page == app.page;
-        let (mark, color, bar) = if is_here {
-            (tokens.accent, tokens.text, tokens.accent)
-        } else {
-            (tokens.muted, tokens.muted, Color::TRANSPARENT)
-        };
-        let name = ui
-            .narrow(name)
-            .color(color)
-            .width(Length::Fill)
-            .align_x(Alignment::Center);
-        let content = column![ui.icon(icon, 20.0, mark), name]
-            .spacing(4)
-            .align_x(Alignment::Center)
-            .width(Length::Fill);
-        let bar = container(space::horizontal().width(3))
-            .height(34)
+        let name = text(name)
+            .size(14)
+            .font(theme::MEDIUM)
+            .line_height(LINE)
+            .wrapping(text::Wrapping::None);
+        let mark = container(space::horizontal())
+            .height(3)
             .style(move |_| container::Style {
-                background: Some(bar.into()),
-                border: Border::default().rounded(iced::border::right(3)),
+                background: is_here.then(|| tokens.metal_fill(1.0)),
+                border: Border::default().rounded(iced::border::top(3)),
                 ..container::Style::default()
             });
-        let content = row![
-            bar,
-            container(content).padding(Padding::from([10, 2]).right(5))
-        ]
-        .align_y(Alignment::Center);
-        button(content)
-            .width(RAIL)
-            .padding(0)
-            .style(move |_, status| {
-                let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                let fill = if is_hot {
-                    tokens.elevated
-                } else {
-                    Color::TRANSPARENT
-                };
-                button::Style {
-                    background: Some(fill.into()),
-                    text_color: tokens.text,
-                    ..button::Style::default()
-                }
+        let name = container(name)
+            .center_y(Length::Fill)
+            .padding(Padding::from([0, 2]).top(3));
+        let content = column![name, mark].align_x(Alignment::Center);
+        button(container(content).width(Length::Shrink))
+            .height(height)
+            .padding(Padding::from([0, 11]))
+            .style(move |_, status| button::Style {
+                text_color: match status {
+                    _ if is_here => Color::WHITE,
+                    button::Status::Hovered | button::Status::Pressed => tokens.text,
+                    _ => tokens.muted,
+                },
+                ..button::Style::default()
             })
             .on_press(Message::Go(page))
             .into()
     });
-    let pages = column(pages).spacing(2).padding(Padding::from([10, 0]));
-    container(ui.scroll(pages))
-        .width(RAIL)
-        .height(Length::Fill)
-        .into()
+    row(pages).spacing(2).height(height).into()
 }
 
-fn view_projects(app: &App) -> View<'_> {
-    let ui = app.ui();
+fn view_projects<'a>(app: &'a App, ui: Ui<'a>) -> View<'a> {
     let mut projects = vec![choice("", say!(ui, "all-projects"))];
     let mut names = app.data.project_names();
     for name in &names {
@@ -354,8 +402,7 @@ fn view_projects(app: &App) -> View<'_> {
     })
 }
 
-fn view_bell(app: &App) -> View<'_> {
-    let ui = app.ui();
+fn view_bell<'a>(app: &'a App, ui: Ui<'a>) -> View<'a> {
     let cluster = app.data.cluster.value.as_ref();
     let problems = cluster.map_or(0, |cluster| cluster.problems.len());
     let count = app.data.live.unheard + app.data.open_approvals().count() + problems;
@@ -363,9 +410,13 @@ fn view_bell(app: &App) -> View<'_> {
     let bell = ui.icon_button_of(Kind::Secondary, Icon::Bell, say!(ui, "alerts"), open);
     let bell: View<'_> = if count > 0 {
         let count = ui.small(count.min(99).to_string()).size(11);
-        let count = container(count.color(ui.tokens.on_accent).font(crate::theme::STRONG))
+        let count = container(count.color(ui.tokens.on_accent).font(theme::HEAVY))
             .padding(Padding::from([1, 5]))
-            .style(move |_| framed(ui.tokens.accent, ui.tokens.accent, 8.0));
+            .style(move |_| container::Style {
+                background: Some(ui.tokens.metal_fill(1.0)),
+                border: Border::default().rounded(9),
+                ..container::Style::default()
+            });
         let count = container(count).width(Length::Fill).align_x(Alignment::End);
         stack![bell, count].into()
     } else {
@@ -387,56 +438,63 @@ pub fn page_name(ui: Ui<'_>, page: Page) -> (Icon, String) {
     }
 }
 
-fn view_running(app: &App) -> View<'_> {
-    let ui = app.ui();
+/// With the room that it takes beside its symbol.
+fn view_running<'a>(app: &'a App, ui: Ui<'a>) -> (View<'a>, f32) {
     let own = app.jobs.iter().filter(|job| !job.progress.is_final());
     let foreign = foreign_tasks(app).filter(|task| task.state == TaskState::Running);
     let count = own.count() + foreign.count();
     let (label, color) = if count > 0 {
-        (say!(ui, "tasks-running", count = count), ui.tokens.accent)
+        (say!(ui, "tasks-running", count = count), ui.tokens.warn)
     } else {
         (say!(ui, "tasks-none"), ui.tokens.muted)
     };
     let mut line = row![ui.icon(Icon::ListChecks, 16.0, color)]
         .spacing(9)
         .align_y(Alignment::Center);
+    let mut room = 0.0;
     if count > 0 {
-        line = line.push(ui.body(label.clone()).line_height(LINE));
+        room = width_of(&label, 14.0, theme::TEXT) + 9.0;
+        let words = ui.body(label.clone()).line_height(LINE);
+        line = line.push(words.wrapping(text::Wrapping::None));
     }
     let open = ui
         .choice(line, app.is_drawer_open, Message::Drawer)
         .width(Length::Shrink)
-        .padding(Padding::from([9, 10]));
-    ui.with_hint(open, label)
+        .padding(Padding::from([10, 11]));
+    (ui.with_hint(open, label), room)
 }
 
-fn view_account(app: &App) -> View<'_> {
-    let ui = app.ui();
+fn view_account<'a>(app: &'a App, top: Ui<'a>) -> View<'a> {
     let user = app.session.as_ref().map(|session| &session.user);
     let name = user.map_or("", |user| user.username.as_str());
-    let tokens = ui.tokens;
+    let tokens = top.tokens;
     let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-    let initial = ui.narrow(initial).font(crate::theme::NARROW_STRONG);
+    let initial = top.narrow(initial).font(theme::NARROW_STRONG);
     let avatar = container(initial.color(tokens.text))
-        .center(26)
-        .style(move |_| framed(tokens.pressed, Color::TRANSPARENT, 13.0));
+        .center(28)
+        .style(move |_| framed(tokens.segment, tokens.border, 14.0));
     let about = column![
-        ui.name(name).line_height(1.2),
-        ui.small(role_name(ui, app.role()))
+        top.name(name)
+            .line_height(1.2)
+            .wrapping(text::Wrapping::None),
+        top.small(role_name(top, app.role()))
             .size(12)
-            .line_height(1.2),
+            .line_height(1.2)
+            .wrapping(text::Wrapping::None),
     ];
     let line = row![
         avatar,
         about,
-        ui.icon(Icon::ChevronDown, 14.0, tokens.muted)
+        top.icon(Icon::ChevronDown, 14.0, tokens.muted)
     ]
     .spacing(9)
     .align_y(Alignment::Center);
-    let anchor = ui
+    let anchor = top
         .choice(line, false, Message::Menu(Menu::Account))
         .width(Length::Shrink)
         .padding(Padding::from([5, 8]));
+    // The list lies on the page, so it has the colors of the page.
+    let ui = app.ui();
     menu(app, &Menu::Account, anchor, ACCOUNT_MENU, || {
         let themes = [
             (Icon::Moon, say!(ui, "theme-dark"), ThemeMode::DarkPureBlack),

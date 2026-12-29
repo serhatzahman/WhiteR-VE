@@ -65,8 +65,21 @@ pub fn view(app: &App) -> View<'_> {
             .spacing(GAP)
             .into()
     });
-    let about = ui.small(say!(ui, "apps-about")).into();
-    let head = page_head(app, say!(ui, "tab-apps"), Some(about), Vec::new());
+    let about = ui.body(say!(ui, "apps-about")).color(ui.tokens.muted);
+    let count = app.data.installed.all().iter();
+    let count = count.filter(|known| project.is_none_or(|project| known.project_id == project));
+    let count = count.count();
+    let updates = stacks(app).filter(|known| {
+        let updates = app.data.updates_of(known.vmid);
+        updates.is_some_and(|known| !known.images.is_empty())
+    });
+    let updates = updates.count();
+    let verdict = match (count, updates) {
+        (0, 0) => say!(ui, "apps-none"),
+        (_, 0) => say!(ui, "apps-verdict", count = count),
+        _ => say!(ui, "apps-verdict-updates", count = count, updates = updates),
+    };
+    let head = page_head(app, verdict, Some(about.into()), Vec::new());
     column![head, ui.page(content)].spacing(16).into()
 }
 

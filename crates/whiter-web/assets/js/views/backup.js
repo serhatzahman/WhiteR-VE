@@ -1,27 +1,52 @@
 // Where backups are kept, when they are made, and what can be restored.
 
 import { call, get, session } from '../api.js';
-import { button, fill, h, heading, list, menu, options, pageHead, row, state } from '../dom.js';
+import { address } from '../app.js';
+import { bars, columns, nights } from '../chart.js';
+import { button, fill, h, heading, list, menu, rowOf, state, switchOf, sync, tile, tileNote } from '../dom.js';
 import { optional } from '../form.js';
-import { bytes, time } from '../format.js';
+import { KIND_SYMBOLS, bytes, clock, kindOf, ofBytes, time, weekday } from '../format.js';
 import { t } from '../i18n.js';
 import { knownTags } from '../many.js';
-import { data, errors, scope, workload } from '../store.js';
+import { data, errors, inScope, scope, workload } from '../store.js';
 import { ask, askGuarded, operate, request, reveal } from '../work.js';
 import { freeNumber } from '../workload.js';
-
-let chosen = null;
-/** What the chosen repository contains. */
-let stored = { name: null, backups: null };
-let view = null;
+import { counted } from './tabbed.js';
 
 const CALENDARS = [['0 2 * * *', 'calendar-nightly'], ['0 3 * * 0', 'calendar-weekly'], ['0 * * * *', 'calendar-hourly']];
+const DAY = 24 * 3600 * 1000;
+/** Nights that a row and a tile look back. */
+const NIGHTS = 14;
+const DAYS = 8;
+/** More repositories than this are not asked what they contain. */
+const MOST = 6;
+/** What each repository contains, by its name. Null while it is not known. */
+let stores = {};
+let view = null;
 
 async function look(name) {
-  if (stored.name !== name) stored = { name, backups: null };
-  const mine = stored;
-  mine.backups = await get(['backup', 'repositories', name, 'backups']).catch(() => []);
-  if (mine === stored) view?.update();
+  const answer = await get(['backup', 'repositories', name, 'backups']).catch(() => []);
+  stores = { ...stores, [name]: answer };
+  view?.update();
+}
+
+function lookAll() {
+  const names = (data.repositories ?? []).slice(0, MOST).map((one) => one.name);
+  stores = Object.fromEntries(names.map((name) => [name, stores[name] ?? null]));
+  names.forEach(look);
+}
+
+/** Everything that the repositories have of the chosen project, each with the name of its repository. */
+const kept = () => Object.entries(stores).flatMap(([repository, backups]) => (backups ?? []).map((one) => ({ ...one, repository })))
+  .filter((one) => (!scope.project || one.project_id === scope.project) && one.points.length);
+const isKnown = () => Object.values(stores).every((backups) => backups !== null);
+const takenOf = (one) => one.points.map((point) => Date.parse(point.taken_utc)).filter(Number.isFinite);
+
+function when(at) {
+  const today = new Date().setHours(0, 0, 0, 0);
+  if (at >= today) return t('web-today-at', { time: clock(at) });
+  if (at >= today - DAY) return t('web-yesterday-at', { time: clock(at) });
+  return t('web-days-ago', { days: Math.round((today - new Date(at).setHours(0, 0, 0, 0)) / DAY) });
 }
 
 function placeOf(values) {
@@ -43,7 +68,7 @@ function putRepository(name, body, dialog) {
     dialog,
     topics: ['repositories'],
     done: (answer) => {
-      chosen = name;
+      lookAll();
       if (answer?.recovery_key) reveal(t('secret-recovery-key'), answer.recovery_key);
     },
   });
@@ -171,33 +196,33 @@ export function restore(repository, one, point) {
   });
 }
 
-function test(one, point) {
+function test(repository, one, point) {
   const label = t('job-test-backup', { name: one.name, time: time(point.taken_utc) });
   ask({
     title: label,
     note: t('backup-test-hint'),
     submit: t('backup-test'),
-    run: (_, dialog) => operate(label, () => call('POST', pathOf(stored.name, one, point, 'test'), { body: { wait_secs: 180 } }), { dialog }),
+    run: (_, dialog) => operate(label, () => call('POST', pathOf(repository, one, point, 'test'), { body: { wait_secs: 180 } }), { dialog }),
   });
 }
 
-function remove(one, point) {
+function remove(repository, one, point) {
   askGuarded({
     label: t('job-delete-backup', { name: one.name }),
     note: t('delete-backup-note'),
     submit: t('delete'),
     fields: [],
-    guard: { project: '*', action: 'backup.delete', target: `backup:${stored.name}/${one.workload_id}/${point.id}` },
+    guard: { project: '*', action: 'backup.delete', target: `backup:${repository}/${one.workload_id}/${point.id}` },
     method: 'DELETE',
-    path: pathOf(stored.name, one, point),
-    done: () => look(stored.name),
+    path: pathOf(repository, one, point),
+    done: () => look(repository),
   });
 }
 
 function repositoryRow(one) {
   const condition = one.available === null ? ['muted', one.node] : one.available ? ['ok', t('repository-available')] : ['err', t('repository-missing')];
-  const space = one.total_bytes ? `${bytes(one.total_bytes - (one.free_bytes ?? 0))} / ${bytes(one.total_bytes)}` : null;
-  const about = [one.path, one.node, one.immutable && t('immutable'), one.protect_days ? t('protected-days', { count: one.protect_days }) : null, space].filter(Boolean).join(', ');
+  const space = one.total_bytes ? ofBytes(one.total_bytes - (one.free_bytes ?? 0), one.total_bytes) : null;
+  const about = [one.path, one.node, one.immutable && t('immutable'), one.protect_days ? t('protected-days', { count: one.protect_days }) : null].filter(Boolean).join(', ');
   const act = (verb, key) => button(t(key), () => request(`${t(key)}: ${one.name}`, 'POST', ['backup', 'repositories', one.name, verb], undefined, { topics: ['repositories'] }));
   const forget = () => askGuarded({
     label: t('repository-forget', { name: one.name }),
@@ -208,17 +233,26 @@ function repositoryRow(one) {
     path: ['backup', 'repositories', one.name],
     topics: ['repositories'],
   });
-  return row([h('span', null, one.name), state(condition)], about,
+  return rowOf(one.remote ? 'server' : 'hard-drive', [h('span', null, one.name), state(condition)], about,
+    space && h('span', { class: 'figure' }, space),
     session.isAdmin && one.removable && (one.available ? act('eject', 'repository-eject') : act('connect', 'repository-connect')),
-    session.isAdmin && button(t('remove'), forget, { kind: 'btn btn-ghost' }));
+    session.isAdmin && menu(`${t('web-more')}: ${one.name}`, () => [{ label: t('remove'), symbol: 'trash-2', danger: true, run: forget }]));
+}
+
+const runPlan = (plan) => request(t('job-run-plan', { name: plan.name }), 'POST', ['backup', 'plans', plan.name, 'run'], undefined, { topics: ['plans'] });
+
+/** A plan is switched on and off by sending all of it again. */
+function setEnabled(plan, isOn) {
+  const { repository, calendar, timezone, select, copy_to, test: tested, host_config } = plan;
+  const body = { repository, calendar, timezone, select, copy_to, test: tested, host_config, enabled: isOn };
+  return request(`${t(isOn ? 'enable' : 'disable')}: ${plan.name}`, 'PUT', ['backup', 'plans', plan.name], body, { topics: ['plans'] });
 }
 
 function planRow(plan) {
   const known = CALENDARS.find(([cron]) => cron === plan.calendar);
   const { projects = [], tags = [], vmids = [] } = plan.select ?? {};
   const what = plan.select?.all ? t('plan-all') : [...projects, ...tags, ...vmids.map((vmid) => workload(vmid)?.name ?? vmid)].join(', ');
-  const about = [what, known ? t(known[1]) : plan.calendar, plan.timezone, plan.copy_to ? `${plan.repository} → ${plan.copy_to}` : plan.repository, !plan.enabled && t('disabled')].filter(Boolean).join(', ');
-  const run = () => request(t('job-run-plan', { name: plan.name }), 'POST', ['backup', 'plans', plan.name, 'run'], undefined, { topics: ['plans'] });
+  const about = [what, known ? t(known[1]) : plan.calendar, plan.timezone, plan.copy_to ? `${plan.repository} → ${plan.copy_to}` : plan.repository].filter(Boolean).join(', ');
   const drop = () => ask({
     title: t('remove-title', { name: plan.name }),
     note: t('remove-note'),
@@ -226,65 +260,162 @@ function planRow(plan) {
     danger: true,
     run: (_, dialog) => operate(t('remove-title', { name: plan.name }), () => call('DELETE', ['backup', 'plans', plan.name]), { dialog, topics: ['plans'] }),
   });
-  return row(plan.name, about, session.isAdmin && button(t('run-now'), run), session.isAdmin && button(t('remove'), drop, { kind: 'btn btn-ghost' }));
+  return rowOf('calendar', [h('span', null, plan.name), !plan.enabled && state(['muted', t('disabled')])], about,
+    session.isAdmin && switchOf(t('web-plan-enabled', { name: plan.name }), plan.enabled, (isOn) => setEnabled(plan, isOn)),
+    session.isAdmin && button(t('run-now'), () => runPlan(plan), { disabled: !plan.enabled }),
+    session.isAdmin && menu(`${t('web-more')}: ${plan.name}`, () => [{ label: t('remove'), symbol: 'trash-2', danger: true, run: drop }]));
 }
 
 function recoveryRow(one) {
   const settle = () => request(t('job-settle', { name: one.name }), 'POST', ['workloads', one.vmid, 'settle'], undefined, { topics: ['recoveries', 'workloads'] });
-  return row(`${one.name} (${one.vmid})`, [`${one.repository}, ${t(one.purpose === 'test' ? 'recovery-test' : 'recovery-instant')}`, one.last_error && h('div', { class: 'err-text' }, one.last_error)],
+  return rowOf('archive-restore', `${one.name} (${one.vmid})`, [`${one.repository}, ${t(one.purpose === 'test' ? 'recovery-test' : 'recovery-instant')}`, one.last_error && h('div', { class: 'err-text' }, one.last_error)],
     session.canOperate && one.purpose !== 'test' && button(t('settle'), settle));
 }
 
+/** The last nights of what a repository has of one workload, the oldest first. */
+function nightsOf(one) {
+  const taken = takenOf(one);
+  const today = new Date().setHours(0, 0, 0, 0);
+  const first = new Date(Math.min(...taken)).setHours(0, 0, 0, 0);
+  const days = Array.from({ length: NIGHTS }, (_, at) => {
+    const from = today - (NIGHTS - 1 - at) * DAY;
+    if (taken.some((point) => point >= from && point < from + DAY)) return 'made';
+    // Today's backup may still come.
+    return from < first || from === today ? 'before' : 'none';
+  });
+  const made = days.filter((day) => day === 'made').length;
+  return nights(t('web-nights-made', { made, all: NIGHTS }), days);
+}
+
+function pointRow(one, hasMany) {
+  const latest = one.points[one.points.length - 1];
+  const known = workload(one.vmid);
+  const guarded = latest.protected_until_utc && new Date(latest.protected_until_utc) > new Date();
+  const about = [known ? kindOf(known) : `${one.vmid}, ${one.project_id}`, hasMany && one.repository].filter(Boolean).join(', ');
+  const check = () => request(t('job-check-backup', { name: one.name, time: time(latest.taken_utc) }), 'POST', pathOf(one.repository, one, latest, 'check'));
+  const title = known ? h('a', { href: address('workload', one.vmid) }, one.name) : h('span', null, one.name);
+  const row = rowOf(KIND_SYMBOLS[known?.kind] ?? 'archive', title, about,
+    h('span', { class: 'figure fig-when' }, when(Date.parse(latest.taken_utc))),
+    h('span', { class: 'figure' }, nightsOf(one)),
+    h('span', { class: 'figure fig-count' }, t('web-points-short', { count: one.points.length })),
+    h('span', { class: 'figure fig-size' }, bytes(one.stored_bytes)),
+    session.canOperate && button(t('restore'), () => restore(one.repository, one, latest)),
+    session.canOperate && menu(`${t('web-more')}: ${one.name}`, () => [
+      { label: t('web-check'), symbol: 'check', run: check },
+      { label: t('web-test'), symbol: 'play', run: () => test(one.repository, one, latest) },
+      '-',
+      { label: t('delete'), symbol: 'trash-2', danger: true, disabled: Boolean(guarded), title: guarded ? t('protected-until', { time: time(latest.protected_until_utc) }) : null, run: () => remove(one.repository, one, latest) },
+    ]));
+  row.key = `${one.repository} ${one.workload_id}`;
+  return row;
+}
+
+/** Those that should have a backup, and how many of them got one in the last day. */
+function covered(own) {
+  const all = inScope().filter((one) => !one.vm?.template);
+  const since = Date.now() - DAY;
+  const fresh = new Set(own.filter((one) => takenOf(one).some((point) => point >= since)).map((one) => one.vmid));
+  return [all.filter((one) => fresh.has(one.vmid)).length, all.length];
+}
+
+function verdict(own) {
+  const known = data.repositories;
+  if (!known || !isKnown()) return [t('web-tab-backup')];
+  const active = (data.plans ?? []).filter((plan) => plan.enabled);
+  const next = active.map((plan) => CALENDARS.find(([cron]) => cron === plan.calendar)).find(Boolean);
+  const about = !known.length ? t('web-backups-none-about') : !active.length ? t('web-plans-none-active') : next ? t('web-plans-next', { count: active.length, when: t(next[1]) }) : t('web-plans-active', { count: active.length });
+  if (!known.length) return [t('repositories-empty'), about];
+  const [made, all] = covered(own);
+  if (!all) return [t('web-tab-backup'), about];
+  return [made === all ? t('web-backup-all', { count: all }) : made ? t('web-backup-some', { made, all }) : t('web-backup-none'), about];
+}
+
+function figures(own) {
+  const known = data.repositories;
+  if (!known?.length || !isKnown()) return [];
+  const taken = own.flatMap(takenOf);
+  const [made, all] = covered(own);
+  const stored = own.reduce((sum, one) => sum + one.stored_bytes, 0);
+  const count = own.reduce((sum, one) => sum + one.points.length, 0);
+  const last = tile(t('web-backup-last'), '', taken.length ? when(Math.max(...taken)) : t('web-backups-none'),
+    all > 0 && tileNote(t('web-backup-covered', { made, all }), made === all ? 'ok' : 'warn'),
+    count > 0 && tileNote(t('web-backup-kept', { count, size: bytes(stored) })));
+  const today = new Date().setHours(0, 0, 0, 0);
+  const perDay = Array.from({ length: DAYS }, (_, at) => today - (DAYS - 1 - at) * DAY).map((from) => [from, taken.filter((point) => point >= from && point < from + DAY).length]);
+  const daily = tile(t('web-backups'), t('web-backups-nightly'), t('web-points-short', { count: perDay.reduce((sum, [, made]) => sum + made, 0) }),
+    columns(t('web-backups-nightly'), perDay.map(([from, made], at) => ({ name: at === DAYS - 1 ? t('web-today') : weekday(from), value: made, words: made ? t('web-points', { count: made }) : t('web-backups-missed'), isShown: at === DAYS - 1 || made !== perDay[at - 1]?.[1] }))));
+  const sized = known.filter((one) => one.total_bytes);
+  const used = sized.reduce((sum, one) => sum + one.total_bytes - (one.free_bytes ?? 0), 0);
+  const total = sized.reduce((sum, one) => sum + one.total_bytes, 0);
+  const places = tile(t('repositories'), t('web-repositories-count', { count: known.length }), total ? ofBytes(used, total) : t('web-repositories-count', { count: known.length }),
+    bars(t('repositories'), known.slice(0, 4).map((one) => {
+      const full = one.total_bytes ? ((one.total_bytes - (one.free_bytes ?? 0)) / one.total_bytes) * 100 : 0;
+      const words = one.available === false ? t('repository-missing') : one.total_bytes ? ofBytes(one.total_bytes - (one.free_bytes ?? 0), one.total_bytes) : t('repository-available');
+      return { name: one.name, share: full, value: words, note: words, tone: one.available === false || full > 85 ? 'warn' : '' };
+    })));
+  const heavy = [...own].sort((a, b) => b.stored_bytes - a.stored_bytes).slice(0, 4);
+  const most = heavy[0]?.stored_bytes || 1;
+  const largest = heavy.length > 0 && tile(t('web-backup-largest'), '', heavy[0].name,
+    bars(t('web-backup-largest'), heavy.map((one) => ({ name: one.name, share: (one.stored_bytes / most) * 100, value: bytes(one.stored_bytes), note: bytes(one.stored_bytes) }))));
+  return [last, daily, places, largest];
+}
+
+/** Starts the plans without waiting for their time. */
+function runNow() {
+  const active = (data.plans ?? []).filter((plan) => plan.enabled);
+  if (active.length === 1) return runPlan(active[0]);
+  return ask({
+    title: t('run-now'),
+    submit: t('run-now'),
+    fields: [{ name: 'plan', type: 'select', label: t('plans'), options: active.map((plan) => [plan.name, plan.name]) }],
+    run: ({ plan }, dialog) => {
+      dialog.close();
+      return runPlan(active.find((one) => one.name === plan));
+    },
+  });
+}
+
 function build() {
-  const repositories = h('div');
-  const plans = h('div');
-  const recoveries = h('div');
-  const recovering = h('section', { hidden: true }, heading(t('recoveries')), recoveries);
-  const picker = h('select', { class: 'select', 'aria-label': t('select-repository'), onchange: () => {
-    chosen = picker.value;
-    view.update();
-  } });
-  const points = h('div');
-  const element = h('div', { class: 'view' }, pageHead(t('web-tab-backup')), recovering,
-    h('div', { class: 'columns' },
-      h('section', null, heading(t('repositories'), session.isAdmin && button(t('add'), addRepository, { symbol: 'plus' })), repositories),
-      h('section', null, heading(t('plans'), session.isAdmin && button(t('add'), addPlan, { symbol: 'plus' })), plans)),
-    h('section', null, heading(t('backups'), picker), points));
+  const name = h('h1', { tabindex: '-1' }, t('web-tab-backup'));
+  const about = h('p', { class: 'page-about', hidden: true });
+  const actions = h('div', { class: 'actions' });
+  const tiles = h('div', { class: 'tiles' });
+  const parts = Object.fromEntries(['recoveries', 'plans', 'points', 'repositories'].map((part) => [part, h('section', { class: 'part' })]));
+  const element = h('div', { class: 'view' }, h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, name, about), actions), tiles, h('div', { class: 'parts' }, Object.values(parts)));
   let seen = '';
+  let asked = '';
   view = {
     element,
-    shown() {
-      if (stored.name) look(stored.name);
-    },
+    shown: lookAll,
     update() {
       const known = data.repositories ?? [];
-      if (!known.some((one) => one.name === chosen)) chosen = known[0]?.name ?? null;
-      if (chosen && stored.name !== chosen) look(chosen);
-      const now = JSON.stringify([known, data.plans, data.recoveries, chosen, stored, scope.project, Object.keys(errors), data.repositories === undefined]);
+      const names = known.map((one) => one.name).join(' ');
+      if (names !== asked) {
+        asked = names;
+        lookAll();
+      }
+      const now = JSON.stringify([known, data.plans, data.recoveries, stores, scope.project, Object.keys(errors), data.repositories === undefined, inScope().map((one) => [one.vmid, one.name, one.kind])]);
       if (now === seen) return;
       seen = now;
+      const own = kept();
+      const [headline, words] = verdict(own);
+      name.textContent = headline;
+      about.textContent = words ?? '';
+      about.hidden = !words;
+      const canRun = session.isAdmin && (data.plans ?? []).some((plan) => plan.enabled);
+      sync(actions, canRun && button(t('web-backup-now'), runNow, { kind: 'btn btn-main', symbol: 'archive' }));
+      sync(tiles, figures(own));
       const nothing = (topic, key) => (data[topic] === undefined ? t('loading') : t(errors[topic]?.status === 403 ? 'web-not-allowed' : key));
-      fill(repositories, list(known.map(repositoryRow), nothing('repositories', 'repositories-empty')));
-      fill(plans, list((data.plans ?? []).map(planRow), nothing('plans', 'plans-empty')));
-      recovering.hidden = !data.recoveries?.length;
-      fill(recoveries, list((data.recoveries ?? []).map(recoveryRow), ''));
-      picker.hidden = known.length < 2;
-      fill(picker, options(known.map((one) => [one.name, one.name]), chosen));
-      const own = (stored.backups ?? []).filter((one) => !scope.project || one.project_id === scope.project).filter((one) => one.points.length);
-      fill(points, list(own.map((one) => {
-        const latest = one.points[one.points.length - 1];
-        const guarded = latest.protected_until_utc && new Date(latest.protected_until_utc) > new Date();
-        const about = [time(latest.taken_utc), t('web-points', { count: one.points.length }), t('stored-size', { size: bytes(one.stored_bytes) }), guarded && t('protected-until', { time: time(latest.protected_until_utc) })].filter(Boolean).join(', ');
-        const check = () => request(t('job-check-backup', { name: one.name, time: time(latest.taken_utc) }), 'POST', pathOf(stored.name, one, latest, 'check'));
-        return row([h('span', null, one.name), h('span', { class: 'quiet' }, `${one.vmid}, ${one.project_id}`)], about,
-          session.canOperate && button(t('restore'), () => restore(stored.name, one, latest)),
-          session.canOperate && menu(`${t('web-more')}: ${one.name}`, () => [
-            { label: t('web-check'), symbol: 'check', run: check },
-            { label: t('web-test'), symbol: 'play', run: () => test(one, latest) },
-            '-',
-            { label: t('delete'), symbol: 'trash-2', danger: true, disabled: Boolean(guarded), title: guarded ? t('protected-until', { time: time(latest.protected_until_utc) }) : null, run: () => remove(one, latest) },
-          ]));
-      }), chosen ? (stored.backups ? t('backups-empty') : t('loading')) : t('restore-points-empty')));
+      parts.recoveries.hidden = !data.recoveries?.length;
+      fill(parts.recoveries, heading(t('recoveries')), list((data.recoveries ?? []).map(recoveryRow), ''));
+      const plans = data.plans ?? [];
+      fill(parts.plans, heading(counted(t('plans'), plans.length > 0 && t('web-plans-count', { count: plans.length })), session.isAdmin && button(t('plan-add'), addPlan, { symbol: 'plus' })),
+        list(plans.map(planRow), nothing('plans', 'plans-empty')));
+      const workloads = new Set(own.map((one) => one.vmid)).size;
+      fill(parts.points, heading(counted(t('backups'), workloads > 0 && t('web-workloads-count', { count: workloads }))),
+        list([...own].sort((a, b) => a.name.localeCompare(b.name)).map((one) => pointRow(one, known.length > 1)), !known.length ? t('restore-points-empty') : isKnown() ? t('backups-empty') : t('loading')));
+      fill(parts.repositories, heading(counted(t('repositories'), known.length > 0 && t('web-repositories-count', { count: known.length })), session.isAdmin && button(t('repository-add'), addRepository, { symbol: 'plus' })),
+        list(known.map(repositoryRow), nothing('repositories', 'repositories-empty')));
     },
   };
   return view;

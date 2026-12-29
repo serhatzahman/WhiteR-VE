@@ -1,7 +1,7 @@
 // What people are told about, and where.
 
 import { call, session } from '../api.js';
-import { button, h, heading, list, menu, row } from '../dom.js';
+import { button, h, heading, list, menu, rowOf } from '../dom.js';
 import { optional, parts } from '../form.js';
 import { number, percent } from '../format.js';
 import { t } from '../i18n.js';
@@ -30,7 +30,7 @@ function addRule() {
 function ruleRow(rule) {
   const limit = rule.metric === 'nvme_temp_c' ? `${number(rule.threshold)} °C` : percent(rule.threshold);
   const name = `${t(METRICS[rule.metric])}, ${limit}`;
-  return row(name, [rule.project_id, rule.duration_secs > 0 && t('for-seconds', { count: rule.duration_secs })].filter(Boolean).join(', '), session.canOperate && removal(name, ['alerts', rule.id], ['alerts']));
+  return rowOf('bell', name, [rule.project_id, rule.duration_secs > 0 && t('for-seconds', { count: rule.duration_secs })].filter(Boolean).join(', '), session.canOperate && removal(name, ['alerts', rule.id], ['alerts']));
 }
 
 function setUpMail() {
@@ -72,7 +72,7 @@ function mail() {
   const test = () => operate(t('mail-test'), () => call('POST', ['notices', 'mail', 'test']), { topics: ['mail'] });
   return [
     heading(t('mail')),
-    h('div', { class: 'line-list' }, row(titled(failed ? 'err' : known ? 'ok' : 'muted', known ? known.to.join(', ') : t('mail-nobody'), t(failed ? 'status-error' : known ? 'web-active' : 'web-inactive')),
+    h('div', { class: 'line-list' }, rowOf('mail', titled(failed ? 'err' : known ? 'ok' : 'muted', known ? known.to.join(', ') : t('mail-nobody'), t(failed ? 'status-error' : known ? 'web-active' : 'web-inactive')),
       [known ? `${known.server}:${known.port}${known.critical_only ? `, ${t('mail-critical')}` : ''}` : t('mail-about'), problem(failed)],
       button(t(known ? 'edit' : 'tailnet-join'), setUpMail),
       known && menu(`${t('web-more')}: ${t('mail')}`, () => [

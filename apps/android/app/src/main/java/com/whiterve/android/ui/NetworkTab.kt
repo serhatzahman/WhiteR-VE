@@ -62,7 +62,7 @@ private fun NetworkEntry(network: NetworkItem) {
     Entry(
         network.name,
         detail = about.joinToString("\n"),
-        left = { Symbol(R.drawable.ic_network) },
+        left = { Sign(R.drawable.ic_network) },
     ) {
         val text = stringResource(if (network.active) R.string.active else R.string.inactive)
         Condition(text, if (network.active) WhiteR.colors.ok else WhiteR.colors.err)
@@ -124,7 +124,7 @@ private fun TunnelEntry(tunnel: TunnelItem) {
     Entry(
         tunnel.name,
         detail = "$facts\n${stringResource(R.string.tunnel_peers, connected, tunnel.peers.size)}",
-        left = { Symbol(R.drawable.ic_shield) },
+        left = { Sign(R.drawable.ic_shield) },
     ) {
         val text = stringResource(if (tunnel.active) R.string.active else R.string.inactive)
         Condition(text, if (tunnel.active) WhiteR.colors.ok else WhiteR.colors.err)

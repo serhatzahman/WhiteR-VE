@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -214,8 +215,10 @@ private fun TopBar(model: AppModel, session: Session) = Column(
         }
         Bell(session) { model.page = Page.Notices }
         if (session.canOperate) {
-            val colors = IconButtonDefaults.filledIconButtonColors(WhiteR.colors.accent, WhiteR.colors.onAccent)
-            FilledIconButton({ model.page = Page.Create }, Modifier.size(44.dp), shape = MaterialTheme.shapes.small, colors = colors) {
+            val colors = IconButtonDefaults.filledIconButtonColors(Color.Transparent, WhiteR.colors.onAccent)
+            val shape = MaterialTheme.shapes.small
+            val metal = Modifier.size(44.dp).clip(shape).background(WhiteR.colors.metal, shape)
+            FilledIconButton({ model.page = Page.Create }, metal, shape = shape, colors = colors) {
                 Icon(painterResource(R.drawable.ic_plus), stringResource(R.string.create_title), Modifier.size(20.dp))
             }
         }

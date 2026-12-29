@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -56,7 +57,7 @@ import com.whiterve.android.data.Session
 import com.whiterve.android.data.ThemeMode
 import com.whiterve.android.data.Topic
 import com.whiterve.android.ui.theme.WhiteR
-import com.whiterve.android.ui.theme.accentColor
+import com.whiterve.android.ui.theme.accentStops
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -101,16 +102,16 @@ private fun About() = Row(verticalAlignment = Alignment.CenterVertically) {
 private fun AccountCard(model: AppModel, session: Session) = Card(title = stringResource(R.string.account)) {
     val preferences by model.preferences.collectAsStateWithLifecycle()
     var isChanging by rememberSaveable { mutableStateOf(false) }
-    Entry(session.saved.username, detail = stringResource(session.saved.role.label), left = { Symbol(R.drawable.ic_user) })
+    Entry(session.saved.username, detail = stringResource(session.saved.role.label), left = { Sign(R.drawable.ic_user) })
     Line()
-    Entry(session.saved.name, detail = session.cluster.address(), left = { Symbol(R.drawable.ic_server) })
+    Entry(session.saved.name, detail = session.cluster.address(), left = { Sign(R.drawable.ic_server) })
     Secondary(stringResource(R.string.change_password), icon = R.drawable.ic_key_round) { isChanging = !isChanging }
     if (isChanging) Box(Modifier.padding(top = 12.dp)) { PasswordForm(model, session) }
     ConnectionEntry(model, session)
     val others = preferences.clusters.filter { it.name != session.saved.name }
     Text(stringResource(R.string.clusters), Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
     others.forEach { other ->
-        Entry(other.name, detail = other.addresses.firstOrNull(), left = { Symbol(R.drawable.ic_server) }) {
+        Entry(other.name, detail = other.addresses.firstOrNull(), left = { Sign(R.drawable.ic_server) }) {
             Tool(R.drawable.ic_trash_2, "${stringResource(R.string.cluster_forget)}: ${other.name}") { model.forget(other.name) }
             Tool(R.drawable.ic_chevron_right, "${stringResource(R.string.connect)}: ${other.name}") { model.switchTo(other.name) }
         }
@@ -134,7 +135,7 @@ private fun ConnectionEntry(model: AppModel, session: Session) {
         attempt = null
     }
     if (connected.isEmpty()) {
-        Entry(provider, detail = stringResource(R.string.sso_connect_note), left = { Symbol(R.drawable.ic_link) }) {
+        Entry(provider, detail = stringResource(R.string.sso_connect_note), left = { Sign(R.drawable.ic_link) }) {
             Secondary(stringResource(R.string.sso_connect)) {
                 problem = null
                 waiting = scope.launch {
@@ -152,7 +153,7 @@ private fun ConnectionEntry(model: AppModel, session: Session) {
     }
     var leaving by remember { mutableStateOf<String?>(null) }
     connected.forEach { account ->
-        Entry(provider, detail = account.email ?: stringResource(R.string.sso_connected), left = { Symbol(R.drawable.ic_link) }) {
+        Entry(provider, detail = account.email ?: stringResource(R.string.sso_connected), left = { Sign(R.drawable.ic_link) }) {
             Tool(R.drawable.ic_trash_2, job) { leaving = account.id }
         }
     }
@@ -217,7 +218,7 @@ private fun Swatch(accent: Accent, isChosen: Boolean, onChoose: () -> Unit) {
             .semantics { contentDescription = name }
             .padding(6.dp)
             .clip(CircleShape)
-            .background(accentColor(accent, WhiteR.colors.isDark)),
+            .background(Brush.verticalGradient(accentStops(accent, WhiteR.colors.isDark))),
     )
 }
 

@@ -13,14 +13,16 @@ use crate::theme::{self, Tokens, faded};
 
 pub type View<'a> = Element<'a, Message>;
 
-pub const RADIUS: f32 = 10.0;
-const FLOAT_RADIUS: f32 = 8.0;
-const DIALOG_RADIUS: f32 = 12.0;
-pub const CONTROL_RADIUS: f32 = 6.0;
-/// Of names of networks and of tags.
-const PLATE_RADIUS: f32 = 4.0;
+pub const RADIUS: f32 = 14.0;
+const FLOAT_RADIUS: f32 = 10.0;
+const DIALOG_RADIUS: f32 = 16.0;
+pub const CONTROL_RADIUS: f32 = 9.0;
+/// Of names of networks and of tags, which are round at both ends.
+const PLATE_RADIUS: f32 = 99.0;
+/// Of the square behind a symbol.
+const SQUARE_RADIUS: f32 = 10.0;
 /// Between a card and what is in it.
-pub const INSET: f32 = 16.0;
+pub const INSET: f32 = 18.0;
 /// Of one line in a control, which is twice as high.
 pub const LINE: text::LineHeight = text::LineHeight::Absolute(iced::Pixels(18.0));
 /// Room for the scroll bar on the right side of every page.
@@ -74,12 +76,13 @@ impl<'a> Ui<'a> {
     }
 
     pub fn title(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 17.0, theme::STRONG, self.tokens.text)
+        self.label(content, 17.0, theme::HEAVY, self.tokens.text)
     }
 
     /// What a page is about.
     pub fn heading(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
-        self.label(content, 26.0, theme::STRONG, self.tokens.text)
+        self.label(content, 30.0, theme::HEAVY, self.tokens.text)
+            .line_height(1.15)
     }
 
     pub fn body(&self, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
@@ -99,7 +102,7 @@ impl<'a> Ui<'a> {
     }
 
     pub fn number(&self, content: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
-        self.label(content, size, theme::STRONG, self.tokens.text)
+        self.label(content, size, theme::HEAVY, self.tokens.text)
     }
 
     pub fn icon(&self, icon: Icon, size: f32, color: Color) -> View<'a> {
@@ -169,7 +172,7 @@ impl<'a> Ui<'a> {
         about: Option<View<'a>>,
         actions: Vec<View<'a>>,
     ) -> View<'a> {
-        let mut name = column![self.heading(name)].spacing(1);
+        let mut name = column![self.heading(name)].spacing(4);
         if let Some(about) = about {
             name = name.push(about);
         }
@@ -178,20 +181,50 @@ impl<'a> Ui<'a> {
         for action in actions {
             head = head.push(action);
         }
-        head.padding(Padding::ZERO.right(BAR)).into()
+        head.padding(Padding::ZERO.right(BAR).bottom(4)).into()
     }
 
     /// A symbol in a small square.
     pub fn tile(&self, icon: Icon, color: Color) -> View<'a> {
-        let fill = self.tokens.pressed;
-        container(self.icon(icon, 16.0, color))
-            .center(34)
-            .style(move |_| container::Style {
-                background: Some(fill.into()),
-                border: Border::default().rounded(CONTROL_RADIUS),
-                ..container::Style::default()
-            })
+        self.square(self.icon(icon, 17.0, color))
+    }
+
+    /// What stands at the start of a line in a list.
+    pub fn square(&self, content: impl Into<View<'a>>) -> View<'a> {
+        let tokens = self.tokens;
+        container(content)
+            .center(38)
+            .style(move |_| framed(tokens.segment, tokens.border, SQUARE_RADIUS))
             .into()
+    }
+
+    /// A number that says how something is, with a picture of it below.
+    pub fn figure(
+        &self,
+        name: String,
+        note: String,
+        value: String,
+        is_high: bool,
+        content: impl Into<View<'a>>,
+    ) -> container::Container<'a, Message> {
+        let color = if is_high {
+            self.tokens.warn
+        } else {
+            self.tokens.text
+        };
+        let note = self.small(note).size(12.5);
+        let head = row![
+            self.small(name).wrapping(text::Wrapping::None),
+            space::horizontal(),
+            note.wrapping(text::Wrapping::None),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        let value = self.number(value, 21.0).color(color);
+        let words = column![head, value.wrapping(text::Wrapping::None)].spacing(2);
+        let content = container(content).align_bottom(Length::Fill);
+        self.card(column![words, content].spacing(10))
+            .padding(Padding::from([14, 16]))
     }
 
     /// With a heading, and something on the right side of it.
@@ -209,11 +242,11 @@ impl<'a> Ui<'a> {
 
     /// The name of a network in its own color.
     pub fn plate(&self, name: String, color: Color) -> View<'a> {
-        let fill = faded(color, 0.14);
-        let name = self.label(name, 13.0, theme::MEDIUM, color);
+        let tokens = self.tokens;
+        let name = self.label(name, 13.0, theme::NARROW, color);
         container(name.wrapping(text::Wrapping::None))
-            .padding(Padding::from([2, 8]))
-            .style(move |_| framed(fill, Color::TRANSPARENT, PLATE_RADIUS))
+            .padding(Padding::from([3, 10]))
+            .style(move |_| framed(tokens.segment, tokens.border, PLATE_RADIUS))
             .into()
     }
 
@@ -222,11 +255,18 @@ impl<'a> Ui<'a> {
             Tone::Neutral => self.tokens.secondary,
             other => self.tone(other),
         };
-        let fill = faded(self.tone(tone), 0.14);
+        let fill = match tone {
+            Tone::Neutral | Tone::Accent => self.tokens.segment,
+            other => faded(self.tone(other), 0.14),
+        };
+        let line = match tone {
+            Tone::Neutral | Tone::Accent => self.tokens.border,
+            _ => Color::TRANSPARENT,
+        };
         let content = self.label(content, 13.0, theme::MEDIUM, color);
         container(content.wrapping(text::Wrapping::None))
-            .padding(Padding::from([2, 8]))
-            .style(move |_| framed(fill, Color::TRANSPARENT, PLATE_RADIUS))
+            .padding(Padding::from([3, 10]))
+            .style(move |_| framed(fill, line, PLATE_RADIUS))
             .into()
     }
 
@@ -235,7 +275,7 @@ impl<'a> Ui<'a> {
         let line = self.tokens.border;
         let name = self.label(name, 12.5, theme::NARROW, self.tokens.secondary);
         container(name.wrapping(text::Wrapping::None))
-            .padding(Padding::from([1, 7]))
+            .padding(Padding::from([2, 9]))
             .style(move |_| framed(Color::TRANSPARENT, line, PLATE_RADIUS))
             .into()
     }
@@ -249,14 +289,19 @@ impl<'a> Ui<'a> {
         message: Option<Message>,
     ) -> View<'a> {
         let color = self.button_text(kind, message.is_some());
-        let label = text(label).size(14).font(theme::MEDIUM).color(color);
+        let font = if kind == Kind::Primary {
+            theme::STRONG
+        } else {
+            theme::MEDIUM
+        };
+        let label = text(label).size(14).font(font).color(color);
         let label = label.line_height(LINE).wrapping(text::Wrapping::None);
-        let mut content = row![].spacing(7).align_y(Alignment::Center);
+        let mut content = row![].spacing(8).align_y(Alignment::Center);
         if let Some(icon) = icon {
             content = content.push(icon.view(16.0, color));
         }
         button(content.push(label))
-            .padding(Padding::from([9, 14]))
+            .padding(Padding::from([10, 16]))
             .style(self.button_style(kind))
             .on_press_maybe(message)
             .into()
@@ -289,7 +334,7 @@ impl<'a> Ui<'a> {
     ) -> View<'a> {
         let color = self.button_text(kind, message.is_some());
         let button = button(icon.view(16.0, color))
-            .padding(10)
+            .padding(11)
             .style(self.button_style(kind))
             .on_press_maybe(message);
         self.with_hint(button, hint)
@@ -328,21 +373,25 @@ impl<'a> Ui<'a> {
         move |_, status| {
             let is_hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let is_disabled = matches!(status, button::Status::Disabled);
-            let (fill, line) = match kind {
-                Kind::Primary if is_disabled => (faded(tokens.accent, 0.35), Color::TRANSPARENT),
-                Kind::Primary if is_hot => (faded(tokens.accent, 0.88), Color::TRANSPARENT),
-                Kind::Primary => (tokens.accent, Color::TRANSPARENT),
-                Kind::Secondary if is_disabled => (faded(tokens.button, 0.5), tokens.button_line),
-                Kind::Secondary if is_hot => (tokens.button_hot, tokens.button_line),
-                Kind::Secondary => (tokens.button, tokens.button_line),
-                Kind::Ghost if is_hot => (faded(tokens.text, 0.09), Color::TRANSPARENT),
-                Kind::Ghost => (Color::TRANSPARENT, Color::TRANSPARENT),
-                Kind::Danger if is_disabled => (faded(tokens.err, 0.07), Color::TRANSPARENT),
-                Kind::Danger if is_hot => (faded(tokens.err, 0.22), Color::TRANSPARENT),
-                Kind::Danger => (faded(tokens.err, 0.14), Color::TRANSPARENT),
+            let is_pressed = matches!(status, button::Status::Pressed);
+            let clear = Color::TRANSPARENT;
+            let (fill, line): (Background, Color) = match kind {
+                Kind::Primary if is_disabled => (tokens.metal_fill(0.35), clear),
+                Kind::Primary if is_pressed => (tokens.metal_shifted(-0.1), clear),
+                Kind::Primary if is_hot => (tokens.metal_shifted(0.12), clear),
+                Kind::Primary => (tokens.metal_fill(1.0), clear),
+                Kind::Secondary if is_disabled => (clear.into(), faded(tokens.button_line, 0.5)),
+                Kind::Secondary if is_pressed => (tokens.pressed.into(), tokens.muted),
+                Kind::Secondary if is_hot => (tokens.button_hot.into(), tokens.muted),
+                Kind::Secondary => (tokens.button.into(), tokens.button_line),
+                Kind::Ghost if is_hot => (faded(tokens.text, 0.09).into(), clear),
+                Kind::Ghost => (clear.into(), clear),
+                Kind::Danger if is_disabled => (faded(tokens.err, 0.07).into(), clear),
+                Kind::Danger if is_hot => (faded(tokens.err, 0.2).into(), tokens.err),
+                Kind::Danger => (faded(tokens.err, 0.12).into(), faded(tokens.err, 0.55)),
             };
             button::Style {
-                background: Some(fill.into()),
+                background: Some(fill),
                 text_color: tokens.text,
                 border: Border::default()
                     .rounded(CONTROL_RADIUS)
@@ -358,48 +407,41 @@ impl<'a> Ui<'a> {
         let tokens = self.tokens;
         let pills = choices.into_iter().map(|(label, is_active, message)| {
             let color = if is_active { tokens.text } else { tokens.muted };
-            let label = text(label).size(13).font(theme::MEDIUM).color(color);
+            let label = text(label).size(13.5).font(theme::MEDIUM).color(color);
             button(label.line_height(LINE).wrapping(text::Wrapping::None))
-                .padding(Padding::from([6, 11]))
+                .padding(Padding::from([7, 12]))
                 .style(move |_, status| {
                     let is_hot = matches!(status, button::Status::Hovered);
-                    let fill = match (is_active, is_hot) {
-                        (true, _) => tokens.segment,
-                        (false, true) => faded(tokens.text, 0.06),
-                        (false, false) => Color::TRANSPARENT,
+                    let (fill, line) = match (is_active, is_hot) {
+                        (true, _) => (tokens.segment, tokens.border),
+                        (false, true) => (faded(tokens.text, 0.06), Color::TRANSPARENT),
+                        (false, false) => (Color::TRANSPARENT, Color::TRANSPARENT),
                     };
                     button::Style {
                         background: Some(fill.into()),
-                        border: Border::default().rounded(5),
+                        border: Border::default().rounded(8).width(1).color(line),
                         ..button::Style::default()
                     }
                 })
                 .on_press(message)
                 .into()
         });
-        container(row(pills).spacing(2))
-            .padding(3)
-            .style(move |_| framed(Color::TRANSPARENT, tokens.border, 7.0))
-            .into()
+        row(pills).spacing(4).into()
     }
 
     /// The parts of a page. A line is below the one that is open.
     pub fn tabs(&self, tabs: Vec<(String, bool, Message)>) -> View<'a> {
         let tokens = self.tokens;
         let tabs = tabs.into_iter().map(|(name, is_open, message)| {
-            let mark = if is_open {
-                tokens.accent
-            } else {
-                Color::TRANSPARENT
-            };
             let mark = container(space::horizontal())
-                .height(2)
+                .height(3)
                 .style(move |_| container::Style {
-                    background: Some(mark.into()),
+                    background: is_open.then(|| tokens.metal_fill(1.0)),
+                    border: Border::default().rounded(iced::border::top(3)),
                     ..container::Style::default()
                 });
             let name = text(name).size(14).font(theme::MEDIUM).line_height(LINE);
-            let tab = column![container(name).padding(Padding::from([10, 11])), mark];
+            let tab = column![container(name).padding(Padding::from([11, 12])), mark];
             button(container(tab).width(Length::Shrink))
                 .padding(0)
                 .style(move |_, status| button::Style {
@@ -447,19 +489,27 @@ impl<'a> Ui<'a> {
 
     /// A share between 0 and 1.
     pub fn bar(&self, share: f32, width: impl Into<Length>) -> View<'a> {
-        self.bar_of(share, self.tokens.load(share), width)
+        if self.tokens.is_high(share) {
+            self.bar_of(share, self.tokens.warn, width)
+        } else {
+            self.bar_with(share, self.tokens.bar_fill(), width)
+        }
     }
 
     pub fn bar_of(&self, share: f32, color: Color, width: impl Into<Length>) -> View<'a> {
+        self.bar_with(share, color.into(), width)
+    }
+
+    fn bar_with(&self, share: f32, fill: Background, width: impl Into<Length>) -> View<'a> {
         let track = self.tokens.track;
         let share = if share.is_finite() { share } else { 0.0 };
         container(
             progress_bar(0.0..=1.0, share.clamp(0.0, 1.0))
-                .girth(4)
+                .girth(7)
                 .style(move |_| progress_bar::Style {
                     background: track.into(),
-                    bar: color.into(),
-                    border: Border::default().rounded(2),
+                    bar: fill,
+                    border: Border::default().rounded(4),
                 }),
         )
         .width(width)
@@ -477,7 +527,7 @@ impl<'a> Ui<'a> {
             .on_input(on_input)
             .size(14)
             .line_height(LINE)
-            .padding(Padding::from([9, 12]))
+            .padding(Padding::from([10, 13]))
             .style(move |_, status| {
                 let line = match status {
                     text_input::Status::Focused { .. } => tokens.accent,
@@ -501,9 +551,9 @@ impl<'a> Ui<'a> {
     /// An input that finds something on the page.
     pub fn search(&self, value: &str, on_input: impl Fn(String) -> Message + 'a) -> View<'a> {
         let input = self.input(&crate::say!(self, "search-workloads"), value, on_input);
-        let input = input.padding(Padding::from([9, 12]).left(34));
+        let input = input.padding(Padding::from([10, 13]).left(36));
         let icon = container(self.icon(Icon::Search, 16.0, self.tokens.muted))
-            .padding(Padding::ZERO.left(11))
+            .padding(Padding::ZERO.left(12))
             .center_y(Length::Fill);
         container(stack![input, icon]).width(272).into()
     }
@@ -518,8 +568,8 @@ impl<'a> Ui<'a> {
         toggler(is_on)
             .label(label)
             .text_size(14)
-            .size(20)
-            .spacing(9)
+            .size(22)
+            .spacing(10)
             .on_toggle_maybe(on_toggle)
             .style(move |_, status| {
                 let is_on = match status {
@@ -527,15 +577,15 @@ impl<'a> Ui<'a> {
                     | toggler::Status::Hovered { is_toggled }
                     | toggler::Status::Disabled { is_toggled } => is_toggled,
                 };
-                let (track, knob) = if is_on {
-                    (tokens.accent, tokens.on_accent)
+                let (track, knob, line) = if is_on {
+                    (tokens.metal_fill(1.0), tokens.on_accent, Color::TRANSPARENT)
                 } else {
-                    (tokens.platinum, tokens.surface)
+                    (tokens.track.into(), tokens.muted, tokens.platinum)
                 };
                 toggler::Style {
-                    background: track.into(),
-                    background_border_width: 0.0,
-                    background_border_color: Color::TRANSPARENT,
+                    background: track,
+                    background_border_width: 1.0,
+                    background_border_color: line,
                     foreground: knob.into(),
                     foreground_border_width: 0.0,
                     foreground_border_color: Color::TRANSPARENT,
@@ -565,7 +615,7 @@ impl<'a> Ui<'a> {
     /// For lists that have nothing in them.
     pub fn empty(&self, icon: Icon, message: String) -> View<'a> {
         let content = column![
-            self.icon(icon, 22.0, self.tokens.muted),
+            self.tile(icon, self.tokens.muted),
             self.body(message)
                 .color(self.tokens.muted)
                 .align_x(Alignment::Center),
@@ -592,18 +642,18 @@ impl<'a> Ui<'a> {
             about = about.push(self.small(detail));
         }
         let color = match tone {
-            // The color of the accent would not tell anything here.
-            Tone::Accent => self.tokens.muted,
-            other => self.tone(other),
+            Tone::Warn | Tone::Err => self.tone(tone),
+            // Other colors would not tell anything here.
+            _ => self.tokens.secondary,
         };
-        let mut line = row![self.icon(icon, 16.0, color), about]
-            .spacing(12)
+        let mut line = row![self.tile(icon, color), about]
+            .spacing(14)
             .align_y(Alignment::Center);
         for part in right {
             line = line.push(part);
         }
         container(line)
-            .padding(Padding::from([10, 0]))
+            .padding(Padding::from([11, 0]))
             .width(Length::Fill)
             .into()
     }

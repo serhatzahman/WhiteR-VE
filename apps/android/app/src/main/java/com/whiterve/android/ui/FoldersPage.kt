@@ -78,7 +78,7 @@ private fun FolderEntry(model: AppModel, session: Session, folder: SharedFolder)
     Entry(
         folder.name,
         detail = listOfNotNull(listOfNotNull(folder.path, host).joinToString(), people, usedBy).joinToString("\n"),
-        left = { Symbol(R.drawable.ic_folder_open) },
+        left = { Sign(R.drawable.ic_folder_open) },
         below = {
             Condition(
                 stringResource(if (isDrive) R.string.share_is_drive else R.string.share_internal),
@@ -204,7 +204,7 @@ private fun AccountsCard(model: AppModel, session: Session) {
 private fun AccountEntry(model: AppModel, session: Session, account: DriveAccount) {
     var isChanging by rememberSaveable("${account.host}/${account.name}") { mutableStateOf(false) }
     var isRemoving by rememberSaveable("${account.host}/${account.name}") { mutableStateOf(false) }
-    Entry(account.name, detail = account.host.takeIf { session.hosts.size > 1 }, left = { Symbol(R.drawable.ic_user) }) {
+    Entry(account.name, detail = account.host.takeIf { session.hosts.size > 1 }, left = { Sign(R.drawable.ic_user) }) {
         Tool(R.drawable.ic_key_round, "${stringResource(R.string.change_password)}: ${account.name}") { isChanging = true }
         Tool(R.drawable.ic_trash_2, "${stringResource(R.string.remove)}: ${account.name}") { isRemoving = true }
     }

@@ -41,7 +41,23 @@ fn view_page(app: &App, width: f32) -> View<'_> {
         .spacing(GAP)
         .into()
     };
-    let head = page_head(app, say!(ui, "tab-backup"), None, Vec::new());
+    let repositories = app.data.repositories.all();
+    let lost = repositories.iter();
+    let lost = lost.filter(|one| one.available == Some(false)).count();
+    let verdict = match (repositories.len(), lost) {
+        (0, _) => say!(ui, "backup-verdict-none"),
+        (count, 0) => say!(ui, "backup-verdict", count = count),
+        (count, lost) => say!(ui, "backup-verdict-lost", count = count, lost = lost),
+    };
+    let plans = app.data.plans.all().iter();
+    let plans = plans.filter(|plan| plan.enabled).count();
+    let about = if plans == 0 {
+        say!(ui, "backup-plans-none")
+    } else {
+        say!(ui, "backup-plans-active", count = plans)
+    };
+    let about = ui.body(about).color(ui.tokens.muted);
+    let head = page_head(app, verdict, Some(about.into()), Vec::new());
     column![head, ui.page(content)].spacing(16).into()
 }
 

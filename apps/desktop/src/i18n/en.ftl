@@ -68,6 +68,18 @@ approvals-empty = Nothing waits for approval
 approve = Approve
 apps-about = Every application gets a container of its own and is downloaded from its publisher.
 apps-installed = Installed
+apps-none = No application is installed yet
+apps-verdict = { $count ->
+        [one] { $count } application is
+       *[other] { $count } applications are
+    } installed and up to date
+apps-verdict-updates = { $count ->
+        [one] { $count } application
+       *[other] { $count } applications
+    } installed, { $updates ->
+        [one] { $updates } update
+       *[other] { $updates } updates
+    } waiting
 asks-backup-delete = Delete a backup
 asks-backup-forget = Forget a backup repository
 asks-node-confirm-down = Confirm that a host is off
@@ -92,9 +104,23 @@ back = Back
 back-up = Back up
 back-up-note = The backup is stored as an encrypted restore point in a backup repository
 backup-check = Check for damage
+backup-plans-active = { $count ->
+        [one] { $count } backup plan is
+       *[other] { $count } backup plans are
+    } active
+backup-plans-none = No backup plan is active, backups are taken by hand
 backup-test = Test by starting it
 backup-test-hint = Starts the backup in a closed environment and waits for the guest to answer
 backup-test-result = Result: { $outcome }. { $detail }
+backup-verdict = Backups are kept in { $count ->
+        [one] { $count } repository
+       *[other] { $count } repositories
+    }
+backup-verdict-lost = { $lost } of { $count ->
+        [one] { $count } backup repository
+       *[other] { $count } backup repositories
+    } cannot be reached
+backup-verdict-none = No backup repository yet
 backups = Restore points
 backups-empty = This repository has no backups yet
 backups-in = Restore points in { $name }
@@ -437,6 +463,13 @@ network-add = New network
 network-isolated = Without a network
 network-other = Other bridge
 network-user = Outgoing only (NAT)
+network-verdict = { $networks ->
+        [one] { $networks } network
+       *[other] { $networks } networks
+    }, { $services ->
+        [one] { $services } service
+       *[other] { $services } services
+    } open to the internet
 networks = Networks
 networks-empty = No networks yet
 new-workload = New workload
@@ -511,6 +544,10 @@ plans = Backup plans
 plans-empty = Nothing is backed up on its own yet
 policy = Behavior
 pool-free = { $name } ({ $free } free)
+pools-count = { $count ->
+        [one] { $count } pool
+       *[other] { $count } pools
+    }
 pools-empty = This host has no storage pools
 port = Port
 power = Power
@@ -758,6 +795,7 @@ stop-force = Pull the plug
 stop-graceful = Shut down
 stop-hint = Without a shutdown the guest can lose data
 stop-way = How
+storage = Storage
 storage-pool = Storage pool
 storage-pools = Storage pools
 stored-size = { $size } stored
@@ -785,9 +823,9 @@ template = Template
 template-note = A template cannot be started any more. It is the base for clones.
 template-system = System
 theme = Theme
-theme-dark = Pure black
-theme-light = Pure white
-theme-system = Like the system
+theme-dark = Dark
+theme-light = Light
+theme-system = Follow the device
 threshold = Limit
 through-host = Through the host
 to-template = To template
@@ -801,6 +839,16 @@ token-scope = Permission
 tokens = Access tokens
 tokens-empty = No tokens yet
 topology-hint = Drag a workload to another host to move it
+topology-verdict = { $workloads ->
+        [one] { $workloads } workload
+       *[other] { $workloads } workloads
+    } on { $hosts ->
+        [one] { $hosts } host
+       *[other] { $hosts } hosts
+    }, connected to { $networks ->
+        [one] { $networks } network
+       *[other] { $networks } networks
+    }
 traffic = Live traffic
 traffic-empty = Connections appear here as soon as they are made
 tunnel-add = New tunnel
@@ -899,6 +947,7 @@ wait-workload-error = { $name } has failed
 wait-workload-error-about = Look at its details, then start it again.
 wait-workload-isolated = { $name } is isolated from the network
 wait-workload-isolated-about = Lift the isolation once it has been examined.
+waiting-title = Waiting for you
 watts-unknown = Power unknown
 windows-empty = No console is open
 windows-open = Open windows

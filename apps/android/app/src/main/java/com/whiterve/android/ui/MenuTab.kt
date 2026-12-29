@@ -79,7 +79,7 @@ private fun Way(icon: Int, title: String, about: String?, onClick: () -> Unit) =
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
 ) {
-    Symbol(icon)
+    Sign(icon)
     Column(Modifier.weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         about?.let { Muted(it) }

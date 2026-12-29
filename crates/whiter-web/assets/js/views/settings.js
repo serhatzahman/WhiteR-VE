@@ -1,9 +1,9 @@
 // How this page looks, how it is protected, and one's own account.
 
-import { applyLook, ACCENTS, look } from '../prefs.js';
+import { applyLook, ACCENTS, look, metalOf } from '../prefs.js';
 import { render } from '../app.js';
 import { call, session } from '../api.js';
-import { button, h, heading, list, row, state } from '../dom.js';
+import { button, h, heading, icon, list, rowOf, segments, state } from '../dom.js';
 import { mebibytes } from '../format.js';
 import { language, setLanguage, t } from '../i18n.js';
 import { data, load } from '../store.js';
@@ -12,40 +12,50 @@ import { announce, ask, explain, operate, reveal } from '../work.js';
 import notices from './alerts.js';
 import server from './machine.js';
 import users from './people.js';
-import { drop, tabbed } from './tabbed.js';
+import { counted, drop, tabbed } from './tabbed.js';
 import vault from './vault.js';
 
 const ACCESS = document.querySelector('meta[name="whiter-access"]')?.content ?? 'vpn';
 const ACCESS_TONE = { vpn: 'ok', lan: 'warn', off: 'muted' };
 
-function choices(label, entries) {
-  return h('div', { class: 'form-group' }, h('span', { class: 'choice-label' }, label), h('div', { class: 'choices', role: 'group', 'aria-label': label }, entries.map(({ text, isActive, choose, color }) => {
-    const sample = color && h('span', { class: 'choice-sample' });
-    if (sample) sample.style.background = color;
-    return h('button', { type: 'button', class: 'choice', 'aria-pressed': String(isActive), onclick: () => {
-      choose();
-      render();
-    } }, sample, text);
-  })));
-}
+/** One thing that can be set: what it is, what it does, and the control. */
+const setting = (name, about, control) => h('div', { class: 'setting' }, h('div', { class: 'line-main' }, h('div', { class: 'line-title' }, name), about && h('div', { class: 'detail' }, about)), control);
 
 function appearance() {
-  return h('section', null, heading(t('web-look')), h('div', { class: 'card form-stack' },
-    choices(t('theme'), [['dark', '#000000'], ['light', '#F2F5F9']].map(([theme, color]) => ({ text: t(`theme-${theme}`), color, isActive: look.theme === theme, choose: () => applyLook({ theme }) }))),
-    choices(t('accent'), Object.entries(ACCENTS).map(([accent, colors]) => ({ text: t(`accent-${accent}`), color: colors[look.theme], isActive: look.accent === accent, choose: () => applyLook({ accent }) }))),
-    choices(t('language'), [['tr', 'Türkçe'], ['en', 'English']].map(([id, text]) => ({ text, isActive: language === id, choose: () => setLanguage(id) })))));
+  const themes = segments(t('theme'), ['dark', 'light', 'system'].map((theme) => [theme, t(`theme-${theme}`)]), () => look.theme, (theme) => {
+    applyLook({ theme });
+    render();
+  });
+  const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': t('accent') }, Object.entries(ACCENTS).map(([accent, colors]) => {
+    const isChosen = look.accent === accent;
+    const sample = h('span', null, isChosen && icon('check'));
+    sample.style.background = metalOf(colors[look.shown]);
+    sample.style.color = look.shown === 'dark' ? colors.onDark : colors.onLight;
+    return h('button', { type: 'button', class: 'swatch', 'aria-pressed': String(isChosen), onclick: () => {
+      applyLook({ accent });
+      render();
+    } }, sample, h('span', null, t(`accent-${accent}`)));
+  }));
+  const tongue = h('select', { class: 'select', 'aria-label': t('language'), onchange: () => {
+    setLanguage(tongue.value);
+    render();
+  } }, [['tr', 'Türkçe'], ['en', 'English']].map(([id, text]) => h('option', { value: id, selected: language === id }, text)));
+  return [heading(t('web-look')), h('div', { class: 'line-list' },
+    setting(t('theme'), t('web-theme-about'), themes),
+    setting(t('accent'), t('web-accent-about'), accents),
+    setting(t('language'), t('web-language-about'), tongue))];
 }
 
 function protection() {
-  const line = (title, about, value, tone) => row(title, about, tone ? state([tone, value]) : h('span', null, value));
+  const line = (symbol, title, about, value, tone) => rowOf(symbol, title, about, tone ? state([tone, value]) : h('span', { class: 'figure' }, value));
   const isEncrypted = location.protocol === 'https:';
-  return h('section', null, heading(t('web-policy')), h('p', { class: 'note' }, t('web-policy-note')),
+  return [heading(t('web-policy')), h('p', { class: 'note' }, t('web-policy-note')),
     h('div', { class: 'line-list' },
-      line(t('web-access'), t('web-access-note'), t(`web-access-${ACCESS}`), ACCESS_TONE[ACCESS]),
-      line(t('web-connection'), location.host, t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted'), isEncrypted ? 'ok' : 'warn'),
-      line(t('web-jit'), t('web-jit-note'), t('web-always'), 'ok'),
-      line(t('web-lock'), t('web-lock-note'), t('web-minutes', { count: 15 })),
-      line(t('web-version'), 'whiterd', data.health?.version ?? '')));
+      line('waypoints', t('web-access'), t('web-access-note'), t(`web-access-${ACCESS}`), ACCESS_TONE[ACCESS]),
+      line('lock', t('web-connection'), location.host, t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted'), isEncrypted ? 'ok' : 'warn'),
+      line('clipboard-check', t('web-jit'), t('web-jit-note'), t('web-always'), 'ok'),
+      line('clock', t('web-lock'), t('web-lock-note'), t('web-minutes', { count: 15 })),
+      line('info', t('web-version'), 'whiterd', data.health?.version ?? ''))];
 }
 
 function changePassword() {
@@ -120,23 +130,38 @@ function otherAccount({ username }) {
   const link = (data.ssoLinks ?? []).find((one) => one.username === username);
   if (!name && !link) return null;
   const connect = () => begin(['auth', 'sso', 'links'], name, () => load('ssoLinks')).catch((error) => announce(explain(error), { tone: 'err' }));
-  return row(name ?? t('sso'), link ? [t('connected'), link.email].filter(Boolean).join(', ') : t('sso-connect-note'),
+  return rowOf('key-round', name ?? t('sso'), link ? [t('connected'), link.email].filter(Boolean).join(', ') : t('sso-connect-note'),
     link ? button(t('sso-disconnect'), () => drop(name ?? link.email ?? username, ['auth', 'sso', 'links', link.id], ['ssoLinks'], t('sso-disconnect-note'))) : button(t('sso-connect'), connect));
 }
 
-function general() {
+function account() {
   const { user } = session.current;
   const role = { admin: 'role-admin', operator: 'role-operator', read_only: 'role-read-only' }[user.role];
-  const account = h('section', null, heading(t('web-account')),
-    h('div', { class: 'line-list' }, row(user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor)), otherAccount(user)));
-  const projects = h('section', null, heading(t('projects'), session.isAdmin && button(t('add'), () => editQuota(null), { symbol: 'plus' })), list((data.quotas ?? []).map((quota) => row(
-    [h('span', null, quota.display_name || quota.project_id), h('span', { class: 'quiet' }, quota.project_id)],
-    [`${quota.max_vcpus} vCPU`, mebibytes(quota.max_memory_mib), `${quota.max_storage_gib} GB`, quota.allowed_vlans?.length && `VLAN ${quota.allowed_vlans.join(', ')}`].filter(Boolean).join(', '),
-    session.isAdmin && button(t('edit'), () => editQuota(quota)))), t('projects-empty')));
-  return h('div', { class: 'columns' }, h('div', { class: 'view' }, appearance(), account, projects), protection());
+  const initial = h('span', { class: 'sq round', 'aria-hidden': 'true' }, user.username.slice(0, 1).toUpperCase());
+  return [heading(t('web-account')),
+    h('div', { class: 'line-list' }, rowOf(initial, user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor)), otherAccount(user))];
 }
 
+function projects() {
+  const known = data.quotas ?? [];
+  return [heading(counted(t('projects'), known.length > 0 && t('web-projects-count', { count: known.length })), session.isAdmin && button(t('add'), () => editQuota(null), { symbol: 'plus' })), list(known.map((quota) => rowOf('folder',
+    [h('span', null, quota.display_name || quota.project_id), h('span', { class: 'quiet' }, quota.project_id)],
+    [`${quota.max_vcpus} vCPU`, mebibytes(quota.max_memory_mib), `${quota.max_storage_gib} GB`, quota.allowed_vlans?.length && `VLAN ${quota.allowed_vlans.join(', ')}`].filter(Boolean).join(', '),
+    session.isAdmin && button(t('edit'), () => editQuota(quota)))), t('projects-empty'))];
+}
+
+const PARTS = {
+  look: { label: 'web-look', symbol: 'monitor', topics: [], extra: () => [look.theme, look.accent, look.shown, language], show: appearance },
+  account: { label: 'web-account', symbol: 'user', topics: ['ssoOffer', 'ssoLinks'], show: account },
+  users: { ...users, symbol: 'users' },
+  projects: { label: 'projects', symbol: 'folder', topics: ['quotas'], show: projects },
+  security: { label: 'web-policy', symbol: 'shield-check', topics: ['health'], show: protection },
+  notices: { ...notices, symbol: 'bell' },
+  vault: { ...vault, symbol: 'key-round' },
+  server: { ...server, symbol: 'circle-arrow-up' },
+};
+
 export default {
-  ...tabbed('settings', 'web-tab-settings', { general: { label: 'web-general', topics: ['quotas', 'health', 'ssoOffer', 'ssoLinks'], show: general }, users, notices, vault, server }),
+  ...tabbed('settings', 'web-tab-settings', PARTS, { hasSide: true, aliases: { general: 'look' } }),
   topics: ['quotas', 'health', 'ssoOffer', 'ssoLinks'],
 };

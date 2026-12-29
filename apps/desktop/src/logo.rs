@@ -12,7 +12,7 @@ use iced::widget::{column, image, row, text};
 use iced::{Alignment, window};
 
 use crate::app::App;
-use crate::theme;
+use crate::theme::{self, Tokens};
 use crate::ui::View;
 
 const ICON_SIZE: u32 = 256;
@@ -98,8 +98,12 @@ fn darken(picture: &mut RgbaImage) {
 
 /// Emblem, name, and what it is. `size` is the height of the emblem.
 pub fn view(app: &App, size: f32) -> View<'_> {
+    view_on(app, app.ui().tokens, size)
+}
+
+/// The same on a ground that has other colors than the page.
+pub fn view_on(app: &App, tokens: Tokens, size: f32) -> View<'_> {
     let density = app.density();
-    let tokens = app.ui().tokens;
     // As wide as the name above it.
     let what = text("Virtual Environment")
         .size(size * 0.26)
@@ -114,6 +118,12 @@ pub fn view(app: &App, size: f32) -> View<'_> {
     .spacing(size * 0.2)
     .align_y(Alignment::Center)
     .into()
+}
+
+/// How wide it is, for an emblem of this height.
+pub fn width(size: f32) -> f32 {
+    let of = |picture: &Picture, height: f32| picture.width(1000) as f32 / 1000.0 * height;
+    of(&EMBLEM, size) + size * 0.2 + of(&WORDMARK, size * 0.55)
 }
 
 /// The emblem in the middle of a square.

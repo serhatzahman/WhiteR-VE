@@ -25,9 +25,9 @@ fn show_in(app: &App, size: Size) -> Simulator<'_, Message> {
     Simulator::with_size(settings, size, app.view(window::Id::unique()))
 }
 
-/// What happens after a click on a text.
+/// What happens after a click on a text. The window is high, so that less has to be scrolled to.
 fn click(app: &App, text: &str) -> Result<Vec<Message>, iced_test::Error> {
-    let mut shown = show(app);
+    let mut shown = show_in(app, Size::new(1440.0, 1500.0));
     shown.click(text)?;
     Ok(shown.into_messages().collect())
 }

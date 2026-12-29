@@ -38,6 +38,9 @@ export function forecast(pool) {
 
 export const mebibytes = (value) => bytes(value * 1024 * 1024);
 
+/** Bytes per second. */
+export const rate = (value) => t('web-per-second', { size: bytes(Math.round(value)) });
+
 /** A part of a whole: `5,6 / 8 GB`, with the unit once where both have the same. */
 export function ofBytes(part, whole) {
   const [amount, unit] = bytes(part).split(' ');
@@ -59,11 +62,23 @@ export function clock(value, seconds = false) {
   return new Date(value).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined });
 }
 
+/** The short name of a day of the week. */
+export function weekday(value) {
+  return new Date(value).toLocaleDateString(locale(), { weekday: 'short' });
+}
+
+/** A day and a month, without the year. */
+export function dayOf(value) {
+  return new Date(value).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+}
+
 export function minutesUntil(value) {
   return Math.max(0, Math.ceil((new Date(value) - Date.now()) / 60000));
 }
 
 export const KINDS = { kvm_vm: 'KVM', lxc_ct: 'LXC', oci_compose: 'OCI' };
+/** What a workload is in plain words, with its number: `Virtual machine 101`. */
+export const kindOf = (one) => `${t(`kind-${one.kind}`)} ${one.vmid}`;
 /** The icon of each kind of workload. */
 export const KIND_SYMBOLS = { kvm_vm: 'monitor', lxc_ct: 'container', oci_compose: 'layers' };
 

@@ -158,38 +158,49 @@ pub fn view(app: &App) -> View<'_> {
     responsive(move |size| view_page(app, size.width)).into()
 }
 
-/// The column beside the hosts, and from where on there is room for it.
-const SIDE: f32 = 300.0;
-const WITH_SIDE: f32 = 1040.0;
+/// From here on all figures are beside each other.
+const IN_ONE_LINE: f32 = 940.0;
+const FIGURE: f32 = 178.0;
 
 fn view_page(app: &App, width: f32) -> View<'_> {
     let ui = app.ui();
     let width = width - BAR;
-    let has_side = width >= WITH_SIDE;
-    let room = if has_side {
-        width - SIDE - 2.0 * GAP
-    } else {
-        width
-    };
     let waiting = view_waiting(app);
     let head = view_head(app, waiting.len());
-    let mut main = column![].spacing(GAP);
+    let mut main = column![view_figures(app, width)].spacing(GAP + 8.0);
     if !waiting.is_empty() {
-        main = main.push(column![ui.line(), ui.list(waiting), ui.line()]);
+        let title = ui.title(say!(ui, "waiting-title"));
+        let list = ui.card(ui.list(waiting));
+        let list = list.padding(Padding::from([4.0, INSET]));
+        main = main.push(column![title, list].spacing(12));
     }
     let main = main
-        .push(view_tools(app))
-        .push(view_workloads(app, room))
+        .push(column![view_tools(app), view_workloads(app, width)].spacing(GAP))
         .push(past::view_hosts(app));
-    let side = column![view_cluster(app), ui.line(), view_pools(app)].spacing(20);
-    let content: View<'_> = if has_side {
-        row![main.width(Length::Fill), container(side).width(SIDE)]
-            .spacing(2.0 * GAP)
-            .into()
-    } else {
-        column![main, side].spacing(GAP).into()
-    };
-    column![head, ui.page(content)].spacing(18).into()
+    column![head, ui.page(main)].spacing(18).into()
+}
+
+/// Figures of the same width and height beside each other.
+fn beside<'a>(figures: Vec<View<'a>>) -> View<'a> {
+    let figures = figures.into_iter();
+    let figures = figures.map(|figure| container(figure).width(Length::FillPortion(1)).into());
+    row(figures).spacing(GAP).height(FIGURE).into()
+}
+
+/// The whole cluster in a few numbers, each with what shows it.
+fn view_figures(app: &App, width: f32) -> View<'_> {
+    let mut figures = vec![view_processor(app), view_memory_used(app), view_pools(app)];
+    figures.extend(view_power(app));
+    if width >= IN_ONE_LINE || figures.len() < 3 {
+        return beside(figures);
+    }
+    let mut lines: Vec<View<'_>> = Vec::new();
+    let mut figures = figures.into_iter();
+    while let Some(first) = figures.next() {
+        let pair: Vec<View<'_>> = std::iter::once(first).chain(figures.next()).collect();
+        lines.push(beside(pair));
+    }
+    column(lines).spacing(GAP).into()
 }
 
 /// The page says how things are before it shows them.
@@ -1065,22 +1076,11 @@ fn forecast(ui: Ui<'_>, pool: &StoragePoolStatus) -> Option<(String, bool)> {
     Some((words, days <= SOON))
 }
 
-/// The whole cluster: how busy it is, and how that has changed lately.
-fn view_cluster(app: &App) -> View<'_> {
+/// How busy the hosts are, and how that has changed lately.
+fn view_processor(app: &App) -> View<'_> {
     let ui = app.ui();
     let tokens = ui.tokens;
-    let line = |name: String, value: String, about: String, is_high: bool| {
-        let color = if is_high { tokens.warn } else { tokens.text };
-        row![
-            ui.small(name).width(72),
-            ui.name(value).color(color),
-            ui.small(about),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-    };
     let nodes = app.data.nodes();
-    let history = || app.data.live.history.iter();
     let cpu = nodes.iter().map(|node| node.cpu_usage_pct).sum::<f32>();
     let cpu = cpu / nodes.len().max(1) as f32;
     let hosts = app.data.cluster.value.as_ref();
@@ -1092,69 +1092,124 @@ fn view_cluster(app: &App) -> View<'_> {
         String::new()
     };
     let about = joined([&say!(ui, "nodes-count", count = hosts.len()), &asleep]);
+    let history = app.data.live.history.iter();
+    let trend = chart::trend(tokens.cpu, history.map(|sample| sample.cpu_pct).collect());
     let is_high = tokens.is_high(cpu / 100.0);
-    let cpu = column![
-        line(say!(ui, "processor"), ui.percent(cpu), about, is_high),
-        chart::trend(tokens.cpu, history().map(|sample| sample.cpu_pct).collect()),
-    ];
+    let name = say!(ui, "processor");
+    ui.figure(name, about, ui.percent(cpu), is_high, trend)
+        .into()
+}
+
+fn view_memory_used(app: &App) -> View<'_> {
+    let ui = app.ui();
+    let tokens = ui.tokens;
+    let nodes = app.data.nodes();
     let used: u64 = nodes.iter().map(|node| node.memory_used_mib).sum();
     let whole: u64 = nodes.iter().map(|node| node.memory_total_mib).sum();
     let taken = share(used as f64, whole as f64);
     let amount = of_mebibytes(ui, used, whole);
     let about = ui.percent(taken * 100.0);
-    let memory = column![
-        line(say!(ui, "memory"), amount, about, tokens.is_high(taken)),
-        chart::trend(
-            tokens.memory,
-            history().map(|sample| sample.memory_pct).collect(),
-        ),
-    ];
-    let mut parts = column![
-        ui.title(say!(ui, "cluster")),
-        cpu.spacing(8),
-        memory.spacing(8)
-    ];
-    let watts: f32 = hosts.iter().filter_map(|node| node.watts).sum();
-    if watts > 0.0 {
-        let watts = format!("{watts:.0} W");
-        parts = parts.push(line(say!(ui, "power"), watts, String::new(), false));
-    }
-    parts.spacing(16).into()
+    let history = app.data.live.history.iter();
+    let history = history.map(|sample| sample.memory_pct).collect();
+    let trend = chart::trend(tokens.memory, history);
+    let is_high = tokens.is_high(taken);
+    ui.figure(say!(ui, "memory"), about, amount, is_high, trend)
+        .into()
+}
+
+/// The most that fit below the number.
+const MAX_BARS: usize = 3;
+
+/// A name, and a bar that says how much of it is used.
+fn view_bars<'a>(ui: Ui<'a>, bars: Vec<(&'a str, f32, String, bool)>) -> View<'a> {
+    let names = bars.iter().map(|(name, ..)| name);
+    let widest = names.map(|name| crate::ui::width_of(name, 13.0, theme::TEXT));
+    let widest = widest.fold(0.0, f32::max).min(96.0);
+    let bars = bars.into_iter().map(|(name, taken, amount, is_high)| {
+        let color = if is_high {
+            ui.tokens.warn
+        } else {
+            ui.tokens.secondary
+        };
+        let name = ui.small(name).color(ui.tokens.secondary);
+        let name = container(name.wrapping(text::Wrapping::None))
+            .width(widest)
+            .clip(true);
+        let amount = ui.small(amount).color(color);
+        row![
+            name,
+            ui.bar(taken, Length::Fill),
+            amount.wrapping(text::Wrapping::None),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into()
+    });
+    column(bars).spacing(9).into()
 }
 
 fn view_pools(app: &App) -> View<'_> {
     let ui = app.ui();
     let slot = &app.data.pools;
-    let pools = slot.all().iter().map(|pool| {
+    let online = || slot.all().iter().filter(|pool| pool.online);
+    let whole: u64 = online().map(|pool| pool.total_bytes).sum();
+    let free: u64 = online().map(|pool| pool.available_bytes).sum();
+    let used = whole.saturating_sub(free);
+    let mut is_soon = false;
+    let bars = slot.all().iter().take(MAX_BARS).map(|pool| {
         if !pool.online {
-            let state = ui.state(Tone::Err, say!(ui, "node-offline"));
-            return row![ui.name(pool.name.as_str()), space::horizontal(), state].into();
+            is_soon = true;
+            return (pool.name.as_str(), 0.0, say!(ui, "node-offline"), true);
         }
         let used = pool.total_bytes.saturating_sub(pool.available_bytes);
         let taken = share(used as f64, pool.total_bytes as f64);
-        let amount = format!("{} / {}", ui.bytes(used), ui.bytes(pool.total_bytes));
-        let amount = ui.body(amount).color(ui.tokens.load_words(taken));
-        let name = row![ui.name(pool.name.as_str()), space::horizontal(), amount];
-        let mut pool_lines = column![name, ui.bar(taken, Length::Fill)].spacing(7);
-        if let Some((words, is_soon)) = forecast(ui, pool) {
-            let color = if is_soon {
-                ui.tokens.warn
-            } else {
-                ui.tokens.muted
-            };
-            pool_lines = pool_lines.push(ui.small(words).color(color));
-        }
-        pool_lines.into()
+        let soon = forecast(ui, pool).is_some_and(|(_, is_soon)| is_soon);
+        is_soon |= soon;
+        (pool.name.as_str(), taken, ui.percent(taken * 100.0), soon)
     });
+    let bars: Vec<_> = bars.collect();
     let content: View<'_> = match (&slot.error, slot.all().is_empty()) {
         (Some(error), true) => ui.small(error.as_str()).into(),
         (None, true) if slot.value.is_none() => ui.small(say!(ui, "loading")).into(),
         (None, true) => ui.small(say!(ui, "pools-empty")).into(),
-        _ => column(pools).spacing(16).into(),
+        _ => view_bars(ui, bars),
     };
-    column![ui.title(say!(ui, "storage-pools")), content]
-        .spacing(14)
-        .into()
+    let amount = if whole > 0 {
+        format!("{} / {}", ui.bytes(used), ui.bytes(whole))
+    } else {
+        "–".to_owned()
+    };
+    let about = say!(ui, "pools-count", count = slot.all().len());
+    let name = say!(ui, "storage");
+    ui.figure(name, about, amount, is_soon, content).into()
+}
+
+/// What the hosts draw from the wall, if any of them can tell.
+fn view_power(app: &App) -> Option<View<'_>> {
+    let ui = app.ui();
+    let hosts = app.data.cluster.value.as_ref();
+    let hosts = hosts.map_or(&[][..], |cluster| cluster.nodes.as_slice());
+    let known = || {
+        let known = hosts.iter();
+        known.filter_map(|node| Some((node.node.name.as_str(), node.watts?)))
+    };
+    let all: f32 = known().map(|(_, watts)| watts).sum();
+    if all <= 0.0 {
+        return None;
+    }
+    let most = known().map(|(_, watts)| watts).fold(0.0, f32::max);
+    let bars = known().take(MAX_BARS).map(|(name, watts)| {
+        let taken = share(f64::from(watts), f64::from(most));
+        // A bar that is full here is not a warning.
+        (name, taken * 0.84, format!("{watts:.0} W"), false)
+    });
+    let content = view_bars(ui, bars.collect());
+    let about = say!(ui, "hosts-count", count = known().count());
+    let amount = format!("{all:.0} W");
+    Some(
+        ui.figure(say!(ui, "power"), about, amount, false, content)
+            .into(),
+    )
 }
 
 /// Moves everything away from a host, or lets it take part again.

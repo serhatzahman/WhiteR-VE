@@ -41,8 +41,14 @@ pub fn view(app: &App) -> View<'_> {
         Section::Traffic => view_traffic(app),
         Section::Assistants => view_assistants(app),
     };
+    let verdict = say!(
+        ui,
+        "network-verdict",
+        networks = app.data.networks.all().len(),
+        services = app.data.routes.all().len()
+    );
     column![
-        page_head(app, say!(ui, "tab-network"), None, Vec::new()),
+        page_head(app, verdict, None, Vec::new()),
         ui.tabs(sections.into()),
         ui.page(content),
     ]

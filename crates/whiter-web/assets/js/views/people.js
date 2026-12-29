@@ -1,7 +1,7 @@
 // Who may sign in, and how.
 
 import { call, session } from '../api.js';
-import { button, h, heading, list, menu, row } from '../dom.js';
+import { button, h, heading, list, menu, rowOf } from '../dom.js';
 import { parts } from '../form.js';
 import { t } from '../i18n.js';
 import { data } from '../store.js';
@@ -78,7 +78,7 @@ function userRow(user) {
   const [tone, state] = user.disabled ? ['muted', t('disabled')] : user.must_change_password ? ['warn', t('user-must-change')] : ['ok', t('active')];
   const isOwn = user.username === session.current.user.username;
   const links = (data.ssoLinks ?? []).filter((link) => link.username === user.username);
-  return row(titled(tone, user.username, state), [
+  return rowOf(h('span', { class: 'sq round', 'aria-hidden': 'true' }, user.username.slice(0, 1).toUpperCase()), titled(tone, user.username, state), [
     [t(ROLES[user.role]), projects, user.mfa_enabled && t('user-has-factor'), links.length > 0 && data.sso?.settings?.name].filter(Boolean).join(', '),
   ], !isOwn && button(t('edit'), () => edit(user)),
   !isOwn && menu(`${t('web-more')}: ${user.username}`, () => [
@@ -133,7 +133,7 @@ function signIn() {
   ];
   return [
     heading(t('sso')),
-    h('div', { class: 'line-list' }, row(titled(known ? 'ok' : 'muted', known?.name ?? t('sso-providers'), t(known ? 'web-active' : 'web-inactive')), about ?? t('sso-about'),
+    h('div', { class: 'line-list' }, rowOf('key-round', titled(known ? 'ok' : 'muted', known?.name ?? t('sso-providers'), t(known ? 'web-active' : 'web-inactive')), about ?? t('sso-about'),
       button(t(known ? 'edit' : 'tailnet-join'), setUpSso),
       known && button(t('remove'), () => drop(known.name, ['auth', 'sso', 'settings'], ['sso'], t('sso-remove-note')), { kind: 'btn btn-ghost' }))),
   ];

@@ -10,7 +10,7 @@
 cargo run --release -p whiter-desktop
 ```
 
-- **Overview**: a sentence that says how many workloads run and how many things wait for you, the list of what waits with the place where it is dealt with, and one panel per host with a map of its memory and a table of its workloads. Workloads are searched and filtered by kind and [tag](Containers-and-Stacks.md#tags-and-notes). The cluster and the storage pools are at the right, and the page of a workload shows its load right now or in the last hour, day, week, month, or year. What happens in the cluster is shown at once, without asking for it again and again.
+- **Overview**: a sentence that says how many workloads run and how many things wait for you, a chart each for processor, memory, storage, and power, the list of what waits with the place where it is dealt with, the workloads, and a map of the memory of every host. Workloads are searched and filtered by kind and [tag](Containers-and-Stacks.md#tags-and-notes). The page of a workload shows its load right now or in the last hour, day, week, month, or year. What happens in the cluster is shown at once, without asking for it again and again.
 - **Select** starts, stops, backs up, or tags several workloads at once. This happens one after the other, so the program has to stay open until it is done.
 - A workload has a page of its own with its devices, [graphs, snapshots](Snapshots-and-Graphs.md), backups, and the audit log. `Ctrl+K` opens it from anywhere.
 - **Topology**: one row for each network and one column for each host, with tunnels and network cards at the left. A workload sits where the line of its network crosses its host. Choose something to see only its path. A running VM that is dropped on another host moves there.

@@ -261,9 +261,9 @@
     <string name="cluster_forget">Forget this cluster</string>
     <string name="appearance">Appearance</string>
     <string name="theme">Theme</string>
-    <string name="theme_dark">Pure black</string>
-    <string name="theme_light">Pure white</string>
-    <string name="theme_system">Like the system</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_system">Follow the device</string>
     <string name="accent">Accent color</string>
     <string name="accent_platinum">Platinum</string>
     <string name="accent_silver">Silver</string>
@@ -400,6 +400,16 @@
     <string name="job_restore_snapshot">Take %1$s back to %2$s</string>
     <string name="job_delete_snapshot">Delete snapshot %2$s of %1$s</string>
     <string name="tab_apps">Apps</string>
+    <plurals name="apps_verdict">
+        <item quantity="one">%1$d application is installed</item>
+        <item quantity="other">%1$d applications are installed</item>
+    </plurals>
+    <string name="apps_verdict_none">No application is installed yet</string>
+    <string name="apps_verdict_current">All are up to date</string>
+    <plurals name="apps_verdict_updates">
+        <item quantity="one">%1$d update is waiting</item>
+        <item quantity="other">%1$d updates are waiting</item>
+    </plurals>
     <string name="apps_store">Store</string>
     <string name="apps_installed">Installed</string>
     <string name="apps_open">Open</string>
@@ -443,6 +453,18 @@
     <string name="release_note">The workload is switched off. It gets its network back when you start it again, so make sure first that nothing in it is still wrong.</string>
     <string name="topology">Topology</string>
     <string name="topology_hint">Choose a workload, a network, or a host to see how it is connected</string>
+    <plurals name="count_workloads">
+        <item quantity="one">%1$d workload</item>
+        <item quantity="other">%1$d workloads</item>
+    </plurals>
+    <plurals name="count_hosts">
+        <item quantity="one">%1$d host</item>
+        <item quantity="other">%1$d hosts</item>
+    </plurals>
+    <plurals name="count_networks">
+        <item quantity="one">%1$d network</item>
+        <item quantity="other">%1$d networks</item>
+    </plurals>
     <string name="map_through_host">Through the host</string>
     <string name="map_more">Show more: %1$d</string>
     <string name="map_devices">Devices: %1$d</string>

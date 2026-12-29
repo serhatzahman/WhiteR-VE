@@ -58,7 +58,7 @@ private fun TokenEntry(model: AppModel, session: Session, token: AccessToken) {
     Entry(
         token.name,
         detail = stringResource(R.string.token_until, "${token.username}, ${nameOfScope(token.scope)}", formatTime(token.expiresUtc)),
-        left = { Symbol(R.drawable.ic_key_round) },
+        left = { Sign(R.drawable.ic_key_round) },
     ) { Tool(R.drawable.ic_trash_2, "${stringResource(R.string.token_revoke)}: ${token.name}") { isAsking = true } }
     if (isAsking) {
         val title = stringResource(R.string.job_revoke, token.name)

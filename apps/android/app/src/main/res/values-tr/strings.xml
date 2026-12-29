@@ -251,9 +251,9 @@
     <string name="cluster_forget">Bu kümeyi unut</string>
     <string name="appearance">Görünüm</string>
     <string name="theme">Tema</string>
-    <string name="theme_dark">Saf siyah</string>
-    <string name="theme_light">Saf beyaz</string>
-    <string name="theme_system">Sistemle aynı</string>
+    <string name="theme_dark">Koyu</string>
+    <string name="theme_light">Açık</string>
+    <string name="theme_system">Cihaza uy</string>
     <string name="accent">Vurgu rengi</string>
     <string name="accent_platinum">Platin</string>
     <string name="accent_silver">Gümüş</string>
@@ -390,6 +390,16 @@
     <string name="job_restore_snapshot">%1$s: %2$s anına dön</string>
     <string name="job_delete_snapshot">%1$s: %2$s anlık görüntüsünü sil</string>
     <string name="tab_apps">Uygulamalar</string>
+    <plurals name="apps_verdict">
+        <item quantity="one">%1$d uygulama kurulu</item>
+        <item quantity="other">%1$d uygulama kurulu</item>
+    </plurals>
+    <string name="apps_verdict_none">Henüz uygulama kurulmadı</string>
+    <string name="apps_verdict_current">Hepsi güncel</string>
+    <plurals name="apps_verdict_updates">
+        <item quantity="one">%1$d güncelleme var</item>
+        <item quantity="other">%1$d güncelleme var</item>
+    </plurals>
     <string name="apps_store">Mağaza</string>
     <string name="apps_installed">Kurulu olanlar</string>
     <string name="apps_open">Aç</string>
@@ -433,6 +443,18 @@
     <string name="release_note">İş yükü kapanır. Yeniden başlattığınızda ağ bağlantısı geri gelir, bu yüzden önce temiz olduğundan emin olun.</string>
     <string name="topology">Topoloji</string>
     <string name="topology_hint">Yolunu görmek için bir iş yükü, ağ veya sunucu seçin</string>
+    <plurals name="count_workloads">
+        <item quantity="one">%1$d iş yükü</item>
+        <item quantity="other">%1$d iş yükü</item>
+    </plurals>
+    <plurals name="count_hosts">
+        <item quantity="one">%1$d sunucu</item>
+        <item quantity="other">%1$d sunucu</item>
+    </plurals>
+    <plurals name="count_networks">
+        <item quantity="one">%1$d ağ</item>
+        <item quantity="other">%1$d ağ</item>
+    </plurals>
     <string name="map_through_host">Sunucu üzerinden</string>
     <string name="map_more">%1$d iş yükü daha</string>
     <string name="map_devices">Cihaz: %1$d</string>

@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,7 +88,7 @@ fun AppsTab(model: AppModel, session: Session) {
     val installed = session.installed.value.orEmpty()
     val shown = apps.filter { category == null || it.kind == category }
     Refreshed(session, setOf(Topic.APPS, Topic.INSTALLED, Topic.APP_UPDATES, Topic.WORKLOADS)) {
-        item(key = "head") { PageHead(stringResource(R.string.tab_apps)) }
+        item(key = "head") { Verdict(session, installed) }
         if (installed.isNotEmpty()) {
             item(key = "installed") {
                 Card(title = stringResource(R.string.apps_installed)) {
@@ -111,6 +112,22 @@ fun AppsTab(model: AppModel, session: Session) {
             }
         }
     }
+}
+
+/** The page says what goes on in place of its name. */
+@Composable
+private fun Verdict(session: Session, installed: List<StoreInstallation>) {
+    if (installed.isEmpty()) {
+        PageHead(stringResource(if (session.installed.value == null) R.string.tab_apps else R.string.apps_verdict_none))
+        return
+    }
+    val updates = session.appUpdates.value.orEmpty().count { update -> installed.any { it.vmid == update.vmid } }
+    val about = if (updates == 0) {
+        stringResource(R.string.apps_verdict_current)
+    } else {
+        pluralStringResource(R.plurals.apps_verdict_updates, updates, updates)
+    }
+    PageHead(pluralStringResource(R.plurals.apps_verdict, installed.size, installed.size), about)
 }
 
 @Composable

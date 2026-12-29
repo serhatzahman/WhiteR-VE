@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,6 +86,8 @@ fun OverviewTab(model: AppModel, session: Session) {
     val approvals = session.approvals.value.orEmpty()
     Refreshed(session, Topic.OVERVIEW + Topic.APP_UPDATES) {
         item(key = "head") { Verdict(session, approvals.size + waits.size) }
+        // The graphs come before the lists: they say how it goes before anyone reads a line.
+        if (text.isEmpty() && hosts.isNotEmpty()) item(key = "figures") { Figures(session, hosts) }
         // Whoever looks for something does not want to scroll to it.
         if (text.isEmpty() && (approvals.isNotEmpty() || waits.isNotEmpty())) {
             item(key = "waiting") { WaitingList(model, session, approvals, waits) }
@@ -100,7 +101,6 @@ fun OverviewTab(model: AppModel, session: Session) {
             }
         }
         if (text.isEmpty()) {
-            if (hosts.isNotEmpty()) item(key = "cluster") { ClusterCard(session, hosts) }
             item(key = "pools") { PoolsCard(session) }
             if (session.isAdmin) {
                 item(key = "past") {
@@ -206,7 +206,7 @@ private fun WaitingList(model: AppModel, session: Session, approvals: List<Appro
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Symbol(wait.icon, Modifier.padding(top = 1.dp), wait.color)
+            Sign(wait.icon, tint = wait.color)
             Column(Modifier.weight(1f)) {
                 Text(wait.title, style = MaterialTheme.typography.titleSmall)
                 wait.about?.let { Muted(it) }
@@ -225,7 +225,7 @@ private fun ApprovalEntry(model: AppModel, session: Session, approval: Approval,
     val action = LocalResources.current.askedAction(approval.action)
     val target = session.workloads.value.orEmpty().find { it.id in approval.target }?.label ?: approval.target
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Symbol(R.drawable.ic_shield_alert, Modifier.padding(top = 1.dp), WhiteR.colors.warn)
+        Sign(R.drawable.ic_shield_alert, tint = WhiteR.colors.warn)
         Column(Modifier.weight(1f)) {
             Text("$action: $target", style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Muted("${stringResource(R.string.approval_waits)}, ${stringResource(R.string.approval_by, approval.requestedBy, approval.project)}")
@@ -355,12 +355,12 @@ private fun MemoryMap(session: Session, host: Host, workloads: List<WorkloadItem
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         blocks.forEach { (one, amount) ->
-            Block(amount.toFloat() / whole, colors.metal) {
+            Block(amount.toFloat() / whole, colors.accent) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BlockText(one.name, colors.onMetal, FontWeight.SemiBold)
-                    BlockText(formatBytes(amount), colors.onMetal.copy(alpha = 0.7f), FontWeight.Medium)
+                    BlockText(one.name, colors.onAccent, FontWeight.SemiBold)
+                    BlockText(formatBytes(amount), colors.onAccent.copy(alpha = 0.7f), FontWeight.Medium)
                 }
-                BlockText(one.name, colors.onMetal, FontWeight.SemiBold)
+                BlockText(one.name, colors.onAccent, FontWeight.SemiBold)
             }
         }
         if (rest > 0) {
@@ -443,43 +443,38 @@ private fun WorkloadRow(model: AppModel, session: Session, workload: WorkloadIte
     WorkloadMenu(model, session, workload, isShort = false)
 }
 
-/** The whole cluster, with how its load was a moment ago. */
+/** How the cluster does at this moment, as two small graphs side by side. */
 @Composable
-private fun ClusterCard(session: Session, hosts: List<Host>) {
-    val colors = WhiteR.colors
+private fun Figures(session: Session, hosts: List<Host>) {
     val locale = LocalConfiguration.current.locales[0]
     val online = hosts.filter { it.online }
     val watts = hosts.mapNotNull { it.watts }.takeIf { it.isNotEmpty() }?.sum()
-    Card(
-        title = session.state.value?.name ?: session.saved.name,
-        right = { Muted(listOfNotNull(stringResource(R.string.hosts_count, online.size), watts?.let { "%.0f W".format(locale, it) }).joinToString()) },
-    ) {
-        val cpu = online.takeIf { it.isNotEmpty() }?.map { it.cpuPct }?.average()?.toFloat()
-        Trend(stringResource(R.string.kpi_cpu), cpu?.let { formatPercent(it) }, null, session.cpuHistory, colors.cpu)
-        Line(Modifier.padding(vertical = 12.dp))
-        val used = online.sumOf { it.memoryUsed.toLong() }
-        val total = online.sumOf { it.memoryTotal.toLong() }
-        val share = if (total > 0) formatPercent(used * 100f / total) else null
-        Trend(stringResource(R.string.memory), share, "${formatBytes(used)} / ${formatBytes(total)}", session.memoryHistory, colors.memory)
+    val cpu = online.takeIf { it.isNotEmpty() }?.map { it.cpuPct }?.average()?.toFloat()
+    val used = online.sumOf { it.memoryUsed.toLong() }
+    val total = online.sumOf { it.memoryTotal.toLong() }
+    val share = if (total > 0) formatPercent(used * 100f / total) else null
+    val count = listOfNotNull(stringResource(R.string.hosts_count, online.size), watts?.let { "%.0f W".format(locale, it) }).joinToString()
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Figure(stringResource(R.string.kpi_cpu), cpu?.let { formatPercent(it) }, count, session.cpuHistory, Modifier.weight(1f))
+        Figure(stringResource(R.string.memory), share, "${formatBytes(used)} / ${formatBytes(total)}", session.memoryHistory, Modifier.weight(1f))
     }
 }
 
 /** A number with its name, and how it was a moment ago. */
 @Composable
-private fun Trend(name: String, value: String?, about: String?, values: List<Float>, color: Color) = Column(
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun Figure(name: String, value: String?, about: String, values: List<Float>, modifier: Modifier) = Card(
+    modifier,
+    padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(name, Modifier.width(84.dp), WhiteR.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        Number(value ?: "\u2013", style = MaterialTheme.typography.titleMedium)
-        about?.let { Muted(it, lines = 1) }
-    }
-    Spark(values, color)
+    Text(name, color = WhiteR.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+    Number(value ?: "\u2013", style = MaterialTheme.typography.titleLarge)
+    Muted(about, lines = 1)
+    Spark(values, WhiteR.colors.accent, Modifier.padding(top = 8.dp))
 }
 
 /** The number itself is above it. */
 @Composable
-private fun Spark(values: List<Float>, color: Color) = Canvas(Modifier.fillMaxWidth().height(40.dp).clearAndSetSemantics {}) {
+private fun Spark(values: List<Float>, color: Color, modifier: Modifier) = Canvas(modifier.fillMaxWidth().height(40.dp).clearAndSetSemantics {}) {
     if (values.size < 2) return@Canvas
     val highest = values.max()
     val lowest = values.min()

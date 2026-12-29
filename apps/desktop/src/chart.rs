@@ -101,7 +101,7 @@ struct Spark {
 /// A small line without a scale, which only shows the direction.
 pub fn trend<'a>(color: Color, values: Vec<f32>) -> View<'a> {
     let spark = Canvas::new(Spark { color, values });
-    spark.width(Length::Fill).height(44).into()
+    spark.width(Length::Fill).height(64).into()
 }
 
 impl canvas::Program<Message> for Spark {
@@ -126,13 +126,15 @@ impl canvas::Program<Message> for Spark {
         // Small changes stay small, because the line covers at least a tenth of the values.
         let span = (highest - lowest).max(highest * 0.1).max(1.0);
         let middle = f32::midpoint(lowest, highest);
-        let step = width / (self.values.len() - 1) as f32;
+        // The last point is a whole circle.
+        let step = (width - 5.0) / (self.values.len() - 1) as f32;
         let place = |(index, value): (usize, &f32)| {
-            let y = 20.0 - (value - middle) / span * 28.0;
-            Point::new(step * index as f32, y)
+            let y = height * 0.42 - (value - middle) / span * height * 0.5;
+            Point::new(step * index as f32, y.clamp(5.0, height - 5.0))
         };
         let points = || self.values.iter().enumerate().map(place);
         let area = Path::new(|path| {
+            let width = width - 5.0;
             path.move_to(Point::new(0.0, height - CORNER));
             points().for_each(|point| path.line_to(point));
             path.line_to(Point::new(width, height - CORNER));
@@ -151,8 +153,11 @@ impl canvas::Program<Message> for Spark {
                 }
             });
         });
-        frame.fill(&area, faded(self.color, 0.14));
+        frame.fill(&area, faded(self.color, 0.1));
         frame.stroke(&line, stroke(self.color));
+        if let Some(last) = points().next_back() {
+            frame.fill(&Path::circle(last, 4.0), self.color);
+        }
         vec![frame.into_geometry()]
     }
 }

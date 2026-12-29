@@ -49,7 +49,7 @@ export function waiting() {
     const days = pool.forecast?.full_in_days;
     const storage = [linkTo(t('web-tab-storage'), 'storage')];
     if (!pool.online) found.push({ key: `pool ${pool.name}`, tone: 'err', symbol: 'hard-drive', title: t('wait-pool-lost', { name: pool.name }), detail: t('wait-pool-lost-about'), actions: storage });
-    else if (days <= SOON) found.push({ key: `pool ${pool.name}`, tone: 'warn', symbol: 'hard-drive', title: t(days < 1 ? 'wait-pool-today' : 'wait-pool-filling', { name: pool.name, days: Math.max(1, Math.round(days)) }), detail: t('wait-pool-used', { amount: ofBytes(pool.total_bytes - pool.available_bytes, pool.total_bytes) }), actions: storage });
+    else if (Number.isFinite(days) && days <= SOON) found.push({ key: `pool ${pool.name}`, tone: 'warn', symbol: 'hard-drive', title: t(days < 1 ? 'wait-pool-today' : 'wait-pool-filling', { name: pool.name, days: Math.max(1, Math.round(days)) }), detail: t('wait-pool-used', { amount: ofBytes(pool.total_bytes - pool.available_bytes, pool.total_bytes) }), actions: storage });
   }
   for (const known of data.appUpdates ?? []) {
     const one = workload(known.vmid);

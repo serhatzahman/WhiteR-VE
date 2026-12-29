@@ -1,4 +1,4 @@
-// The frame around all pages: where one is, what needs attention, and what runs in the cluster.
+// The frame around all pages: a bar at the top with the pages, what needs attention, and what runs in the cluster.
 
 import { session, uploads } from './api.js';
 import { button, closeMenu, dot, fill, h, icon, iconButton, menu, options, sync } from './dom.js';
@@ -38,7 +38,7 @@ export function brand(size = '') {
 
 /** Entries of a menu for the theme and the language. */
 const lookEntries = () => [
-  ...['dark', 'light'].map((theme) => ({ label: t(`theme-${theme}`), checked: look.theme === theme, run: () => { applyLook({ theme }); render(); } })),
+  ...['dark', 'light', 'system'].map((theme) => ({ label: t(`theme-${theme}`), checked: look.theme === theme, run: () => { applyLook({ theme }); render(); } })),
   '-',
   ...[['tr', 'Türkçe'], ['en', 'English']].map(([id, label]) => ({ label, checked: language === id, run: () => { setLanguage(id); render(); } })),
 ];
@@ -159,7 +159,11 @@ function showFrame() {
   if (shell.projectsSeen !== seen) {
     shell.projectsSeen = seen;
     if (scope.project && !projects.includes(scope.project)) scope.project = '';
-    for (const select of shell.projects) fill(select, options([['', t('all-projects')], ...projects.map((id) => [id, id])], scope.project));
+    for (const select of shell.projects) {
+      fill(select, options([['', t('all-projects')], ...projects.map((id) => [id, id])], scope.project));
+      // With one project there is nothing to choose.
+      select.hidden = projects.length < 2;
+    }
   }
   for (const select of shell.projects) if (select.value !== scope.project) select.value = scope.project;
 
@@ -193,7 +197,7 @@ function buildShell() {
   const { user } = session.current;
   const role = t({ admin: 'role-admin', operator: 'role-operator', read_only: 'role-read-only' }[user.role]);
 
-  const project = h('select', { class: 'select', 'aria-label': t('project'), onchange: () => {
+  const project = h('select', { class: 'select', 'aria-label': t('project'), hidden: true, onchange: () => {
     scope.project = project.value;
     changed();
   } });
@@ -234,10 +238,10 @@ function buildShell() {
     h('button', { type: 'button', class: 'btn skip', onclick: () => shell.main.querySelector('h1')?.focus() }, t('web-skip')),
     h('header', { class: 'top' },
       h('a', { class: 'top-home', href: address('overview'), 'aria-label': t('web-tab-overview') }, brand()),
-      project, shell.search, h('span', { class: 'grow' }), shell.tasks, shell.bell,
+      h('nav', { class: 'top-pages', 'aria-label': t('web-views') }, Object.keys(PAGES).map(item)),
+      h('span', { class: 'grow' }), project, shell.search, shell.tasks, shell.bell,
       session.canOperate && h('span', { class: 'only-phone' }, iconButton('plus', t('web-new-workload'), () => go(['create']), { kind: 'btn btn-main' })),
       account),
-    h('nav', { class: 'rail', 'aria-label': t('web-views') }, Object.keys(PAGES).map(item)),
     h('div', { class: 'page' }, shell.lost, shell.urgent, shell.main),
     h('nav', { class: 'bottom', 'aria-label': t('web-views') }, BOTTOM.map(item), more),
     feedback);

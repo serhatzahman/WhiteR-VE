@@ -10,7 +10,7 @@
 cargo run --release -p whiter-desktop
 ```
 
-- **Genel bakış**: kaç iş yükünün çalıştığını ve sizi kaç şeyin beklediğini söyleyen bir cümle, bekleyenlerin listesi ve her biri için gidilecek yer; her sunucu için bellek haritası ve iş yükü tablosu olan bir panel. İş yükleri aranır, türe ve [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) göre süzülür. Küme ve depolama havuzları sağdadır; bir iş yükünün sayfası canlı veya son saat, gün, hafta, ay, yıl için ölçümleri gösterir.
+- **Genel bakış**: kaç iş yükünün çalıştığını ve sizi kaç şeyin beklediğini söyleyen bir cümle; işlemci, bellek, depolama ve enerji için birer grafik; bekleyenlerin listesi ve her biri için gidilecek yer; iş yükleri ve her sunucunun bellek haritası. İş yükleri aranır, türe ve [etikete](Konteynerler-ve-Stackler.md#etiketler-ve-notlar) göre süzülür. Bir iş yükünün sayfası canlı veya son saat, gün, hafta, ay, yıl için ölçümleri gösterir.
 - **Seç** ile birkaç iş yükü birden başlatılır, durdurulur, yedeklenir veya etiketlenir. İşler sırayla yapılır, bitene kadar uygulama açık kalmalıdır.
 - Her iş yükünün kendi sayfası vardır: aygıtlar, [grafikler, anlık görüntüler](Anlik-Goruntu-ve-Grafikler.md), yedekler ve denetim kaydı. `Ctrl+K` ile her yerden açılır.
 - **Topoloji**: her ağ için bir satır, her sunucu için bir sütun; tüneller ve ağ kartları soldadır. İş yükü, ağının çizgisiyle sunucusunun kesiştiği yerde durur. Bir şey seçilince yalnızca onun yolu görünür. Çalışan makine başka sunucuya sürüklenince oraya taşınır.

@@ -31,8 +31,8 @@ One to several hosts, each with a handful to some dozens of workloads. Workloads
 ## Brand Commitments
 
 - Name `WhiteR VE`, the rabbit emblem, and the wordmark with the subtitle `Virtual Environment`.
-- A pure black theme (`#000000`, `#0A0A0A`, `#141414`, no blue tint) and a pure white theme (`#FFFFFF`, with lines in neutral grey).
-- Seven accents to choose from: Platinum, Silver, Ice Blue, Emerald, Violet, Amber, Crimson.
+- Black, platinum, silver, and white: a dark theme on pure black (`#000000`, cards `#0C0C0D`) and a light theme on pure white, both with a black bar at the top and the metal of the logo on what can be done.
+- Seven accents to choose from, each a metal of three stops: Platinum, Silver, Ice Blue, Emerald, Violet, Amber, Crimson.
 - Lucide icons. No emojis.
 
 ## Evidence on Hand
@@ -41,7 +41,7 @@ Sample data of a made-up cluster is used for pictures and labeled as such. There
 
 ## Product Principles
 
-1. What runs, where it runs, and what is wrong come before everything else.
+1. Every page says in a sentence how things are. What runs, where it runs, and what is wrong come before everything else.
 2. A picture shows true proportions, or it is not drawn.
 3. What cannot be undone asks first and says what it costs.
 4. The same thing looks and is named the same in all three clients.

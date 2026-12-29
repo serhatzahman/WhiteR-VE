@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -108,6 +109,17 @@ private class Scene(
     fun isLit(key: Key) = lit == null || key in lit
 }
 
+/** The page says what is on the map in place of its name. */
+@Composable
+private fun verdict(survey: Survey): String {
+    if (survey.all.isEmpty() && survey.hosts.isEmpty()) return stringResource(R.string.topology)
+    return listOf(
+        pluralStringResource(R.plurals.count_workloads, survey.all.size, survey.all.size),
+        pluralStringResource(R.plurals.count_hosts, survey.hosts.size, survey.hosts.size),
+        pluralStringResource(R.plurals.count_networks, survey.networks.size, survey.networks.size),
+    ).joinToString()
+}
+
 /** Who is connected to whom: one lane for each network, with the hosts below it and their workloads. */
 @Composable
 fun TopologyPage(model: AppModel, session: Session) {
@@ -134,7 +146,7 @@ fun TopologyPage(model: AppModel, session: Session) {
     Column {
         Box(Modifier.weight(1f)) {
             Refreshed(session, Topic.MAP) {
-                item(key = "head") { PageHead(stringResource(R.string.topology), stringResource(R.string.topology_hint)) }
+                item(key = "head") { PageHead(verdict(survey), stringResource(R.string.topology_hint)) }
                 item(key = "search") {
                     Search(search) {
                         search = it

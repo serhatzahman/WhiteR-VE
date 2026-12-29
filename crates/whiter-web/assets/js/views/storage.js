@@ -2,14 +2,15 @@
 
 import { call, get, session, upload } from '../api.js';
 import { address } from '../app.js';
-import { chart } from '../chart.js';
-import { amount, button, h, heading, list, menu, row, segments, state } from '../dom.js';
+import { bars, chart } from '../chart.js';
+import { button, h, heading, icon, list, menu, meter, rowOf, segments, state } from '../dom.js';
 import { SOON, bytes, forecast } from '../format.js';
 import { t } from '../i18n.js';
-import { changed, data, load, nodes, scope, workload } from '../store.js';
+import { changed, data, inScope, load, nodes, scope, workload } from '../store.js';
 import { announce, ask, explain, operate } from '../work.js';
 import { projectOptions } from './create.js';
-import { drop, nothing, removal, tabbed, titled } from './tabbed.js';
+import { disksOf } from '../workload.js';
+import { counted, drop, nothing, removal, tabbed, titled } from './tabbed.js';
 
 // Pools
 
@@ -31,18 +32,34 @@ async function loadPast() {
 }
 
 function poolCard(pool) {
-  if (!pool.online) return h('section', { class: 'card' }, heading(pool.name, state(['err', t('node-offline')])));
+  const head = h('div', { class: 'pool-head' }, h('h3', null, pool.name), !pool.online && state(['err', t('node-offline')]), h('span', { class: 'detail' }, pool.kind));
+  if (!pool.online) return h('section', { class: 'pool', 'aria-label': pool.name }, head);
   const used = pool.total_bytes - pool.available_bytes;
-  const [words, tone] = forecast(pool);
+  const share = (used / pool.total_bytes) * 100;
+  const [words] = forecast(pool);
   const { full_in_days: days, bytes_per_day: change } = pool.forecast ?? {};
-  const isTight = days <= SOON || used / pool.total_bytes > 0.85;
-  const line = chart({ label: t('pool-stored'), show: bytes, most: pool.total_bytes, tone: 'disk' });
+  const isSoon = Number.isFinite(days) && days <= SOON;
+  const line = chart({ label: t('pool-stored'), show: bytes, most: pool.total_bytes, about: t(RANGES[range]) });
   const points = past.pools[pool.name];
   line.update(points ?? [], t(points ? 'history-empty' : 'loading'));
-  return h('section', { class: 'card', 'aria-label': pool.name },
-    h('dl', { class: 'amounts' }, amount(pool.name, `${bytes(used)} / ${bytes(pool.total_bytes)}`, (used / pool.total_bytes) * 100, { tone: isTight ? 'warn' : '' })),
-    h('p', { class: `forecast ${tone}` }, words, Number.isFinite(days) && h('span', { class: 'detail' }, t('forecast-rate', { size: bytes(change) }))),
-    line.element);
+  const [amount, unit] = bytes(used).split(' ');
+  const said = [words, Number.isFinite(days) && change > 0 && t('forecast-rate', { size: bytes(change) })].filter(Boolean).join('. ');
+  return h('section', { class: 'pool', 'aria-label': pool.name }, head,
+    h('p', { class: 'pool-size' }, amount, ' ', h('small', null, t('web-pool-of', { unit, total: bytes(pool.total_bytes) }))),
+    meter(share, isSoon || share > 85 ? 'warn' : ''),
+    line.element,
+    h('p', { class: `pool-foot ${isSoon ? 'warn' : pool.forecast ? 'ok' : ''}` }, icon(isSoon ? 'triangle-alert' : pool.forecast ? 'circle-check' : 'info'), h('span', null, said)));
+}
+
+/** The workloads whose disks are the largest. */
+function largest() {
+  const sized = inScope().filter((one) => !one.vm?.template)
+    .map((one) => [one, disksOf(one).reduce((sum, disk) => sum + (disk.size_gib ?? 0), 0)])
+    .filter(([, size]) => size > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (!sized.length) return null;
+  const [[, most]] = sized;
+  const entries = sized.map(([one, size]) => ({ name: one.name, href: address('workload', one.vmid), share: (size / most) * 100, value: bytes(size * GIB) }));
+  return [heading(counted(t('web-largest'), t('web-largest-about'))), h('div', { class: 'card pad' }, bars(t('web-largest'), entries))];
 }
 
 function pools() {
@@ -58,10 +75,21 @@ function pools() {
     changed();
   });
   return [
-    heading(t('storage-pools'), ranges),
-    h('p', { class: 'note' }, t('pools-note')),
-    known.length ? h('div', { class: 'columns' }, known.map(poolCard)) : h('p', { class: 'empty' }, nothing('pools', 'pools-empty')),
+    heading(counted(t('storage-pools'), known.length > 0 && t('web-pools-count', { count: known.length })), ranges),
+    known.length ? h('div', { class: 'columns' }, known.map(poolCard)) : h('div', { class: 'line-list' }, h('p', { class: 'empty' }, nothing('pools', 'pools-empty'))),
+    largest(),
   ];
+}
+
+function verdict() {
+  const known = (data.pools ?? []).filter((pool) => pool.online);
+  if (!known.length) return [t('web-tab-storage')];
+  const total = known.reduce((sum, pool) => sum + pool.total_bytes, 0);
+  const free = known.reduce((sum, pool) => sum + pool.available_bytes, 0);
+  const lost = (data.pools ?? []).filter((pool) => !pool.online).map((pool) => pool.name);
+  const [soon] = known.filter((pool) => Number.isFinite(pool.forecast?.full_in_days) && pool.forecast.full_in_days <= SOON).sort((a, b) => a.forecast.full_in_days - b.forecast.full_in_days);
+  const about = lost.length ? t('web-pools-lost', { names: lost.join(', ') }) : soon ? t('web-pool-fills', { name: soon.name, days: Math.max(1, soon.forecast.full_in_days) }) : t('web-pools-fine');
+  return [t('web-storage-verdict', { used: bytes(total - free), total: bytes(total) }), about];
 }
 
 // Files
@@ -108,18 +136,23 @@ function add() {
   }));
 }
 
+const FILE_SYMBOLS = { image: 'hard-drive', iso: 'download', container_template: 'container', container_image: 'layers' };
+
 function files() {
   const stored = (data.library ?? []).filter((file) => KINDS[file.kind]);
   const names = new Set(stored.map((file) => file.name));
   const offers = (data.catalog ?? []).filter((entry) => !names.has(entry.file_name));
   const download = (entry) => operate(t('job-download', { name: entry.name }), () => call('POST', ['catalog', entry.id, 'download']), { topics: ['library'] });
+  const size = (value) => value > 0 && h('span', { class: 'figure' }, bytes(value));
   return [
-    heading(t('in-library'), session.isAdmin && button(t('upload'), add, { symbol: 'upload' })),
+    heading(counted(t('web-files'), stored.length > 0 && t('web-files-count', { count: stored.length })), session.isAdmin && button(t('upload'), add, { symbol: 'upload' })),
     h('p', { class: 'note' }, t('web-files-note')),
-    list(stored.map((file) => row(file.name, [[t(KINDS[file.kind]), file.size_bytes && bytes(file.size_bytes)].filter(Boolean).join(', ')], session.isAdmin && removal(file.name, ['library', file.kind, file.name], ['library']))), nothing('library', 'library-empty')),
-    heading(t('catalog')),
-    h('p', { class: 'note' }, t('catalog-hint')),
-    list(offers.map((entry) => row(`${entry.name} ${entry.version}`, [`${t(KINDS[entry.kind] ?? 'file')}, ${bytes(entry.size_bytes)}`], session.isAdmin && button(t('download'), () => download(entry)))), nothing('catalog', 'web-catalog-done')),
+    list(stored.map((file) => rowOf(FILE_SYMBOLS[file.kind], file.name, t(KINDS[file.kind]), size(file.size_bytes), session.isAdmin && removal(file.name, ['library', file.kind, file.name], ['library']))), nothing('library', 'library-empty')),
+    offers.length > 0 && [
+      heading(t('catalog')),
+      h('p', { class: 'note' }, t('catalog-hint')),
+      list(offers.map((entry) => rowOf('download', `${entry.name} ${entry.version}`, t(KINDS[entry.kind] ?? 'file'), size(entry.size_bytes), session.isAdmin && button(t('download'), () => download(entry)))), ''),
+    ],
   ];
 }
 
@@ -184,7 +217,7 @@ function shareRow(share) {
   const users = share.used_by.map((vmid) => workload(vmid)).filter(Boolean);
   const links = users.flatMap((one, at) => [at > 0 && ', ', h('a', { href: address('workload', one.vmid) }, one.name)]);
   const people = share.accounts.length ? `${share.accounts.join(', ')}${share.read_only ? ` (${t('role-read-only')})` : ''}` : t('share-no-accounts');
-  return row(titled(share.accounts.length ? 'ok' : 'muted', share.name, t(share.accounts.length ? 'share-is-drive' : 'share-internal')), [
+  return rowOf('folder', titled(share.accounts.length ? 'ok' : 'muted', share.name, t(share.accounts.length ? 'share-is-drive' : 'share-internal')), [
     [share.path, share.project_id, nodes().length > 1 && share.node].filter(Boolean).join(', '),
     share.accounts.length > 0 && h('div', { class: 'detail' }, h('span', { class: 'mono' }, driveOf(share)), `, ${people}`),
     links.length > 0 && h('div', { class: 'detail' }, `${t('share-used-by')}: `, links),
@@ -210,7 +243,7 @@ function setAccount(known) {
   });
 }
 
-const accountRow = (account) => row(account.name, nodes().length > 1 ? account.node : null,
+const accountRow = (account) => rowOf('users', account.name, nodes().length > 1 ? account.node : null,
   button(t('change-password'), () => setAccount(account)),
   removal(account.name, ['share-accounts', account.name], ['shareAccounts', 'shares'], t('share-account-remove-note'), { query: { node: account.node } }));
 
@@ -222,10 +255,10 @@ const PARTS = {
       load('pools');
       loadPast();
     },
-    extra: () => [range, past.range, Object.values(past.pools).map((points) => [points.length, points.at(-1)?.at])],
+    extra: () => [range, past.range, Object.values(past.pools).map((points) => [points.length, points.at(-1)?.at]), inScope().map((one) => [one.vmid, one.name, disksOf(one).map((disk) => disk.size_gib)])],
     show: pools,
   },
-  files: { label: 'library', topics: ['library', 'catalog'], show: files },
+  files: { label: 'web-files', topics: ['library', 'catalog'], show: files },
   shares: {
     label: 'shares',
     topics: ['shares', 'shareAccounts'],
@@ -233,7 +266,7 @@ const PARTS = {
     show: () => {
       const own = (data.shares ?? []).filter((share) => !scope.project || share.project_id === scope.project);
       return [
-        heading(t('shares'), session.isAdmin && button(t('add'), addShare, { symbol: 'plus' })),
+        heading(counted(t('shares'), own.length > 0 && t('web-shares-count', { count: own.length })), session.isAdmin && button(t('share-add'), addShare, { symbol: 'plus' })),
         h('p', { class: 'note' }, t('shares-note')),
         list(own.map(shareRow), nothing('shares', 'shares-empty')),
         session.isAdmin && [
@@ -245,4 +278,4 @@ const PARTS = {
   },
 };
 
-export default { ...tabbed('storage', 'web-tab-storage', PARTS), topics: ['pools', 'library', 'catalog', 'shares', 'shareAccounts'] };
+export default { ...tabbed('storage', 'web-tab-storage', PARTS, { verdict }), topics: ['pools', 'library', 'catalog', 'shares', 'shareAccounts'] };

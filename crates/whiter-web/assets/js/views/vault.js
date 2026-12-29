@@ -1,7 +1,7 @@
 // Passwords and keys that the server uses for people. Nobody can read them here.
 
 import { call, session } from '../api.js';
-import { button, h, heading, list, row } from '../dom.js';
+import { button, h, heading, list, rowOf } from '../dom.js';
 import { time } from '../format.js';
 import { t } from '../i18n.js';
 import { data, scope } from '../store.js';
@@ -48,7 +48,7 @@ export default {
   show: () => [
     heading(t('vault'), session.canOperate && button(t('add'), add, { symbol: 'plus' })),
     h('p', { class: 'note' }, t('vault-note')),
-    list((data.secrets ?? []).filter((secret) => !scope.project || secret.project_id === scope.project).map((secret) => row(secret.name,
+    list((data.secrets ?? []).filter((secret) => !scope.project || secret.project_id === scope.project).map((secret) => rowOf('lock', secret.name,
       [t(KINDS[secret.kind] ?? 'secret-kind'), secret.project_id, time(secret.created_utc)].join(', '),
       removal(secret.name, ['vault', secret.id], ['secrets'], t('secret-remove-note')))), nothing('secrets', 'secrets-empty')),
   ],
