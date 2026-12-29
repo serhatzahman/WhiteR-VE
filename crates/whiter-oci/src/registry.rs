@@ -102,11 +102,6 @@ impl RegistryClient {
         bearer: &Bearer,
         account: Option<Account<'_>>,
     ) -> CoreResult<Zeroizing<String>> {
-        #[derive(Deserialize)]
-        struct Answer {
-            #[serde(alias = "access_token")]
-            token: Zeroizing<String>,
-        }
         let mut request = self.http.get(bearer.realm.clone()).query(&bearer.query);
         if let Some(account) = account {
             request = request.basic_auth(account.username, Some(account.password));
@@ -126,10 +121,19 @@ impl RegistryClient {
                 return Err(failed(registry, "its answer is too long"));
             }
         }
-        let answer: Answer =
-            serde_json::from_slice(&content).map_err(|_| failed(registry, "there is no token"))?;
-        Ok(answer.token)
+        token_in(&content).ok_or_else(|| failed(registry, "there is no token"))
     }
+}
+
+/// The token in the answer of a token service. Docker Hub sends it under both names at once.
+fn token_in(content: &[u8]) -> Option<Zeroizing<String>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        token: Option<Zeroizing<String>>,
+        access_token: Option<Zeroizing<String>>,
+    }
+    let answer: Answer = serde_json::from_slice(content).ok()?;
+    answer.token.or(answer.access_token)
 }
 
 async fn send(registry: &str, request: RequestBuilder) -> CoreResult<Response> {
@@ -240,6 +244,17 @@ mod tests {
             assert_eq!(client.digest(&pinned, None).await?, None);
             Ok(())
         })
+    }
+
+    #[test]
+    fn tokens_are_found_under_both_names() {
+        let token = |content: &[u8]| token_in(content).map(|token| token.as_str().to_owned());
+        let twice = br#"{"token":"abc","access_token":"abc","expires_in":300}"#;
+        assert_eq!(token(twice).as_deref(), Some("abc"));
+        assert_eq!(token(br#"{"token":"x"}"#).as_deref(), Some("x"));
+        assert_eq!(token(br#"{"access_token":"y"}"#).as_deref(), Some("y"));
+        assert_eq!(token(br#"{"expires_in":300}"#), None);
+        assert_eq!(token(b"no"), None);
     }
 
     #[test]
