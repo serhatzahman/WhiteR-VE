@@ -291,10 +291,11 @@ impl AppState {
             self.hypervisor.adopt_workload(workload, &files).await?;
             self.refresh_firewall_or_log().await;
         }
-        self.receive(workload).await?;
+        let received = self.receive(workload).await;
         let Some(observed) = self.hypervisor.runtime_state(vmid).await? else {
-            return Ok(());
+            return self.nothing_known(workload, received);
         };
+        received?;
         if observed == workload.status {
             return self.adopt_tailscale_name(workload).await;
         }
@@ -309,6 +310,23 @@ impl AppState {
         }
         warn!(vmid, stored = ?workload.status, ?observed, "adopting observed workload state");
         workloads::adopt_status(self, workload, observed)
+    }
+
+    /// Settles a workload that the hypervisor knows nothing of. A host that cannot run its kind at
+    /// all, for example because hardware virtualization was switched off after the workload was
+    /// made, has none of them running. Saying "running" there sends its owner looking in the wrong
+    /// place, and a notice already says what the host lacks, so this is not repeated every time.
+    fn nothing_known(&self, workload: &Workload, received: CoreResult<()>) -> CoreResult<()> {
+        use WorkloadStatus::{Paused, Running, Starting, Stopping};
+        let Err(whiter_core::CoreError::Unsupported(reason)) = received else {
+            return received;
+        };
+        if !matches!(workload.status, Running | Paused | Starting | Stopping) {
+            return Ok(());
+        }
+        let vmid = workload.vmid;
+        warn!(vmid, stored = ?workload.status, %reason, "a workload cannot run on this host");
+        workloads::adopt_status(self, workload, WorkloadStatus::Stopped)
     }
 
     /// Stores the name a container got when it joined a tailnet.

@@ -6,7 +6,10 @@ use axum::http::{Method, StatusCode};
 use serde_json::Value;
 use tempfile::TempDir;
 use whiter_api::{AppState, seed_first_project};
-use whiter_core::{RedbStateStore, StateStore, VaultArgon2Params, VaultCipher, WebAccess};
+use whiter_core::{
+    RedbStateStore, StateStore, UnavailableBackend, VaultArgon2Params, VaultCipher, WebAccess,
+    WorkloadStatus,
+};
 use whiter_host::SimulatedHost;
 
 use crate::support::{
@@ -214,6 +217,31 @@ fn a_host_that_is_set_up_for_real_begins_with_one_neutral_project() -> TestResul
         assert_eq!(quotas.len(), 1);
         assert_eq!(quotas[0].project_id, "default");
         assert!(quotas[0].allowed_vlans.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_host_that_cannot_run_virtual_machines_does_not_call_them_running() -> TestResult {
+    run_async(async {
+        // The example virtual machine was running when hardware virtualization was switched off.
+        let mut state = AppState::bootstrap_in_memory(&test_config(false), &ADMIN)?;
+        state.hypervisor = Arc::new(UnavailableBackend::new("no hardware virtualization"));
+        let app = TestApp::with_state(state).await?;
+        let status = || -> Result<Option<WorkloadStatus>, TestError> {
+            let stored = app.state.store.get_workload(100)?;
+            Ok(stored.map(|workload| workload.status))
+        };
+        assert_eq!(status()?, Some(WorkloadStatus::Stopped));
+
+        // Looking again finds nothing to complain about, and starting says why it cannot.
+        app.state.refresh_workloads().await?;
+        assert_eq!(status()?, Some(WorkloadStatus::Stopped));
+        let start = "/api/v1/workloads/100/start";
+        let (code, body) = app.post(start, &app.admin).await?;
+        assert!(!code.is_success(), "{code} {body}");
+        assert!(text(&body, "error").contains("no hardware virtualization"));
+        assert_eq!(status()?, Some(WorkloadStatus::Stopped));
         Ok(())
     })
 }
