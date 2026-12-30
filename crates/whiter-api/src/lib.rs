@@ -401,7 +401,9 @@ pub fn seed_first_project(store: &dyn StateStore) -> Result<(), ApiError> {
             max_vcpus: 256,
             max_memory_mib: 1_048_576,
             max_storage_gib: 65_536,
-            allowed_vlans: Vec::new(),
+            // The network that the host itself is in counts as VLAN 1, and a project that may
+            // not use it cannot give a network card to anything.
+            allowed_vlans: vec![1],
         })?;
     }
     Ok(())

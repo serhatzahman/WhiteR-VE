@@ -14,6 +14,7 @@ use whiter_host::SimulatedHost;
 
 use crate::support::{
     ADMIN, TestApp, TestError, TestResult, has_event, json_obj, run_async, test_config, text,
+    vm_spec,
 };
 
 const PROJECT: &str = "prod-core";
@@ -216,7 +217,24 @@ fn a_host_that_is_set_up_for_real_begins_with_one_neutral_project() -> TestResul
         let quotas = store.list_project_quotas()?;
         assert_eq!(quotas.len(), 1);
         assert_eq!(quotas[0].project_id, "default");
-        assert!(quotas[0].allowed_vlans.is_empty());
+
+        // What is created first on a new host is something with a network card in the network
+        // of the host, so the project has to allow that.
+        fixture.app.state.store.put_project_quota(&quotas[0])?;
+        let mut first = vm_spec(210, "default", "first");
+        let card =
+            r#"{"devices": [{"type": "nic", "network": {"mode": "bridge", "bridge": "vmbr0"}}]}"#;
+        let entries = first.as_object_mut().ok_or("not an object")?;
+        entries.insert("vm".to_owned(), serde_json::from_str(card)?);
+        let created = fixture
+            .app
+            .call(Method::POST, "/api/v1/workloads", Some(first));
+        created.await?;
+        let stored = fixture.app.state.store.get_workload(210)?;
+        assert_eq!(
+            stored.map(|workload| workload.project_id),
+            Some("default".to_owned())
+        );
         Ok(())
     })
 }
