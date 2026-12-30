@@ -313,6 +313,7 @@ pub(crate) async fn list(
     let mut approvals = state.store.list_jit_approvals()?;
     approvals.retain(|approval| auth.can_access_project(&approval.project_id));
     for approval in &mut approvals {
+        approval.self_approval = state.allow_self_approve_breakglass;
         let open = matches!(
             approval.status,
             JitApprovalStatus::Pending | JitApprovalStatus::Approved
@@ -358,6 +359,7 @@ pub(crate) async fn create(
         approved_by: None,
         created_utc: now.to_rfc3339(),
         expires_utc: (now + Duration::seconds(ttl_secs)).to_rfc3339(),
+        self_approval: state.allow_self_approve_breakglass,
     };
     let scope = AuditScope::begin(&state, &auth, &approval.project_id, ACTION, &audit_target)?;
     let described = state.describe_target(&approval.target)?;

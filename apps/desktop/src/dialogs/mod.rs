@@ -140,11 +140,12 @@ impl Dialog {
                 Topic::Catalog,
                 Topic::Pools,
                 Topic::Networks,
+                Topic::Bridges,
             ],
             Self::InstallApp(_) => &[Topic::Apps, Topic::Pools, Topic::Shares],
             Self::Clone(..) => &[Topic::Installed],
             Self::Rescue(_) => &[Topic::Library, Topic::Catalog],
-            Self::Attach(_) => &[Topic::Pools, Topic::Networks],
+            Self::Attach(_) => &[Topic::Pools, Topic::Networks, Topic::Bridges],
             Self::MoveDisk(..) | Self::Benchmark(_) => &[Topic::Pools],
             Self::BackUp(_) | Self::BackUpMany(_) | Self::CopyRepository(_) | Self::Plan => {
                 &[Topic::Repositories]
@@ -410,18 +411,20 @@ impl<'a> Maker<'a> {
             .collect()
     }
 
-    /// Bridges that are known, before the two ways without one.
+    /// Bridges that are known, those of the host first, before the two ways without one.
     fn networks(&self) -> Vec<Choice> {
-        let mut all: Vec<Choice> = self
-            .app
-            .data
-            .networks
-            .all()
-            .iter()
-            .map(|known| {
-                let name = known.network.name.clone();
-                choice(format!("bridge:{name}"), name)
-            })
+        let data = &self.app.data;
+        let of_host = data.bridges.all().iter();
+        let managed = data.networks.all().iter().map(|known| &known.network.name);
+        let mut names: Vec<&String> = Vec::new();
+        for name in of_host.chain(managed) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let mut all: Vec<Choice> = names
+            .into_iter()
+            .map(|name| choice(format!("bridge:{name}"), name.clone()))
             .collect();
         all.push(choice("user", say!(self.ui, "network-user")));
         all.push(choice("isolated", say!(self.ui, "network-isolated")));

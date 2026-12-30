@@ -51,6 +51,38 @@ function poolCard(pool) {
     h('p', { class: `pool-foot ${isSoon ? 'warn' : pool.forecast ? 'ok' : ''}` }, icon(isSoon ? 'triangle-alert' : pool.forecast ? 'circle-check' : 'info'), h('span', null, said)));
 }
 
+/** What a disk is, so that the right one gets chosen. */
+const describeDisk = (disk) => [nodes().length > 1 && disk.node, `${disk.name}: ${disk.model || t(disk.rotational ? 'disk-rotational' : 'disk-solid')}`, bytes(disk.size_bytes), disk.content || t('disk-blank')].filter(Boolean).join(', ');
+
+/** Makes a storage pool out of a whole disk that nothing uses. */
+async function addDisk() {
+  await load('spareDisks');
+  const disks = data.spareDisks ?? [];
+  const chosen = (at) => disks[Number(at)];
+  ask({
+    title: t('pool-add-title'),
+    note: t('pool-add-note'),
+    submit: t('pool-add'),
+    danger: true,
+    fields: [
+      { name: 'disk', type: 'select', label: t('web-disk'), options: disks.map((disk, at) => [String(at), describeDisk(disk)]), empty: t('disks-none'), check: (at, values) => (chosen(at)?.content && !values.erase ? t('disk-erase-needed') : '') },
+      { name: 'name', label: t('name'), placeholder: 'tank', hint: t('pool-name-hint'), mono: true, check: (name) => (/^[a-z][a-z0-9-]*$/.test(name) ? '' : t('pool-name-hint')) },
+      { name: 'erase', type: 'toggle', label: t('disk-erase'), hint: t('disk-erase-hint'), when: (values) => Boolean(chosen(values.disk)?.content) },
+    ],
+    run({ disk, name, erase }, dialog) {
+      const { id, node } = chosen(disk);
+      return operate(t('job-add-pool', { name }), () => call('POST', ['host', 'pools'], { body: { name, disk: id, erase }, node }), {
+        dialog,
+        done() {
+          announce(t('pool-added', { name }), { tone: 'warn' });
+          // The service is away for a few seconds, and knows the pool when it is back.
+          for (const wait of [6000, 15000]) setTimeout(() => load('pools', 'spareDisks'), wait);
+        },
+      });
+    },
+  });
+}
+
 /** The workloads whose disks are the largest. */
 function largest() {
   const sized = inScope().filter((one) => !one.vm?.template)
@@ -75,7 +107,7 @@ function pools() {
     changed();
   });
   return [
-    heading(counted(t('storage-pools'), known.length > 0 && t('web-pools-count', { count: known.length })), ranges),
+    heading(counted(t('storage-pools'), known.length > 0 && t('web-pools-count', { count: known.length })), session.isAdmin && button(t('pool-add'), addDisk, { symbol: 'plus' }), ranges),
     known.length ? h('div', { class: 'columns' }, known.map(poolCard)) : h('div', { class: 'line-list' }, h('p', { class: 'empty' }, nothing('pools', 'pools-empty'))),
     largest(),
   ];

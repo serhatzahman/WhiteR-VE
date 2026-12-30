@@ -16,7 +16,18 @@
 | `rbd:vms`, `rbd:kullanici@vms` | Her disk için bir Ceph RBD imajı | RBD clone |
 | `shared:/mnt/ortak` | Kümedeki bütün sunucuların bağladığı klasör | var |
 
-Havuzlar önceden var olmalıdır. Klasör dışındakiler root yetkisi ister. Diskler, makine çalışırken bir havuzdan öbürüne taşınabilir.
+Bu havuzlar önceden var olmalıdır. Klasör dışındakiler root yetkisi ister. Diskler, makine çalışırken bir havuzdan öbürüne taşınabilir.
+
+### Boş bir diskten yeni havuz
+
+Hiçbir şeyin kullanmadığı bütün bir disk, sunucuda elle iş yapmadan ZFS havuzuna dönüşür:
+
+- Web arayüzünde: **Depolama > Disk ekle**.
+- Komut satırında: `whiterctl disks` boştaki diskleri listeler, `whiterctl disks use sdb --name tank` bunlardan birinden `tank` havuzunu oluşturur. Boş olmayan bir disk için `--erase` de gerekir ve üzerindeki her şey silinir.
+
+Yalnızca bağlı olmayan, hiçbir havuza ait olmayan ve en az 8 GB olan diskler sunulur. Ardından sunucunun servisi havuzu kullanmak için yeniden başlar; bu birkaç saniye sürer. İş yükleri çalışmaya devam eder, uygulamalar kendiliğinden yeniden bağlanır. Yedekleme gibi uzun bir iş sürerken başlatılmaz.
+
+Böyle bir disk sunucu açılırken yerinde değilse sunucu o havuz olmadan açılır ve bunu bir bildirimle söyler. Masaüstü ve Android uygulamaları henüz disk ekleyemez.
 
 ### Ne zaman dolacak?
 

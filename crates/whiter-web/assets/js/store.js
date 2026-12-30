@@ -18,6 +18,16 @@ const LOADERS = {
   pools: () => get(['storage', 'pools']),
   quotas: () => get(['quotas']),
   networks: () => get(['networks']),
+  bridges: () => get(['host', 'bridges']),
+  addresses: async () => Object.assign({}, ...(await ofHosts(['workloads', 'addresses'])).map(({ node, problem, ...found }) => found)),
+  spareDisks: async () => {
+    await running.get('cluster');
+    const names = nodes().filter((node) => node.online !== false).map((node) => node.name);
+    // Before the cluster is known, the host that serves this page answers for itself.
+    const found = await Promise.all((names.length ? names : [undefined]).map((node) => get(['host', 'disks'], {}, node).then((disks) => disks.map((disk) => ({ ...disk, node })))));
+    return found.flat();
+  },
+  webAccess: () => get(['web', 'access']),
   tunnels: () => get(['wireguard']),
   tailnet: () => get(['tailscale']),
   routes: () => get(['proxy', 'routes']),
@@ -224,9 +234,9 @@ const loops = [];
 export function begin() {
   end();
   follow(connection);
-  load('health', 'cluster', 'workloads', 'quotas', 'pools', 'approvals', 'notices', 'tasks');
+  load('health', 'cluster', 'workloads', 'quotas', 'pools', 'approvals', 'notices', 'tasks', 'addresses');
   loops.push(setInterval(() => {
-    if (!document.hidden) load('approvals', 'tasks');
+    if (!document.hidden) load('approvals', 'tasks', 'addresses');
   }, POLL));
   loops.push(setInterval(() => {
     if ((data.tasks ?? []).some((task) => task.state === 'running')) load('tasks');

@@ -7,6 +7,7 @@ ISO, boş bir bilgisayarı Debian 13 tabanlı bir WhiteR VE sunucusuna dönüşt
 ## Gerekenler
 
 - UEFI'li, VT-x veya AMD-V destekleyen 64 bit bir bilgisayar, 4 GB bellek (8 GB ve üstü daha iyi) ve en az 16 GB'lık bir disk
+- BIOS ayarlarında donanım sanallaştırması açık olmalıdır (Intel Virtualization Technology, VT-x veya SVM Mode). Birçok bilgisayar bu ayar kapalı satılır. Sunucu onsuz da çalışır, ama yalnızca konteyner ve uygulamalarla; durumu bir bildirimle söyler
 - Kablolu ağ kartı
 - **Secure Boot kapalı olmalıdır**, açıkken Debian ZFS'i yükleyemez
 - 2 GB'lık bir USB bellek
@@ -16,12 +17,13 @@ ISO, boş bir bilgisayarı Debian 13 tabanlı bir WhiteR VE sunucusuna dönüşt
 ## Sorular
 
 1. Dil, klavye ve saat dilimi.
-2. **Sistem diskleri.** Seçilen disklerdeki her şey silinir. Birden çok disk; ayna, RAID 10, RAID-Z1 veya RAID-Z2 olabilir. O zaman bir disk bozulsa da sunucu açılır.
+2. **Sistem diskleri.** Seçilen disklerdeki her şey silinir. Birden çok disk; ayna, RAID 10, RAID-Z1 veya RAID-Z2 olabilir. O zaman bir disk bozulsa da sunucu açılır. Ayna, en yavaş ve en küçük diski kadar hızlı ve büyüktür; yani bir sabit disk ile bir SSD birlikte iki sabit disk gibi çalışır. Listede bir disk eksikse [aşağıya](#sorun-çıkarsa) bakın.
 3. Sunucunun adı, ağ kartı ve adresi. Uygulamalar sunucuyu bu adreste aradığı için sabit adres daha iyidir. Modemin o an verdiği adres önerilir. Modemin bu adresi başka bir cihaza vermediğinden emin olun.
 4. `root` parolası ve bu parolayla SSH girişine izin verilip verilmeyeceği.
 5. Tek yönetici olup olmadığınız. Birden çok yönetici varsa durdurma ve silme işlemlerini başka bir yönetici onaylar.
 6. Sunucu var olan bir kümeye katılacaksa o kümenin kasa parolası.
 7. Kullanıyorsanız Tailscale giriş anahtarı.
+8. [Web arayüzünün](Web-Arayuzu.md) nereden açılabileceği: sunucunun bulunduğu ağdan mı, yoksa yalnızca Tailscale veya WireGuard üzerinden mi. Bu sonradan değiştirilebilir.
 
 Hiçbir şey silinmeden önce bir özet gösterilir ve onayınız istenir. Son ekranda adres, `admin` kullanıcısının ilk parolası, kasa parolası ve sertifikanın parmak izi yazar. `root` bunları `/root/whiter-first-login.txt` dosyasında da bulur.
 
@@ -31,16 +33,24 @@ Hiçbir şey silinmeden önce bir özet gösterilir ve onayınız istenir. Son e
 
 Kasa parolasını başka bir yerde de saklayın. O olmadan kayıtlı gizli bilgiler okunamaz.
 
+Sunucunun kendi ekranında adres ve bir Linux girişi görünür. O giriş yalnızca onarım içindir: `root` kullanıcısını ve kurulumda belirlediğiniz `root` parolasını ister. `admin` hesabı uygulamalara aittir, orada çalışmaz.
+
+Gerçekten kurulan bir sunucu, her şeye yer olan tek bir projeyle (`default`) başlar. Kendi sınırları olan başka projeleri **Ayarlar > Projeler** altında oluşturursunuz.
+
 ## Ne nerede
 
 | | |
 | --- | --- |
 | `rpool/ROOT/initial` | Sistem. Aynı zamanda ilk [önyükleme ortamıdır](Kume.md#sunucu-güncellemeleri) |
 | `rpool/data` | `/var/lib/whiter`: veritabanı, imajlar |
-| `rpool/log` | `/var/log` |
+| `rpool/log` | `/var/log`; sunucunun günlüğü de buradadır ve yeniden başlatınca kaybolmaz |
 | `rpool/disks` | İş yüklerinin diskleri (`local` depolama havuzu) |
 | `vmbr0` | Ağ kartının bağlı olduğu köprü. İş yükleri buraya gelen her VLAN'ı kullanabilir |
 | `/etc/whiter/whiterd.env` | `whiterd` ayarları |
+
+## Sunucuyu kapatma
+
+Uygulamalardaki kapatma düğmesi, bilgisayarın güç düğmesi, `systemctl poweroff` ve `systemctl reboot` önce iş yüklerini düzgünce durdurur; bu beş dakikaya kadar sürebilir. Çalışmakta olanlar, sunucu açılınca yeniden başlatılır.
 
 ## Güncelleme
 
@@ -51,7 +61,7 @@ Yalnızca projenin imzasını taşıyan paketler kurulur. Sunucu günde bir kez 
 0.6.0 öncesi sürümlerde bu düğme yoktur. İlk seferde ve internetsiz sunucularda `whiter-ve` paketini sunucuya kopyalayıp kurun:
 
 ```bash
-apt install ./whiter-ve_0.8.0_amd64.deb
+apt install ./whiter-ve_0.8.1_amd64.deb
 ```
 
 - Kümede sunucuları birer birer güncelleyin; `whiterctl status` sonuncuyu çevrimiçi gösterene kadar bekleyin.
@@ -114,6 +124,9 @@ Betiğin adını yazdığı iki dosya her sunucuya bir kez kopyalanır. `WHITER_
 - Kurulum sırasında Alt+F2 bir kabuk açar. Ne olduğu `/run/whiter-installer.log` dosyasında yazar.
 - ISO menüsündeki **Onarım kabuğu**, ZFS'li bir sistem başlatır. Kurulu sistemi `zpool import -R /mnt rpool` ile açtıysanız yeniden başlatmadan önce `zpool export rpool` yazın, yoksa sunucu açılmaz.
 - Ekran siyah kalırsa menüden **Basit grafikle kur** seçeneğini deneyin.
+- **Bir disk listede yok.** O zaman BIOS onu gizliyordur. BIOS ayarlarında SATA kipi olarak RAID veya Intel RST yerine AHCI seçin, VMD'yi kapatın ve M.2 yuvasının açık olduğundan emin olun.
+- **Sanal makineler başlamıyor ve bir bildirim donanım sanallaştırmasının kapalı olduğunu söylüyor.** BIOS ayarlarında Intel Virtualization Technology (VT-x) veya SVM Mode seçeneğini açın (çoğunlukla Advanced > CPU Configuration altındadır) ve yeniden başlatın.
+- **Web arayüzü yalnızca VPN üzerinden açıldığını söylüyor.** Varsayılan budur. Sunucuda `whiterctl web access lan` yazarsanız sunucunun bulunduğu ağa da açılır.
 
 ## Bilinmesi gereken sınırlar
 

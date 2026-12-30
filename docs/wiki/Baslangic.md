@@ -50,6 +50,7 @@ whiterd --storage-pool hizli=/srv/nvme --storage-pool yavas=/srv/hdd --bridge vm
 - `--bridge` ile verilen köprüler önceden var olmalıdır. VLAN için köprüde `vlan_filtering` açık olmalıdır; açık değilse konuk sistemler köprüdeki her VLAN'a erişebilir.
 - Köprüler, PCI aktarımı ve SR-IOV için root yetkisi gerekir.
 - `whiterd` yeniden başlarken makineler çalışmaya devam eder.
+- Bulut imajından oluşturulan sanal makineler, sistemlerinin paket kaynaklarına ulaşabiliyorsa ilk açılışta QEMU konuk aracısını kendileri kurar. Adresleri o zaman web arayüzünün listelerinde görünür.
 - Linux konuklarda `whiter-guest-agent` programını root olarak çalıştırın. Windows konuklara virtio-win içindeki QEMU konuk aracısını kurun.
 
 ## Servis olarak kurma
@@ -70,7 +71,7 @@ WHITER_STORAGE_POOLS=hizli=/srv/nvme
 - Bilgisayarın dışından erişilen her adres için sertifika gerekir. Kendinden imzalı olabilir: uygulamalar parmak izini bir kez gösterir, sonra yalnızca o sertifikayı kabul eder.
 - `first-password` içindeki parola yalnızca ilk giriş içindir ve orada değiştirilir.
 - Kasa parolasını ayrıca güvenli bir yerde saklayın. O olmadan kayıtlı gizli bilgiler okunamaz.
-- Durdurma, yalıtma ve silme işlemleri ikinci bir yöneticinin onayını bekler. Tek yönetici varsa `WHITER_ALLOW_SELF_APPROVE_BREAKGLASS=true` kullanılabilir. Her kullanımı denetim kaydına geçer.
+- Durdurma, yalıtma ve silme işlemleri ikinci bir yöneticinin onayını bekler. Tek yönetici varsa `WHITER_ALLOW_SELF_APPROVE_BREAKGLASS=true` kullanılır; kurulumda tek yönetici olduğunuzu söylerseniz kendiliğinden ayarlanır. O zaman kendi isteğinizi siz onaylarsınız: web arayüzünün isteğin yanında gösterdiği **Onayla** düğmesiyle, `whiterctl approvals approve` ile ya da doğrudan `whiterctl --approve-own` ile. Her kullanımı denetim kaydına geçer.
 - Bütün seçenekleri `whiterd --help` gösterir.
 
 ## Sonraki adımlar

@@ -9,7 +9,7 @@ import { t } from '../i18n.js';
 import { editLabels, tagsOf } from '../many.js';
 import { data, liveOf, need, usage, workload } from '../store.js';
 import { askGuarded } from '../work.js';
-import { addressesOf, canStart, clone, cpuShare, disksOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, start, stop } from '../workload.js';
+import { addressesOf, canStart, clone, cpuShare, disksOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, snapshot, start, stop } from '../workload.js';
 import { restore } from './backup.js';
 import { buildConsole } from './console.js';
 import firewall from './firewall.js';
@@ -156,7 +156,8 @@ function snapshots(one) {
     element.key = name;
     return element;
   });
-  return [known.restoring && h('p', { class: 'form-error' }, t('snapshot-restoring', { name: known.restoring })), list(rows, t('snapshots-empty'))];
+  const take = session.canOperate && !isTemplate(one) && h('div', { class: 'actions' }, button(t('web-take-snapshot'), () => snapshot(one, reload), { symbol: 'camera' }));
+  return [take, known.restoring && h('p', { class: 'form-error' }, t('snapshot-restoring', { name: known.restoring })), list(rows, t('snapshots-empty'))];
 }
 
 function backups() {
@@ -183,7 +184,8 @@ function audit() {
 }
 
 function headOf(one) {
-  const further = () => furtherActions(one, editLabels, reload);
+  // What has been deleted has no page to stay on.
+  const further = () => furtherActions(one, editLabels, reload, () => go(['overview']));
   const actions = session.canOperate && [
     isTemplate(one) && button(t('clone'), () => clone(one), { kind: 'btn btn-main', symbol: 'copy' }),
     isRunning(one) && button(t('console'), () => go(['workload', one.vmid, 'console'], { connect: true }), { kind: 'btn btn-main', symbol: 'terminal' }),

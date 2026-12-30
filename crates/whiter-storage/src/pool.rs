@@ -260,6 +260,12 @@ impl Pool {
         self.clean_up_after(name, result).await
     }
 
+    /// Whether volumes of this pool can show another image until they are written, which only
+    /// files can.
+    pub fn holds_overlays(&self) -> bool {
+        self.backend.kind() == StorageKind::Directory
+    }
+
     /// Whether a volume needs another image besides itself.
     pub fn is_overlay(&self, name: &str) -> CoreResult<bool> {
         match self.volume(name) {

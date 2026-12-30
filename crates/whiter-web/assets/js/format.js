@@ -72,8 +72,11 @@ export function dayOf(value) {
   return new Date(value).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 }
 
+/** The clocks of the server and of this device may differ by some seconds. */
+const CLOCK_SLACK = 15000;
+
 export function minutesUntil(value) {
-  return Math.max(0, Math.ceil((new Date(value) - Date.now()) / 60000));
+  return Math.max(0, Math.ceil((new Date(value) - Date.now() - CLOCK_SLACK) / 60000));
 }
 
 export const KINDS = { kvm_vm: 'KVM', lxc_ct: 'LXC', oci_compose: 'OCI' };

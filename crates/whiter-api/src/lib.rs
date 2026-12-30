@@ -28,6 +28,7 @@ mod terminal;
 mod tokens;
 pub mod update;
 mod ups;
+mod web;
 pub mod webhook;
 
 use std::path::PathBuf;
@@ -134,6 +135,15 @@ pub struct AppState {
     pub history: Option<Arc<History>>,
     /// Set after [`AppState::new`] on hosts that look for new versions.
     pub updates: Option<Arc<Updates>>,
+    /// Set after [`AppState::new`] on hosts that have the web interface: what they were started
+    /// with.
+    pub web_access: Option<whiter_core::WebAccess>,
+    /// Set after [`AppState::new`]: bridges of this host that somebody has set up without
+    /// WhiteR VE and that workloads may be connected to, such as the one from the installer.
+    pub bridges: Vec<String>,
+    /// Set after [`AppState::new`] on hosts that can turn disks into storage pools: the file
+    /// that the pools are added to, one `name=location` per line.
+    pub added_pools: Option<std::path::PathBuf>,
     /// Name of this host in the shared state.
     pub node: String,
     /// Set after [`AppState::new`] on members of a cluster, together with `node`.
@@ -195,6 +205,9 @@ impl AppState {
             config_source: None,
             history: None,
             updates: None,
+            web_access: None,
+            bridges: Vec::new(),
+            added_pools: None,
             node,
             cluster: None,
             metrics_bearer_token: config.metrics_bearer_token.clone(),
@@ -360,6 +373,22 @@ pub fn seed_default_state(
     Ok(())
 }
 
+/// Gives a host that is set up for real one project with room for everything, instead of the
+/// example of [`seed_default_state`]. Call it first.
+pub fn seed_first_project(store: &dyn StateStore) -> Result<(), ApiError> {
+    if store.list_project_quotas()?.is_empty() {
+        store.put_project_quota(&ProjectQuota {
+            project_id: "default".to_owned(),
+            display_name: "Default".to_owned(),
+            max_vcpus: 256,
+            max_memory_mib: 1_048_576,
+            max_storage_gib: 65_536,
+            allowed_vlans: Vec::new(),
+        })?;
+    }
+    Ok(())
+}
+
 /// Adds a made-up running VM (vmid 100) to an empty store, for tests and `whiterd --dev` only.
 /// Run [`AppState::reconcile_workloads`] afterwards to define it on the hypervisor.
 pub fn seed_dev_sample_workload(store: &dyn StateStore) -> Result<(), ApiError> {
@@ -448,6 +477,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/workloads",
             get(workloads::list).post(workloads::create),
+        )
+        .route(
+            "/api/v1/workloads/addresses",
+            get(guest::observed_addresses),
         )
         .route(
             "/api/v1/workloads/{vmid}",
@@ -629,6 +662,7 @@ pub fn build_router(state: AppState) -> Router {
             get(mail::get).put(mail::put).delete(mail::delete),
         )
         .route("/api/v1/notices/mail/test", post(mail::test))
+        .route("/api/v1/web/access", get(web::get).put(web::put))
         .route("/api/v1/jit/requests", get(jit::list).post(jit::create))
         .route("/api/v1/jit/requests/{id}/approve", post(jit::approve))
         .route("/api/v1/jit/requests/{id}/deny", post(jit::deny))
@@ -852,6 +886,9 @@ fn host_routes() -> Router<AppState> {
         .route("/api/v1/host/power", post(host::power))
         .route("/api/v1/host/pci-devices", get(host::list_pci_devices))
         .route("/api/v1/host/benchmarks/disk", post(host::measure_disk))
+        .route("/api/v1/host/bridges", get(host::bridges))
+        .route("/api/v1/host/disks", get(host::spare_disks))
+        .route("/api/v1/host/pools", post(host::create_pool))
         .route(
             "/api/v1/host/benchmarks/network",
             post(host::measure_network),

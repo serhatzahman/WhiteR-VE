@@ -166,6 +166,14 @@ impl WhiteRClient {
         self
     }
 
+    /// Approves what it has asked for itself, where the cluster lets an administrator do that.
+    /// Elsewhere it waits for another person as always.
+    #[must_use]
+    pub fn approving_own(mut self, approves_own: bool) -> Self {
+        self.approves_own = approves_own;
+        self
+    }
+
     /// Sends a request that may need an approval. `notify` is told what someone has to approve.
     pub async fn call_guarded(
         &self,
@@ -189,7 +197,14 @@ impl WhiteRClient {
         };
         self.open_requests
             .change(|open| open.insert(key.clone(), ticket.id));
-        notify(&ticket);
+        if self.approves_own && ticket.self_approval && ticket.status == JitApprovalStatus::Pending
+        {
+            let id = ticket.id.to_string();
+            let approve = ApiRequest::new(Method::POST, &["jit", "requests", &id, "approve"]);
+            self.call(&approve).await?;
+        } else {
+            notify(&ticket);
+        }
         self.await_approval(&ticket, consent.wait).await?;
         self.open_requests.change(|open| open.remove(&key));
         let approved = ApiRequest {

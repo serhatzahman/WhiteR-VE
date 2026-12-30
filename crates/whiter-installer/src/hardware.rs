@@ -271,6 +271,12 @@ pub fn memory_bytes() -> u64 {
     kib.unwrap_or(0) * 1024
 }
 
+/// Whether virtual machines can run. Computers are often sold with that switched off, and the
+/// kernel then has no device for it.
+pub fn can_virtualize() -> bool {
+    Path::new("/dev/kvm").exists()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

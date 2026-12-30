@@ -227,6 +227,7 @@ pub struct WhiteRClient {
     bearer_token: Option<Zeroizing<String>>,
     via_mcp: bool,
     open_requests: OpenRequests,
+    approves_own: bool,
 }
 
 impl WhiteRClient {
@@ -293,6 +294,7 @@ impl WhiteRClient {
             bearer_token: self.bearer_token.clone(),
             via_mcp: self.via_mcp,
             open_requests: self.open_requests.clone(),
+            approves_own: self.approves_own,
             ..client
         })
     }
@@ -332,6 +334,7 @@ impl WhiteRClient {
             bearer_token: None,
             via_mcp: false,
             open_requests: OpenRequests::default(),
+            approves_own: false,
         })
     }
 

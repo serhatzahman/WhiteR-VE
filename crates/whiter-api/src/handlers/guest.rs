@@ -148,6 +148,21 @@ fn freeze_response(result: whiter_core::CoreResult<u32>) -> Result<Json<FreezeRe
     }))
 }
 
+/// Addresses that the running workloads of this host were last seen with, by their number.
+/// Those of virtual machines are what the guest says.
+pub(crate) async fn observed_addresses(
+    State(state): State<AppState>,
+    auth: AuthContext,
+) -> Result<Json<std::collections::BTreeMap<u32, Vec<String>>>, ApiError> {
+    let mut observed = state.observed_addresses();
+    let workloads = state.store.list_workloads()?;
+    observed.retain(|vmid, _| {
+        let known = workloads.iter().find(|workload| workload.vmid == *vmid);
+        known.is_some_and(|workload| auth.can_access_project(&workload.project_id))
+    });
+    Ok(Json(observed))
+}
+
 /// Addresses as reported by the guest, which may claim anything.
 pub(crate) async fn interfaces(
     State(state): State<AppState>,

@@ -152,12 +152,17 @@ export async function guarded(guard, method, path, body, asked) {
   let isWaiting = true;
   asked(ticket, () => { isWaiting = false; });
   while (isWaiting) {
-    const now = (await get(['jit', 'requests'])).find((one) => one.id === ticket.id);
+    // A person may take minutes, and one question that gets lost on the way must not end the wait.
+    const all = await get(['jit', 'requests']).catch((error) => {
+      if (error.status === 401 || error.status === 403) throw error;
+      return null;
+    });
+    const now = all?.find((one) => one.id === ticket.id);
     if (now?.status === 'approved') {
       openRequests.delete(key);
       return call(method, path, { body, approval: ticket.id });
     }
-    if (now?.status !== 'pending') {
+    if (all && now?.status !== 'pending') {
       openRequests.delete(key);
       throw new ApiError(428, ['denied', 'consumed'].includes(now?.status) ? now.status : 'expired', '');
     }

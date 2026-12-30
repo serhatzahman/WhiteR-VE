@@ -13,6 +13,7 @@ use crate::benchmark::NetworkBenchmark;
 use crate::boot::{BootEnvironment, validate_boot_environment_name};
 use crate::control::{HostControl, HostHealth, PowerAction, PowerState};
 use crate::media::validate_disk_id;
+use crate::pools::SpareDisk;
 use crate::profile::{Deviation, HostProfile};
 use crate::update::Installation;
 
@@ -24,6 +25,8 @@ struct Inner {
     plugged_in: HashSet<String>,
     connected: HashMap<PathBuf, String>,
     ups: Option<UpsStatus>,
+    /// Disks that have become storage pools.
+    pooled: HashSet<String>,
 }
 
 pub struct SimulatedHost(Mutex<Inner>);
@@ -45,6 +48,7 @@ impl Default for SimulatedHost {
             plugged_in: HashSet::new(),
             connected: HashMap::new(),
             ups: None,
+            pooled: HashSet::new(),
         }))
     }
 }
@@ -207,6 +211,52 @@ impl HostControl for SimulatedHost {
 
     async fn eject_disk(&self, path: &Path) -> CoreResult<()> {
         self.inner().connected.remove(path);
+        Ok(())
+    }
+
+    async fn spare_disks(&self) -> CoreResult<Vec<SpareDisk>> {
+        let disk = |id: &str, model: &str, gib: u64, rotational, content: &str| SpareDisk {
+            id: format!("/dev/disk/by-id/{id}"),
+            name: id.rsplit('-').next().unwrap_or(id).to_owned(),
+            model: model.to_owned(),
+            size_bytes: gib << 30,
+            rotational,
+            content: content.to_owned(),
+        };
+        let used = self.inner().pooled.clone();
+        let mut spare = vec![
+            disk("simulated-sdb", "Simulated SSD", 500, false, ""),
+            disk(
+                "simulated-sdc",
+                "Simulated HDD",
+                2000,
+                true,
+                "2 partitions (ntfs, vfat)",
+            ),
+        ];
+        spare.retain(|disk| !used.contains(&disk.id));
+        Ok(spare)
+    }
+
+    async fn create_disk_pool(&self, name: &str, disk: &str, erase: bool) -> CoreResult<String> {
+        let spare = self.spare_disks().await?;
+        let found = spare.into_iter().find(|spare| spare.id == disk);
+        let found = found.ok_or_else(|| {
+            CoreError::Validation(format!("{disk} is not a disk that is free on this host"))
+        })?;
+        if !found.content.is_empty() && !erase {
+            return Err(CoreError::Conflict(format!(
+                "the disk is not empty ({}), and making a pool erases it",
+                found.content
+            )));
+        }
+        self.inner().pooled.insert(found.id);
+        self.note(format!("create_disk_pool {name} {disk}"));
+        Ok(format!("zfs:{name}/disks"))
+    }
+
+    async fn restart_service(&self) -> CoreResult<()> {
+        self.note("restart_service".to_owned());
         Ok(())
     }
 

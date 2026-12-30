@@ -190,6 +190,12 @@ impl Setup<'_> {
              WHITER_BRIDGES=vmbr0\n",
             self.answers.hostname, self.pool
         );
+        if self.answers.web_on_lan {
+            text.push_str(
+                "# The web interface also answers without Tailscale or WireGuard. `whiterctl web \
+                 access` changes this.\nWHITER_WEB_ACCESS=lan\n",
+            );
+        }
         if self.answers.only_administrator {
             text.push_str(
                 "# The only administrator approves dangerous requests alone. Remove this as soon \
@@ -304,16 +310,27 @@ fn cache_bytes(memory: u64) -> u64 {
 }
 
 /// Shown above the login on the screen of the host. The program for it fills in the address.
+/// People try the account of the apps at the login below it, which is the one of Linux.
 fn issue(language: Language) -> String {
-    let text = language.pick(
-        "Connect with the WhiteR VE app for Windows, Linux, or Android:",
-        "Windows, Linux veya Android için WhiteR VE uygulamasıyla bağlanın:",
+    let [connect, user, login, repair] = language.pick(
+        [
+            "Manage this host with the WhiteR VE app for Windows, Linux, or Android:",
+            "User name: admin",
+            "The first password is in /root/whiter-first-login.txt",
+            "The login below is only for repairs: user name root, with the password of root\n\
+             from the installation. The account admin does not work here.",
+        ],
+        [
+            "Bu sunucuyu Windows, Linux veya Android için WhiteR VE uygulamasıyla yönetin:",
+            "Kullanıcı adı: admin",
+            "İlk parola: /root/whiter-first-login.txt",
+            "Aşağıdaki giriş yalnızca onarım içindir: kullanıcı adı root, parolası kurulumda\n\
+             belirlediğiniz root parolası. admin hesabı burada çalışmaz.",
+        ],
     );
-    let login = language.pick(
-        "The first login is in /root/whiter-first-login.txt",
-        "İlk giriş bilgileri: /root/whiter-first-login.txt",
-    );
-    format!("\nWhiteR VE  \\n\n\n{text}\nhttps://\\4{{vmbr0}}:8443\n{login}\n\n")
+    format!(
+        "\nWhiteR VE  \\n\n\n{connect}\nhttps://\\4{{vmbr0}}:8443\n{user}\n{login}\n\n{repair}\n\n"
+    )
 }
 
 /// Options for the kernel. Serial consoles are used if the installation was started with them.

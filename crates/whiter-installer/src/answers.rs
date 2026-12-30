@@ -182,6 +182,10 @@ pub struct Answers {
     pub ssh_keys: Vec<String>,
     #[serde(default)]
     pub ssh_password_login: bool,
+    /// Whether the web interface also answers in the network that the host is in. Otherwise it
+    /// needs Tailscale or WireGuard.
+    #[serde(default)]
+    pub web_on_lan: bool,
     /// All hosts of a cluster need the same. Random if left out.
     pub vault_passphrase: Option<Zeroizing<String>>,
     pub tailscale_auth_key: Option<Zeroizing<String>>,

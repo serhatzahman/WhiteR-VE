@@ -1080,6 +1080,29 @@ impl AppState {
         Ok(())
     }
 
+    /// Starts what ran when this host was shut down, as [`Self::stop_for_shutdown`] has noted it,
+    /// unless it has moved, changed, or runs already.
+    /// Call this once after the host itself has started.
+    pub async fn start_again(&self, stopped: &str) -> CoreResult<()> {
+        let stopped = stopped.lines().filter_map(|line| {
+            let (vmid, id) = line.split_once(' ')?;
+            Some((vmid.parse::<u32>().ok()?, id.parse::<Uuid>().ok()?))
+        });
+        for (vmid, id) in stopped {
+            let workload = self.store.get_workload(vmid)?;
+            let is_down = workload.is_some_and(|workload| {
+                workload.id == id
+                    && self.is_local(&workload)
+                    && workload.status == WorkloadStatus::Stopped
+            });
+            if is_down {
+                self.start_by_itself(vmid, "ran before the host was shut down")
+                    .await;
+            }
+        }
+        Ok(())
+    }
+
     /// Stores what other hosts need to start the important workloads of this one.
     pub async fn save_host_state(&self) -> CoreResult<()> {
         if self.cluster.is_none() {

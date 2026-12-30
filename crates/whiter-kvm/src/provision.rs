@@ -12,6 +12,8 @@ use crate::iso::{self, IsoFile};
 use whiter_core::json::object;
 
 const GUEST_TAILSCALE_KEY: &str = "/run/whiter-tailscale.key";
+/// The package has this name in every common distribution, and so has its service.
+const GUEST_AGENT: &str = "qemu-guest-agent";
 
 /// Builds the volume the guest reads its configuration from.
 pub fn seed_image(
@@ -92,7 +94,12 @@ fn user_data(workload: &Workload, provisioning: &GuestProvisioning) -> Zeroizing
         ("disable_root", Value::from(true)),
         // SSH accepts keys only; a password is for the console.
         ("ssh_pwauth", Value::from(false)),
+        // Through it the host learns the addresses of the guest, shuts it down properly, and
+        // lets it finish writing before a backup. A guest without the internet goes without.
+        ("packages", strings([GUEST_AGENT])),
     ];
+    // Some systems install it without starting it.
+    let mut commands = vec![strings(["systemctl", "enable", "--now", GUEST_AGENT])];
     if let Some(password) = &provisioning.admin_password {
         let entry = object([
             ("name", Value::from(user)),
@@ -116,8 +123,9 @@ fn user_data(workload: &Workload, provisioning: &GuestProvisioning) -> Zeroizing
                 ("content", Value::from(tailscale.auth_key.as_str())),
             ])]),
         ));
-        config.push(("runcmd", tailscale_commands(workload, tailscale)));
+        commands.extend(tailscale_commands(workload, tailscale));
     }
+    config.push(("runcmd", Value::Array(commands)));
     let json: serde_json::Map<String, Value> = config
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
@@ -126,7 +134,7 @@ fn user_data(workload: &Workload, provisioning: &GuestProvisioning) -> Zeroizing
 }
 
 /// Runs inside the guest. The key is passed as a file, so it does not show up in process lists.
-fn tailscale_commands(workload: &Workload, tailscale: &TailscaleJoin) -> Value {
+fn tailscale_commands(workload: &Workload, tailscale: &TailscaleJoin) -> Vec<Value> {
     let mut join = vec![
         "tailscale".to_owned(),
         "up".to_owned(),
@@ -136,7 +144,7 @@ fn tailscale_commands(workload: &Workload, tailscale: &TailscaleJoin) -> Value {
     if let Some(server) = &tailscale.login_server {
         join.push(format!("--login-server={server}"));
     }
-    Value::Array(vec![
+    vec![
         strings([
             "sh",
             "-c",
@@ -144,7 +152,7 @@ fn tailscale_commands(workload: &Workload, tailscale: &TailscaleJoin) -> Value {
         ]),
         strings(join.iter().map(String::as_str)),
         strings(["rm", "-f", GUEST_TAILSCALE_KEY]),
-    ])
+    ]
 }
 
 /// Workload names may contain `.` and `_`, which host names may not.
@@ -494,6 +502,9 @@ mod tests {
         assert_eq!(string("/write_files/0/content"), Some("tskey-auth-abc123"));
         let commands = parsed.get("runcmd").map(ToString::to_string);
         assert!(commands.is_some_and(|text| !text.contains("tskey")));
+        assert_eq!(string("/packages/0"), Some("qemu-guest-agent"));
+        assert_eq!(string("/runcmd/0/3"), Some("qemu-guest-agent"));
+        assert_eq!(string("/runcmd/2/0"), Some("tailscale"));
         Ok(())
     }
 

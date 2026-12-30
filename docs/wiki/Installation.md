@@ -7,21 +7,23 @@ The ISO turns an empty computer into a WhiteR VE host with Debian 13. It contain
 ## What is needed
 
 - A 64-bit computer with UEFI and a processor with VT-x or AMD-V, 4 GB of memory (8 or more are better), and at least one disk with 16 GB
+- Hardware virtualization switched on in the BIOS setup (Intel Virtualization Technology, VT-x, or SVM Mode). Many computers are sold with it switched off. The host also runs without it, but then only containers and applications, and it says so in a notice
 - A wired network card
 - **Secure Boot has to be off**, because it does not let Debian load ZFS
 - A USB stick with 2 GB
 
-[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.8.0-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
+[Download the ISO](https://github.com/serhatzahman/WhiteR-VE/releases) and write it to the stick with [Rufus](https://rufus.ie) (choose **DD image** when it asks), balenaEtcher, or on Linux with `dd if=whiter-ve-0.8.1-amd64.iso of=/dev/sdX bs=4M status=progress`. Then start the computer from it.
 
 ## The questions
 
 1. Language, keyboard, and time zone.
-2. **System disks.** Everything on the chosen disks is erased. Several disks can be a mirror, RAID 10, RAID-Z1, or RAID-Z2. The host then also starts after the failure of a disk.
+2. **System disks.** Everything on the chosen disks is erased. Several disks can be a mirror, RAID 10, RAID-Z1, or RAID-Z2. The host then also starts after the failure of a disk. A mirror is only as fast and as large as its slowest and smallest disk, so a hard disk and an SSD together work like two hard disks. If a disk is missing in the list, see [below](#if-something-goes-wrong).
 3. Name of the host, network card, and address. A fixed address is better, because the apps look for the host there. What the router has given to the card for now is suggested. Make sure that the router gives it to nobody else.
 4. Password of `root`, and whether it is good for SSH.
 5. Whether you are the only administrator. If not, another administrator has to approve whatever stops or deletes something.
 6. Passphrase of the vault, if the host should join an existing cluster.
 7. An auth key of Tailscale, if you use it.
+8. From where the [web interface](Web-Interface.md) may be opened: from the network that the host is in, or only through Tailscale or WireGuard. This can be changed later.
 
 Before anything is erased, a summary has to be confirmed. The last screen shows the address, the first password of `admin`, the passphrase of the vault, and the fingerprint of the certificate. `root` also finds them in `/root/whiter-first-login.txt`.
 
@@ -36,16 +38,24 @@ whiterctl password
 
 Keep the passphrase of the vault somewhere else as well. Nobody can read the stored secrets without it.
 
+The screen of the host itself shows the address and a login of Linux. That login is only for repairs: it takes `root` with the password of `root` from the installation. The account `admin` belongs to the apps and does not work there.
+
+A host that was set up for real begins with one project, `default`, which has room for everything. More projects with their own limits are made under **Settings > Projects**.
+
 ## What is where
 
 | | |
 | --- | --- |
 | `rpool/ROOT/initial` | The system, which is the first [boot environment](Cluster.md#host-updates-and-profiles) |
 | `rpool/data` | `/var/lib/whiter`: database, images, and backups of settings |
-| `rpool/log` | `/var/log` |
+| `rpool/log` | `/var/log`, with the journal of the host, which is kept across restarts |
 | `rpool/disks` | Disks of the workloads, as the storage pool `local` |
 | `vmbr0` | Bridge with the network card. Workloads can use every VLAN that arrives there |
 | `/etc/whiter/whiterd.env` | Options of `whiterd` |
+
+## Switching the host off
+
+The power button of the apps, the power button of the computer, `systemctl poweroff`, and `systemctl reboot` all stop the workloads in good order first, which may take up to five minutes. What was running is started again when the host is back.
 
 ## Updates
 
@@ -56,7 +66,7 @@ Only packages with the signature of the project are installed. The host asks Git
 Versions before 0.6.0 do not know this yet. The first time, and wherever a host has no internet, copy the package `whiter-ve` to the host and install it there:
 
 ```bash
-apt install ./whiter-ve_0.8.0_amd64.deb
+apt install ./whiter-ve_0.8.1_amd64.deb
 ```
 
 - In a cluster, update one host after the other, and wait until `whiterctl status` shows the last one as online.
@@ -79,6 +89,7 @@ root_password = "..."
 only_administrator = false
 ssh_keys = ["ssh-ed25519 ..."]
 # Optional: admin_password, vault_passphrase, tailscale_auth_key, ssh_password_login
+web_on_lan = true               # the web interface also opens in the network of the host
 finish = "reboot"               # or "poweroff"
 
 [disks]
@@ -147,6 +158,9 @@ Every host needs the two files that it names, once. `WHITER_APT_DIR=~/packages` 
 - Alt+F2 opens a shell during the installation. `/run/whiter-installer.log` says what happened.
 - **Shell for repairs** in the menu of the ISO starts a system with ZFS. `zpool import -R /mnt rpool` and `zfs mount rpool/ROOT/initial` open an installed one. Run `zpool export rpool` before the restart, or the installed system refuses the pool.
 - **Install with simple graphics** helps if the screen stays black.
+- **A disk is not offered.** Then the firmware hides it. In the BIOS setup, choose AHCI instead of RAID or Intel RST as the SATA mode, switch VMD off, and make sure that the M.2 slot is switched on.
+- **Virtual machines do not start, and a notice says that hardware virtualization is switched off.** Switch on Intel Virtualization Technology (VT-x) or SVM Mode in the BIOS setup, often under Advanced > CPU Configuration, and restart.
+- **The web interface says that it only opens through a VPN.** That is the default. `whiterctl web access lan` on the host opens it for the network that the host is in.
 
 ## Limits to know
 

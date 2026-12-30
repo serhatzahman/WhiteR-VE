@@ -13,6 +13,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::{error, info, warn};
+use uuid::Uuid;
 use whiter_core::{
     CoreError, CoreResult, NoticeKind, Records, StopMode, UpsSettings, UpsSource, UpsStatus,
     Workload,
@@ -163,8 +164,9 @@ impl AppState {
         Ok(())
     }
 
-    /// Stops all workloads, the least important ones first, and then the host.
-    async fn close_down(&self, settings: &UpsSettings) -> CoreResult<()> {
+    /// Stops all workloads of this host, the least important ones first, each one properly if it
+    /// lets itself. Returns those that ran. For the time before the host itself ends.
+    async fn stop_before_power_off(&self) -> CoreResult<Vec<(u32, Uuid)>> {
         let running = self.hypervisor.list_running().await?;
         let policies: Vec<WorkloadPolicy> = self.store.records()?;
         let mut groups: BTreeMap<Priority, Vec<Workload>> = BTreeMap::new();
@@ -180,6 +182,23 @@ impl AppState {
             let stops = workloads.iter().map(|workload| self.end(workload));
             futures_util::future::join_all(stops).await;
         }
+        let stopped = groups.values().flatten();
+        Ok(stopped
+            .map(|workload| (workload.vmid, workload.id))
+            .collect())
+    }
+
+    /// Like [`Self::stop_before_power_off`], for a host that is shut down by its operating system.
+    /// Returns what [`Self::start_again`] needs after the next start.
+    pub async fn stop_for_shutdown(&self) -> CoreResult<String> {
+        let stopped = self.stop_before_power_off().await?;
+        let lines = stopped.iter().map(|(vmid, id)| format!("{vmid} {id}\n"));
+        Ok(lines.collect())
+    }
+
+    /// Stops all workloads, the least important ones first, and then the host.
+    async fn close_down(&self, settings: &UpsSettings) -> CoreResult<()> {
+        self.stop_before_power_off().await?;
         let host = self.host.as_ref();
         let host = host.ok_or_else(|| CoreError::Unsupported("there is no host".to_owned()))?;
         if settings.cut_outlets

@@ -111,7 +111,11 @@ function showApproval() {
   const [ticket] = all;
   // The overview has all of them in its list.
   shell.urgent.hidden = !ticket || shell.view === 'overview';
-  if (shell.urgent.hidden) return;
+  if (shell.urgent.hidden) {
+    // Buttons that nobody sees must not stay, because they are about a request of the past.
+    sync(shell.urgent);
+    return;
+  }
   const { title, detail, actions } = approvalOf(ticket);
   const more = all.length > 1 ? ` ${t('web-approvals-more', { count: all.length - 1 })}` : '';
   sync(shell.urgent, h('div', { class: 'urgent-body', key: ticket.id },

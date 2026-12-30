@@ -136,6 +136,7 @@ topics! {
     audit Audit: AuditPage = ["audit"];
     tasks Tasks: Vec<ServerTask> = ["tasks"];
     networks Networks: Vec<NetworkState> = ["networks"];
+    bridges Bridges: Vec<String> = ["host", "bridges"] host;
     tunnels Tunnels: Vec<TunnelState> = ["wireguard"];
     tailnet Tailnet: TailnetStatus = ["tailscale"] host;
     routes Routes: Vec<RouteState> = ["proxy", "routes"];

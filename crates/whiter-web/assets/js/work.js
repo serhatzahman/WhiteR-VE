@@ -1,6 +1,6 @@
 // Runs what someone has asked for, and says what became of it.
 
-import { ApiError, call, guarded } from './api.js';
+import { ApiError, call, guarded, session } from './api.js';
 import { button, dot, fill, h, iconButton } from './dom.js';
 import { Form } from './form.js';
 import { t } from './i18n.js';
@@ -19,15 +19,32 @@ export function hush() {
   fill(bar);
 }
 
-export function announce(text, { tone = 'ok', stop } = {}) {
+export function announce(text, { tone = 'ok', stop, act } = {}) {
   clearTimeout(quiet);
   if (tone === 'ok') quiet = setTimeout(hush, GOOD_NEWS);
   const giveUp = stop && button(t('cancel'), () => {
     stop();
     hush();
   });
-  fill(bar, dot(tone), h('span', { class: 'toast-text' }, text), giveUp, iconButton('x', t('close'), hush));
+  fill(bar, dot(tone), h('span', { class: 'toast-text' }, text), act, giveUp, iconButton('x', t('close'), hush));
   bar.hidden = false;
+}
+
+/** Whether the person at this page may approve what they asked for themselves. */
+export const approvesOwn = (ticket) => ticket.self_approval === true && session.isAdmin && ticket.requested_by === session.current?.user.username;
+
+/**
+ * Says who has to approve something. On a cluster with one administrator that is the person who
+ * asked, who can do it right here.
+ */
+export function awaitApproval(label, ticket, stop) {
+  const isOwn = approvesOwn(ticket);
+  const approve = isOwn && button(t('approve'), () => {
+    approve.disabled = true;
+    call('POST', ['jit', 'requests', ticket.id, 'approve']).catch((error) => announce(`${label}: ${explain(error)}`, { tone: 'err' }));
+  }, { kind: 'btn btn-main' });
+  announce(`${label}: ${t(isOwn ? 'job-awaits-own-approval' : 'job-awaits-approval')}`, { tone: 'warn', stop, act: approve });
+  load('approvals');
 }
 
 export function explain(error) {
@@ -55,8 +72,7 @@ export async function operate(label, send, { topics = [], dialog, done } = {}) {
   const asked = (ticket, stop) => {
     dialog?.close();
     dialog = null;
-    announce(`${label}: ${t('job-awaits-approval')}`, { tone: 'warn', stop });
-    load('approvals');
+    awaitApproval(label, ticket, stop);
   };
   try {
     answer = await send(asked);

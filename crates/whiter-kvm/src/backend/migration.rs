@@ -305,8 +305,14 @@ impl KvmBackend {
             match &offer.backing {
                 Some(socket) => {
                     let backing = recovery::backing_node(socket, &disk.id);
-                    pool.create_overlay(&volume, disk.size_gib, &backing, key)
-                        .await?;
+                    if pool.holds_overlays() {
+                        pool.create_overlay(&volume, disk.size_gib, &backing, key)
+                            .await?;
+                    } else {
+                        // Slower, but the result is the same disk.
+                        pool.create(&volume, disk.size_gib, Some(&backing), key)
+                            .await?;
+                    }
                 }
                 None => pool.expect(&volume, offered, key, offer.restored).await?,
             }

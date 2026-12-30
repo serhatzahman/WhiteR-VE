@@ -27,7 +27,8 @@ export function disksOf(one) {
 }
 
 /** What the server knows without asking the guest. */
-export const addressesOf = (one) => [...new Set([one.ip_address, ...(data.networks ?? []).flatMap((network) => network.leases ?? []).filter((lease) => lease.vmid === one.vmid).map((lease) => lease.address)].filter(Boolean))];
+/** The address that was asked for, those that networks of the cluster have given, and those the workload was seen with. */
+export const addressesOf = (one) => [...new Set([one.ip_address, ...(data.networks ?? []).flatMap((network) => network.leases ?? []).filter((lease) => lease.vmid === one.vmid).map((lease) => lease.address), ...(data.addresses?.[one.vmid] ?? [])].filter(Boolean))];
 
 /** A network keeps its color wherever it is named. Those after the fifth have none. */
 export function networkTone(name) {
@@ -61,7 +62,7 @@ export function stop(one) {
   });
 }
 
-function snapshot(one, done) {
+export function snapshot(one, done) {
   ask({
     title: t('job-snapshot', { name: one.name }),
     note: t('snapshot-note'),
@@ -102,8 +103,9 @@ function isolate(one) {
   });
 }
 
-function remove(one) {
+function remove(one, done) {
   askGuarded({
+    done,
     label: t('job-delete', { name: one.name }),
     note: t('delete-note'),
     submit: t('delete'),
@@ -221,9 +223,9 @@ const needsStop = (one) => (one.vm || one.status === 'stopped' ? {} : { disabled
  * Entries of a menu for everything but the most usual. `done` is called when its details have
  * changed, and `label` edits its tags and notes.
  */
-export function furtherActions(one, label, done) {
+export function furtherActions(one, label, done, gone) {
   if (!session.canOperate) return [];
-  const drop = { label: t('delete'), symbol: 'trash-2', danger: true, run: () => remove(one) };
+  const drop = { label: t('delete'), symbol: 'trash-2', danger: true, run: () => remove(one, gone) };
   const labels = { label: t('labels'), symbol: 'tag', run: () => label(one) };
   if (isTemplate(one)) return [labels, drop];
   return [

@@ -19,8 +19,45 @@ use crate::config::{DaemonArgs, HypervisorKind};
 
 type Backend = Arc<dyn HypervisorBackend>;
 
-/// Virtual machines are required unless only containers are wanted. Containers are an addition
-/// that many hosts lack the programs for, so they are only reported as unavailable.
+/// Why this host cannot run virtual machines, if it cannot open KVM. Computers are often sold with
+/// hardware virtualization switched off, and a daemon that does not start cannot say so to anyone.
+pub fn missing_kvm() -> Option<String> {
+    let device = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm");
+    let err = device.err()?;
+    Some(format!(
+        "virtual machines cannot run on this host: hardware virtualization (Intel VT-x or AMD-V) \
+         is switched off in the firmware of this computer, or its processor has none. Switch it \
+         on in the BIOS setup and restart. Containers and applications work without it. \
+         (/dev/kvm: {err})"
+    ))
+}
+
+/// Looks at the storage pools that were added after the host was set up, and returns those that
+/// cannot be used with the reason. Such a pool is one disk, which can die or be taken out, and
+/// the host has to start without it then.
+pub async fn unusable_added_pools(args: &DaemonArgs) -> std::collections::BTreeMap<String, String> {
+    let mut unusable = std::collections::BTreeMap::new();
+    for pool in args.added_pools() {
+        if let whiter_storage::PoolSpec::Zfs { dataset } = &pool.location
+            && let Err(err) = whiter_host::import_pool(dataset).await
+        {
+            warn!(pool = %pool.name, error = %err, "a storage pool could not be imported");
+        }
+        let opened = whiter_storage::Pool::open(&pool.name, &pool.location, &args.qemu_img).await;
+        if let Err(err) = opened {
+            warn!(pool = %pool.name, error = %err, "leaving out a storage pool");
+            unusable.insert(pool.name, err.to_string());
+        }
+    }
+    unusable
+}
+
+/// Virtual machines are wanted unless only containers are. A host that cannot run them still
+/// starts, so that its clients can show why. Containers are an addition that many hosts lack the
+/// programs for, so they are only reported as unavailable too.
 pub async fn open(
     args: &DaemonArgs,
     store: Arc<dyn StateStore>,
@@ -32,6 +69,9 @@ pub async fn open(
         Arc::new(UnavailableBackend::new(
             "virtual machines are disabled on this host",
         ))
+    } else if let Some(reason) = missing_kvm() {
+        warn!("{reason}");
+        Arc::new(UnavailableBackend::new(reason))
     } else {
         let backend =
             KvmBackend::new(args.kvm_config(Arc::clone(bridges))?, Arc::clone(&keys)).await;
@@ -64,7 +104,10 @@ pub async fn open(
             (Arc::clone(&unavailable), unavailable)
         }
     };
-    if only_containers && [&containers, &stacks].iter().all(|b| is_unavailable(b)) {
+    if [&vms, &containers, &stacks]
+        .iter()
+        .all(|b| is_unavailable(b))
+    {
         anyhow::bail!("this host can run neither virtual machines nor containers");
     }
     Ok(Arc::new(RoutingBackend::new(vms, containers, stacks)))

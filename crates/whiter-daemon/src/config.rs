@@ -243,6 +243,10 @@ pub struct DaemonArgs {
         value_delimiter = ','
     )]
     pub storage_pools: Vec<StoragePool>,
+    /// Pools that were added later and cannot be used right now, with the reason. Found when the
+    /// daemon starts, so that a disk that has died does not keep the host from starting.
+    #[arg(skip)]
+    pub unusable_pools: std::collections::BTreeMap<String, String>,
     /// Existing host bridge that VMs and containers may be connected to. Can be repeated or comma-separated.
     #[arg(long = "bridge", env = "WHITER_BRIDGES", value_delimiter = ',')]
     pub bridges: Vec<String>,
@@ -454,8 +458,53 @@ impl DaemonArgs {
         }
     }
 
+    /// Where the pools are remembered that were made out of disks after the host was set up, one
+    /// `name=location` per line.
+    pub fn added_pools_file(&self) -> PathBuf {
+        self.data_dir.join("storage-pools")
+    }
+
+    /// The pools of that file. What nobody can read is left out, because the host has to start.
+    #[cfg(target_os = "linux")]
+    pub fn added_pools(&self) -> Vec<StoragePool> {
+        let file = self.added_pools_file();
+        let lines = match std::fs::read_to_string(&file) {
+            Ok(lines) => lines,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => {
+                tracing::warn!(file = %file.display(), error = %err, "cannot read the added storage pools");
+                return Vec::new();
+            }
+        };
+        let lines = lines.lines().map(str::trim);
+        let lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
+        let mut pools: Vec<StoragePool> = Vec::new();
+        for line in lines {
+            match line.parse::<StoragePool>() {
+                Ok(pool) if pools.iter().all(|known| known.name != pool.name) => pools.push(pool),
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(file = %file.display(), line, error = %err, "skipping a storage pool");
+                }
+            }
+        }
+        pools
+    }
+
     #[cfg(target_os = "linux")]
     pub fn pools(&self) -> anyhow::Result<std::collections::BTreeMap<String, PoolSpec>> {
+        let mut pools = self.configured_pools()?;
+        for pool in self.added_pools() {
+            // What the options of the host say comes first.
+            if !self.unusable_pools.contains_key(&pool.name) {
+                pools.entry(pool.name).or_insert(pool.location);
+            }
+        }
+        Ok(pools)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn configured_pools(&self) -> anyhow::Result<std::collections::BTreeMap<String, PoolSpec>> {
         let mut pools = std::collections::BTreeMap::new();
         for pool in &self.storage_pools {
             let location = match &pool.location {
@@ -817,6 +866,36 @@ mod tests {
         for invalid in ["fast", "fast=", "../x=/a", "=/a", "x=zfs:-o"] {
             assert!(parse(&["--storage-pool", invalid]).is_err(), "{invalid}");
         }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pools_that_were_added_later_follow_the_configured_ones() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let data = dir.path().to_str().context("the path is not UTF-8")?;
+        let mut args = parse(&[
+            "--data-dir",
+            data,
+            "--storage-pool",
+            "local=zfs:rpool/disks",
+        ])?;
+        assert_eq!(args.pools()?.len(), 1);
+        std::fs::write(
+            args.added_pools_file(),
+            "ssd=zfs:ssd/disks\n\n# a note\nlocal=zfs:other/disks\nnot a pool\ngone=zfs:gone/disks\n",
+        )?;
+        args.unusable_pools
+            .insert("gone".to_owned(), "the disk is missing".to_owned());
+        let pools = args.pools()?;
+        let names: Vec<&str> = pools.keys().map(String::as_str).collect();
+        assert_eq!(names, ["local", "ssd"]);
+        let dataset = |name: &str| match pools.get(name) {
+            Some(PoolSpec::Zfs { dataset }) => dataset.clone(),
+            _ => String::new(),
+        };
+        assert_eq!(dataset("local"), "rpool/disks");
+        assert_eq!(dataset("ssd"), "ssd/disks");
         Ok(())
     }
 

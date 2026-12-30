@@ -10,6 +10,7 @@ mod containers;
 mod flows;
 mod hardware;
 mod history;
+mod host;
 mod isolation;
 mod jit;
 mod network;

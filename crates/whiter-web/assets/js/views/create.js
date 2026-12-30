@@ -8,7 +8,7 @@ import { bytes, mebibytes, mib } from '../format.js';
 import { t } from '../i18n.js';
 import { readTags, tagField } from '../many.js';
 import { data, finished, load, need, nodes, scope } from '../store.js';
-import { announce, explain, operate } from '../work.js';
+import { announce, explain, hush, operate } from '../work.js';
 import { disksOf, freeNumber } from '../workload.js';
 
 const EXAMPLE = `services:
@@ -30,7 +30,10 @@ function files(kind) {
 }
 
 export function networkOptions(isVm) {
-  const bridges = (data.networks ?? []).map((network) => [network.name, network.description ? `${network.name} (${network.description})` : network.name]);
+  const networks = (data.networks ?? []).map((network) => [network.name, network.description ? `${network.name} (${network.description})` : network.name]);
+  // The bridges that the host has come first: on most hosts that is the network guests belong in.
+  const own = (data.bridges ?? []).filter((name) => !networks.some(([known]) => known === name)).map((name) => [name, t('network-host-bridge', { name })]);
+  const bridges = [...own, ...networks];
   const other = [OTHER, t('network-other')];
   return isVm ? [...bridges, ['*user', t('network-user')], ['*isolated', t('network-isolated')], other] : [...bridges, ['', t('network-isolated')], other];
 }
@@ -181,8 +184,11 @@ function build() {
     submit.disabled = true;
     problem.hidden = true;
     const label = `${t('create')}: ${values.name}`;
+    let body = null;
+    // Getting files and asking the server can take a while, and the form says nothing meanwhile.
+    announce(`${label}: ${t('job-working')}`, { tone: 'warn' });
     try {
-      const body = await description(values);
+      body = await description(values);
       await operate(label, () => call('POST', ['workloads'], { body }), {
         topics: ['workloads', 'pools', 'quotas'],
         // The form stays until the server has accepted it.
@@ -192,10 +198,14 @@ function build() {
         } },
       });
     } catch (error) {
+      hush();
       problem.textContent = explain(error);
       problem.hidden = false;
       problem.scrollIntoView({ block: 'center' });
     }
+    // The server has read the password by now, and nothing else needs this copy of it.
+    const copy = body?.provisioning?.password_secret_id;
+    if (copy) call('DELETE', ['vault', copy]).catch(() => {});
     submit.disabled = false;
   };
 
@@ -207,11 +217,11 @@ function build() {
   return {
     element,
     shown() {
-      load('library', 'catalog', 'networks', 'pools', 'quotas');
+      load('library', 'catalog', 'networks', 'bridges', 'pools', 'quotas');
       if (isEmpty) reset();
     },
     update() {
-      need('library', 'catalog', 'networks');
+      need('library', 'catalog', 'networks', 'bridges');
       // What can be chosen may only be known now. A form that someone has begun stays as it is.
       const known = JSON.stringify([files('image'), files('iso'), files('container_template'), networkOptions(true), projectOptions(), poolOptions().map(([name]) => name), nodeOptions()]);
       if (isEmpty && known !== seen) {

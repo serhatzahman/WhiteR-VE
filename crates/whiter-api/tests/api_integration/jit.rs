@@ -159,6 +159,30 @@ fn self_approval_is_refused_unless_breakglass_is_enabled() -> TestResult {
 }
 
 #[test]
+fn tickets_say_whether_their_owner_may_approve_them() -> TestResult {
+    run_async(async {
+        for allowed in [false, true] {
+            let mut config = test_config(true);
+            config.allow_self_approve_breakglass = allowed;
+            let app = TestApp::start(&config).await?;
+            let target = format!("workload:{}", app.workload(100)?.id);
+            let request = ticket_request("workload.stop", &target);
+            let (status, ticket) = app
+                .send(Method::POST, "/api/v1/jit/requests", &app.admin, request)
+                .await?;
+            assert_eq!(status, StatusCode::CREATED, "{ticket}");
+            assert_eq!(ticket.get("self_approval"), Some(&Value::from(allowed)));
+            let (_, tickets) = app
+                .send(Method::GET, "/api/v1/jit/requests", &app.admin, None)
+                .await?;
+            let listed = tickets.pointer("/0/self_approval");
+            assert_eq!(listed, Some(&Value::from(allowed)), "{tickets}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn every_destructive_operation_needs_its_own_ticket() -> TestResult {
     run_async(async {
         let app = TestApp::start(&test_config(true)).await?;

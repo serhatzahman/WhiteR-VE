@@ -16,7 +16,18 @@
 | `rbd:vms`, `rbd:user@vms` | one RBD image per disk, using `/etc/ceph/ceph.conf` | RBD clone |
 | `shared:/mnt/shared` | a directory that all hosts of a cluster have mounted | backing file |
 
-Pools must already exist, and all but directories need root privileges and the tools of the storage system. Disks move between pools of any kind while the VM runs (`POST /workloads/{vmid}/disks/{disk}/move`). `GET /storage/pools` shows the capacity, and alert rules on `zfs_capacity_pct` use the fullest pool of any kind.
+These pools must already exist, and all but directories need root privileges and the tools of the storage system. Disks move between pools of any kind while the VM runs (`POST /workloads/{vmid}/disks/{disk}/move`). `GET /storage/pools` shows the capacity, and alert rules on `zfs_capacity_pct` use the fullest pool of any kind.
+
+### A new pool from a spare disk
+
+A whole disk that nothing uses becomes a ZFS pool without any work on the host:
+
+- In the web interface: **Storage > Add a disk**.
+- On the command line: `whiterctl disks` lists the free disks, and `whiterctl disks use sdb --name tank` makes the pool `tank` out of one. A disk that is not empty also needs `--erase`, and everything on it is lost.
+
+Only disks that are not mounted, belong to no pool, and have at least 8 GB are offered. The service of the host starts again afterwards to use the pool, which takes a few seconds. Workloads keep running, and the apps reconnect by themselves. Nothing is started while a backup or another long task runs.
+
+If such a disk is missing when the host starts, the host starts without that pool and says so in a notice. The desktop and Android apps cannot add disks yet.
 
 ### When will it be full?
 

@@ -64,6 +64,10 @@ struct Options {
     /// Minutes to wait until somebody approves the destruction of something. 0 fails right away.
     #[arg(long, global = true, default_value_t = 15)]
     approval_wait: u64,
+    /// Approve what this command asks for right away, where the cluster lets administrators
+    /// approve their own requests. It is recorded as such.
+    #[arg(long, global = true)]
+    approve_own: bool,
 }
 
 #[derive(Subcommand)]
@@ -101,6 +105,16 @@ enum Commands {
         #[arg(long)]
         node: Option<String>,
     },
+    /// Show the disks of a host that nothing uses, or make a storage pool out of one.
+    Disks {
+        #[arg(long, global = true)]
+        node: Option<String>,
+        #[command(subcommand)]
+        command: Option<storage::DisksCommand>,
+    },
+    /// Who may open the web interface of the cluster.
+    #[command(subcommand)]
+    Web(storage::WebCommand),
     /// Show the networks, or the addresses they have given to workloads.
     Networks {
         #[arg(long)]
@@ -317,7 +331,10 @@ async fn async_main() -> Result<()> {
         tls_sha256_pin: options.tls_sha256_pin,
     };
     let session = Session {
-        client: connection.connect().await?,
+        client: connection
+            .connect()
+            .await?
+            .approving_own(options.approve_own),
         format,
         consent: Consent {
             wait: Duration::from_secs(options.approval_wait.saturating_mul(60)),
@@ -409,6 +426,10 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
         Commands::Snapshots(command) => snapshots::run(session, command).await,
         Commands::History(args) => history::run(session, args).await,
         Commands::Storage { node } => storage::run(session, node.as_deref()).await,
+        Commands::Disks { node, command } => {
+            storage::disks(session, node.as_deref(), command).await
+        }
+        Commands::Web(command) => storage::web(session, command).await,
         Commands::Networks { addresses } => networks(session, addresses).await,
         Commands::Backup(command) => backup::run(session, command).await,
         Commands::Plan(args) => describe::plan(session, &args).await,

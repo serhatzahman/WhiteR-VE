@@ -16,6 +16,7 @@ use crate::benchmark::{self, NetworkBenchmark};
 use crate::boot::{BootEnvironment, BootEnvironments};
 use crate::command::run;
 use crate::media;
+use crate::pools::{self, SpareDisk};
 use crate::power;
 use crate::profile::{self, Deviation, HostProfile};
 use crate::sensors::{self, DiskHealth, PowerMeter, Temperature};
@@ -62,6 +63,10 @@ impl HostHealth {
             .filter_map(|disk| disk.temperature_c)
             .max()
     }
+}
+
+fn no_pools() -> CoreError {
+    CoreError::Unsupported("this host cannot make storage pools out of disks".to_owned())
 }
 
 fn no_shares() -> CoreError {
@@ -138,6 +143,20 @@ pub trait HostControl: Send + Sync {
     }
     async fn delete_share_account(&self, _name: &str, _left: &[String]) -> CoreResult<()> {
         Err(no_shares())
+    }
+
+    /// Disks that nothing uses, which could become storage pools.
+    async fn spare_disks(&self) -> CoreResult<Vec<SpareDisk>> {
+        Err(no_pools())
+    }
+    /// Makes a storage pool out of a whole disk, which is erased if `erase` allows that, and
+    /// returns where the pool is in the way `--storage-pool` takes it.
+    async fn create_disk_pool(&self, _name: &str, _disk: &str, _erase: bool) -> CoreResult<String> {
+        Err(no_pools())
+    }
+    /// Starts this program again in a moment, when the answer is out. Guests keep running.
+    async fn restart_service(&self) -> CoreResult<()> {
+        Err(no_pools())
     }
 
     /// Whether this program belongs to a package that the host can replace.
@@ -320,6 +339,18 @@ impl HostControl for LinuxHost {
 
     async fn eject_disk(&self, path: &Path) -> CoreResult<()> {
         media::eject(path).await
+    }
+
+    async fn spare_disks(&self) -> CoreResult<Vec<SpareDisk>> {
+        pools::spare_disks().await
+    }
+
+    async fn create_disk_pool(&self, name: &str, disk: &str, erase: bool) -> CoreResult<String> {
+        pools::create(name, disk, erase).await
+    }
+
+    async fn restart_service(&self) -> CoreResult<()> {
+        pools::restart_service().await
     }
 
     #[cfg(unix)]

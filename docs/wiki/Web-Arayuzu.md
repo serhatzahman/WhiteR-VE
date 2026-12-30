@@ -8,7 +8,9 @@
 
 ## Bağlanma
 
-Web arayüzü **yalnızca Tailscale veya WireGuard üzerinden, bir de sunucunun kendisinden** açılır. Yerel ağdan veya internetten girildiğinde yalnızca bunu anlatan bir sayfa çıkar. Adres her zaman şöyledir: `https://<VPN'deki adres>:8443`
+Siz başka türlü seçmedikçe web arayüzü **yalnızca Tailscale veya WireGuard üzerinden, bir de sunucunun kendisinden** açılır. Yerel ağdan veya internetten girildiğinde yalnızca bunu anlatan bir sayfa çıkar. Adres o zaman şöyledir: `https://<VPN'deki adres>:8443`
+
+Evde çoğu zaman sunucunun bulunduğu ağ yeterlidir. Kurulum bunu sorar. Sonradan bir yönetici, oturum açılmış herhangi bir bilgisayarda `whiterctl web access lan` yazarak veya web arayüzünde **Ayarlar > Güvenlik** altından sayfaları o ağa açar. Adres o zaman `https://<sunucunun adresi>:8443` olur. `whiterctl web access vpn` yeniden kapatır. Değişiklik hemen ve kümedeki bütün sunucularda geçerli olur.
 
 VPN bir kez kurulur: masaüstü uygulamasında **Ağ** sayfasından veya sunucunun üzerinden.
 
@@ -85,7 +87,7 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 
 ## Güvenlik
 
-- Sayfayı kimin göreceğini `/etc/whiter/whiterd.env` içindeki `WHITER_WEB_ACCESS` belirler: `vpn` varsayılandır, `lan` yerel ağa da açar, `off` kapatır. Değiştirdikten sonra servisi yeniden başlatın: `systemctl restart whiterd`
+- `/etc/whiter/whiterd.env` içindeki `WHITER_WEB_ACCESS`, sunucunun neyle başlayacağını söyler: `vpn` varsayılandır, `lan` sayfayı yerel ağa da açar. Bir yöneticinin `whiterctl web access` ile veya **Ayarlar > Güvenlik** altından seçtiği, bu ikisinden önce gelir. `off` sayfayı tümüyle kapatır ve bunu yalnızca bu dosya değiştirir. Dosyayı değiştirdikten sonra servisi yeniden başlatın: `systemctl restart whiterd`
 - `lan`, 8443 portuna ulaşabilen herkese açar. İnternetten erişilen bir sunucuda kullanmayın.
 - Bu ayar yalnızca sayfa içindir. Uygulamaların kullandığı API eskisi gibi erişilebilir kalır ve her zaman giriş ister.
 - Tehlikeli işlemler uygulamalardaki onayın aynısını ister, her şey denetim kaydına yazılır.

@@ -281,6 +281,21 @@ impl AppState {
         }
     }
 
+    /// Tells people what is wrong with this host, by what it is about, until it is called without
+    /// it. Call it after the start.
+    pub fn note_host_problems(
+        &self,
+        problems: &std::collections::BTreeMap<String, String>,
+    ) -> CoreResult<()> {
+        let prefix = format!("host-problem/{}/", self.node);
+        for (about, problem) in problems {
+            let problem = problem.clone();
+            let what = NoticeKind::Attention { problem };
+            self.begin_condition(&format!("{prefix}{about}"), "*", &what)?;
+        }
+        self.forget_conditions(&prefix, |about| problems.contains_key(about))
+    }
+
     /// Tells people about the problems of the cluster, by what they are about.
     pub(crate) fn note_problems(
         &self,

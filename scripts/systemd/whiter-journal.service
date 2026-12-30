@@ -1,0 +1,13 @@
+# Hosts from the ISO keep /var/log in a ZFS dataset of its own, which is mounted after the journal
+# has looked for its directory there. Without this, the journal stays in memory and nobody can
+# read after a restart why the host went down.
+[Unit]
+Description=Keep the journal of a WhiteR VE host on its disks
+After=zfs.target systemd-journald.service
+ConditionPathIsMountPoint=/var/log
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mkdir -p /var/log/journal
+ExecStart=/usr/bin/systemd-tmpfiles --create --prefix /var/log/journal
+ExecStart=/usr/bin/journalctl --flush

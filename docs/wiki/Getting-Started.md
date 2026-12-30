@@ -50,6 +50,7 @@ whiterd --storage-pool fast=/srv/nvme --storage-pool slow=/srv/hdd --bridge vmbr
 - Bridges must already exist. VLANs need a bridge with `vlan_filtering` turned on. Without it, guests on that bridge can reach every VLAN it carries by tagging their own frames, so do not connect such a bridge to a trunk port.
 - Bridges, PCI passthrough, and SR-IOV need root privileges.
 - VMs keep running while `whiterd` restarts. A systemd unit must set `KillMode=process`, or systemd ends them together with the daemon.
+- Virtual machines that are made from a cloud image install the QEMU guest agent at their first start, if they reach the package sources of their system. Their addresses then show in the lists of the web interface.
 - Linux guests: run `whiter-guest-agent` as root. Windows guests: install the QEMU guest agent from the virtio-win drivers, which freezes volumes through VSS.
 
 ## Installing the daemon as a service
@@ -70,7 +71,7 @@ WHITER_STORAGE_POOLS=fast=/srv/nvme
 - Any address but the loopback one needs a certificate. It may be self-signed: the clients show its fingerprint once and accept only this certificate from then on.
 - The password in `first-password` is good for the first login only and has to be changed there.
 - Keep the passphrase of the vault in a safe place as well. Without it, nobody can read the stored secrets.
-- Stopping, isolating, and deleting need the approval of a second administrator. For a single administrator there is `WHITER_ALLOW_SELF_APPROVE_BREAKGLASS=true`, whose every use is in the audit log.
+- Stopping, isolating, and deleting need the approval of a second administrator. For a single administrator there is `WHITER_ALLOW_SELF_APPROVE_BREAKGLASS=true`, which the installation sets when you say that you are the only one. You then approve your own requests: with the **Approve** button that the web interface shows next to the request, with `whiterctl approvals approve`, or at once with `whiterctl --approve-own`. Every such use is in the audit log.
 - `whiterd --help` lists all options.
 
 ## Going on

@@ -23,13 +23,16 @@ export const pendingApprovals = () => (data.approvals ?? []).filter((ticket) => 
 /** What a request says, and how it can be answered. Its buttons are about this request only. */
 export function approvalOf(ticket) {
   const isOwn = ticket.requested_by === session.current.user.username;
+  // Older servers do not say whether people may approve what they asked for.
+  const own = { true: 'web-approval-own', false: 'web-approval-other' }[ticket.self_approval] ?? 'web-approval-unknown';
+  const mayApprove = !isOwn || ticket.self_approval !== false;
   return {
     key: `approval ${ticket.id}`,
     tone: 'warn',
     symbol: 'shield-alert',
     title: t('web-approval', { who: ticket.requested_by, what: askedAction(ticket.action), target: describeTarget(ticket.target) }),
-    detail: t(isOwn ? 'web-approval-own' : 'web-approval-cost', { minutes: minutesUntil(ticket.expires_utc) }),
-    actions: session.isAdmin ? [button(t('deny'), () => answer(ticket, 'deny')), button(t('approve'), () => answer(ticket, 'approve'), { kind: 'btn btn-main' })] : [],
+    detail: t(isOwn ? own : 'web-approval-cost', { minutes: minutesUntil(ticket.expires_utc) }),
+    actions: session.isAdmin ? [button(t('deny'), () => answer(ticket, 'deny')), mayApprove && button(t('approve'), () => answer(ticket, 'approve'), { kind: 'btn btn-main' })] : [],
   };
 }
 

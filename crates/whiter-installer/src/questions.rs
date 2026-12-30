@@ -36,6 +36,8 @@ pub struct Questions<'a> {
     dialog: Dialog,
     tools: &'a Tools,
     answers: Answers,
+    /// Until then the answer about the web interface follows the one about Tailscale.
+    web_was_asked: bool,
 }
 
 impl<'a> Questions<'a> {
@@ -45,6 +47,7 @@ impl<'a> Questions<'a> {
                 language: Language::En,
             },
             tools,
+            web_was_asked: false,
             answers: Answers {
                 language: Language::En,
                 keyboard: "us".to_owned(),
@@ -55,6 +58,7 @@ impl<'a> Questions<'a> {
                 only_administrator: false,
                 ssh_keys: Vec::new(),
                 ssh_password_login: false,
+                web_on_lan: false,
                 vault_passphrase: None,
                 tailscale_auth_key: None,
                 disks: Disks::default(),
@@ -90,7 +94,8 @@ impl<'a> Questions<'a> {
                 8 => self.administrators().await?,
                 9 => self.vault().await?,
                 10 => self.tailscale().await?,
-                11 => self.confirm().await?,
+                11 => self.web().await?,
+                12 => self.confirm().await?,
                 _ => return Ok(Some((self.dialog, self.answers))),
             };
             number = match step {
@@ -121,6 +126,27 @@ impl<'a> Questions<'a> {
         }
         self.dialog.language = language;
         self.answers.language = language;
+        if !hardware::can_virtualize() {
+            let title = self.say(
+                "Virtual machines are switched off",
+                "Sanal makineler kapalı",
+            );
+            let text = self.say(
+                "This computer cannot run virtual machines now: hardware virtualization (Intel \
+                 VT-x or AMD-V) is switched off in its firmware, or its processor has none.\n\n\
+                 You can go on. Containers and applications work without it. For virtual \
+                 machines, switch it on in the BIOS setup, often under Advanced, CPU \
+                 Configuration, as Intel Virtualization Technology or SVM Mode. That can also be \
+                 done after the installation.",
+                "Bu bilgisayar şu anda sanal makine çalıştıramıyor: donanım sanallaştırması \
+                 (Intel VT-x veya AMD-V) BIOS'ta kapalı ya da işlemcide yok.\n\n\
+                 Devam edebilirsiniz. Konteynerler ve uygulamalar onsuz da çalışır. Sanal \
+                 makineler için BIOS ayarlarından açın; çoğunlukla Advanced, CPU Configuration \
+                 altında Intel Virtualization Technology veya SVM Mode adıyla bulunur. Bu, \
+                 kurulumdan sonra da yapılabilir.",
+            );
+            self.dialog.message(title, text).await?;
+        }
         Ok(Step::Next)
     }
 
@@ -202,16 +228,26 @@ impl<'a> Questions<'a> {
         let title = self.say("System disks", "Sistem diskleri");
         let text = self.say(
             "Choose the disks for the system and the workloads with the space bar. Several disks \
-             protect against the failure of one.\n\nEVERYTHING on the chosen disks will be erased.",
+             protect against the failure of one, but are only as fast and as large as the \
+             slowest and smallest of them.\n\nEVERYTHING on the chosen disks will be erased.\n\n\
+             Is a disk missing here? Then the firmware hides it: in the BIOS setup, choose AHCI \
+             instead of RAID or Intel RST, switch VMD off, and switch the M.2 slot on.",
             "Sistem ve iş yükleri için diskleri boşluk tuşuyla seçin. Birden çok disk seçerseniz \
-             biri bozulduğunda veri kaybolmaz.\n\nSeçilen disklerdeki HER ŞEY silinecek.",
+             biri bozulduğunda veri kaybolmaz; ancak hız ve alan, en yavaş ve en küçük diske \
+             göre olur.\n\nSeçilen disklerdeki HER ŞEY silinecek.\n\n\
+             Bir disk burada görünmüyorsa BIOS onu gizliyordur: BIOS ayarlarında RAID veya Intel \
+             RST yerine AHCI seçin, VMD'yi kapatın ve M.2 yuvasını açın.",
         );
         loop {
             let known = hardware::disks(self.tools).await?;
             if known.is_empty() {
                 let text = self.say(
-                    "There is no disk with at least 16 GB. Connect one and try again.",
-                    "En az 16 GB'lık bir disk bulunamadı. Disk takıp yeniden deneyin.",
+                    "There is no disk with at least 16 GB. Connect one and try again. If there \
+                     is one, the firmware hides it: in the BIOS setup, choose AHCI instead of \
+                     RAID or Intel RST, and switch VMD off.",
+                    "En az 16 GB'lık bir disk bulunamadı. Disk takıp yeniden deneyin. Disk \
+                     takılıysa BIOS onu gizliyordur: BIOS ayarlarında RAID veya Intel RST yerine \
+                     AHCI seçin ve VMD'yi kapatın.",
                 );
                 self.dialog.message(title, text).await?;
                 return Ok(Step::Back);
@@ -554,6 +590,48 @@ impl<'a> Questions<'a> {
                 Err(problem) => self.complain(&problem).await?,
             }
         }
+    }
+
+    async fn web(&mut self) -> anyhow::Result<Step> {
+        let title = self.say("Web interface", "Web arayüzü");
+        let text = self.say(
+            "The web interface opens in a browser at the address of this host, port 8443. From \
+             where may it be opened? The apps for Windows, Linux, and Android work in both \
+             cases. `whiterctl web access` changes this later.",
+            "Web arayüzü, tarayıcıda bu sunucunun adresinin 8443 numaralı kapısından açılır. \
+             Nereden açılabilsin? Windows, Linux ve Android uygulamaları iki durumda da çalışır. \
+             Bu ayar sonradan `whiterctl web access` ile değiştirilir.",
+        );
+        let choices = [
+            (
+                "lan",
+                self.say(
+                    "From the network that this host is in, such as the one at home",
+                    "Sunucunun bulunduğu ağdan, örneğin evdeki ağdan",
+                ),
+            ),
+            (
+                "vpn",
+                self.say(
+                    "Only through Tailscale or WireGuard",
+                    "Yalnızca Tailscale veya WireGuard üzerinden",
+                ),
+            ),
+        ]
+        .map(owned);
+        if !self.web_was_asked {
+            // Without a VPN the pages could not be opened from anywhere but the host itself.
+            self.answers.web_on_lan = self.answers.tailscale_auth_key.is_none();
+        }
+        let current = if self.answers.web_on_lan {
+            "lan"
+        } else {
+            "vpn"
+        };
+        let reply = self.dialog.choose(title, text, &choices, current).await?;
+        self.answers.web_on_lan = given!(reply) == "lan";
+        self.web_was_asked = true;
+        Ok(Step::Next)
     }
 
     async fn confirm(&mut self) -> anyhow::Result<Step> {

@@ -26,6 +26,10 @@ use crate::runtime::run_blocking;
 const MAX_FLOWS: usize = 2000;
 const FLOW_CHANNEL_CAPACITY: usize = 1024;
 const CONCURRENT_LOOKUPS: usize = 8;
+/// A guest without an agent does not answer at all.
+const OBSERVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+/// Enough to tell a workload from others.
+const MAX_OBSERVED: usize = 4;
 
 /// Decision of the firewall with the project it concerns.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +59,8 @@ pub(crate) struct NetworkRuntime {
     /// Address of each route that can be reached.
     upstreams: Mutex<HashMap<Uuid, SocketAddr>>,
     tailnet_failure: Mutex<Option<String>>,
+    /// Addresses that the running workloads of this host were last seen with, by their number.
+    observed: Mutex<BTreeMap<u32, Vec<String>>>,
 }
 
 #[derive(Default)]
@@ -85,6 +91,7 @@ impl Default for NetworkRuntime {
             flow_tx: broadcast::channel(FLOW_CHANNEL_CAPACITY).0,
             upstreams: Mutex::default(),
             tailnet_failure: Mutex::default(),
+            observed: Mutex::default(),
         }
     }
 }
@@ -178,6 +185,29 @@ impl NetworkRuntime {
 }
 
 /// Cannot be the name of a network or tunnel.
+/// The addresses of a workload that others could reach it at, IPv4 first.
+fn reachable_addresses(interfaces: &[whiter_core::GuestInterface]) -> Vec<String> {
+    let texts = interfaces.iter().flat_map(|interface| &interface.addresses);
+    let mut addresses: Vec<IpAddr> = texts
+        .filter_map(|text| text.split('/').next()?.parse().ok())
+        .filter(|address| match address {
+            IpAddr::V4(address) => {
+                !(address.is_loopback() || address.is_link_local() || address.is_unspecified())
+            }
+            // Those that begin with fe80 only work on the same cable.
+            IpAddr::V6(address) => {
+                !(address.is_loopback()
+                    || address.is_unspecified()
+                    || address.segments()[0] & 0xffc0 == 0xfe80)
+            }
+        })
+        .collect();
+    addresses.sort_by_key(IpAddr::is_ipv6);
+    addresses.dedup();
+    addresses.truncate(MAX_OBSERVED);
+    addresses.iter().map(ToString::to_string).collect()
+}
+
 fn address_key(network: &str) -> String {
     format!("{network}/addresses")
 }
@@ -285,6 +315,35 @@ impl AppState {
         let mut workloads = self.store.list_workloads()?;
         workloads.retain(|workload| self.is_local(workload) || self.is_arriving(workload));
         network.apply_firewall(&networks, &workloads).await
+    }
+
+    /// Looks up which addresses the running workloads of this host have: those of containers
+    /// are read from the host, those of virtual machines come from their guest agent. Many get
+    /// theirs from a router that this program knows nothing about. Call this regularly.
+    pub async fn observe_addresses(&self) -> CoreResult<()> {
+        let mut workloads = self.local_workloads()?;
+        workloads.retain(|workload| {
+            workload.status == WorkloadStatus::Running && workload.kind != WorkloadKind::OciCompose
+        });
+        // Nothing of this is borrowed, so that the lookups can run side by side in a task.
+        let asked = workloads.into_iter().map(|workload| {
+            let hypervisor = Arc::clone(&self.hypervisor);
+            async move {
+                let asked = hypervisor.guest_interfaces(workload.vmid, workload.id);
+                let answer = tokio::time::timeout(OBSERVE_TIMEOUT, asked).await;
+                let addresses = reachable_addresses(&answer.ok()?.ok()?);
+                (!addresses.is_empty()).then_some((workload.vmid, addresses))
+            }
+        });
+        let found = futures_util::stream::iter(asked).buffer_unordered(CONCURRENT_LOOKUPS);
+        let found: Vec<Option<(u32, Vec<String>)>> = found.collect().await;
+        *lock(&self.runtime.network.observed) = found.into_iter().flatten().collect();
+        Ok(())
+    }
+
+    /// What [`Self::observe_addresses`] has found.
+    pub(crate) fn observed_addresses(&self) -> BTreeMap<u32, Vec<String>> {
+        lock(&self.runtime.network.observed).clone()
     }
 
     /// Gives every network card its address, and lets the host tell it to the workloads.

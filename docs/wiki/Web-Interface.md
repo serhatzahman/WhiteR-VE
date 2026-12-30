@@ -8,7 +8,9 @@
 
 ## Connecting
 
-The web interface opens **only through Tailscale or WireGuard, or on the host itself**. In the local network and on the internet it answers with a page that says so. The address is always `https://<address in the VPN>:8443`.
+Unless you choose otherwise, the web interface opens **only through Tailscale or WireGuard, or on the host itself**. In the local network and on the internet it answers with a page that says so. The address is then `https://<address in the VPN>:8443`.
+
+At home, the network that the host is in is often enough. The installation asks for it, and afterwards an administrator opens the pages for that network with `whiterctl web access lan` on any computer that is logged in, or in the web interface itself under **Settings > Security**. The address is then `https://<address of the host>:8443`. `whiterctl web access vpn` closes them again. The change applies at once and to all hosts of a cluster.
 
 The VPN is set up once, in the desktop app under **Network** or on the host.
 
@@ -85,7 +87,7 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 
 ## Security
 
-- `WHITER_WEB_ACCESS` in `/etc/whiter/whiterd.env` decides who sees the page: `vpn` is the default, `lan` opens it for the local network too, and `off` switches it off. Restart the service afterwards: `systemctl restart whiterd`
+- `WHITER_WEB_ACCESS` in `/etc/whiter/whiterd.env` says what a host begins with: `vpn` is the default, and `lan` opens the page for the local network too. What an administrator has chosen with `whiterctl web access` or under **Settings > Security** comes before both. `off` switches the page off for good, and nothing but this file changes that. Restart the service after a change of the file: `systemctl restart whiterd`
 - `lan` opens it for everyone who can reach port 8443. Never use it on a host that is reachable from the internet.
 - The setting is about the page. The API of the apps stays reachable as before and always needs a login.
 - Dangerous actions need the same approval as in the apps, and everything is in the audit log.

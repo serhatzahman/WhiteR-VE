@@ -105,6 +105,10 @@ pub struct JitApproval {
     pub approved_by: Option<String>,
     pub created_utc: String,
     pub expires_utc: String,
+    /// The cluster lets an administrator approve what they asked for themselves. Filled in for
+    /// every answer, so that programs can say who has to act.
+    #[serde(default)]
+    pub self_approval: bool,
 }
 
 /// Returns the canonical (trimmed, lowercase) form of a username used as its storage key.

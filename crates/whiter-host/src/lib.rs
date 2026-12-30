@@ -9,6 +9,7 @@ mod boot;
 mod command;
 mod control;
 mod media;
+mod pools;
 mod power;
 mod profile;
 mod sensors;
@@ -26,6 +27,7 @@ pub use control::{
     HostControl, HostHealth, LinuxHost, LinuxHostConfig, PowerAction, PowerState, ShareConfig,
 };
 pub use media::validate_disk_id;
+pub use pools::{SpareDisk, import_pool};
 pub use profile::{Deviation, HostProfile};
 pub use sensors::{DiskHealth, Temperature};
 pub use simulated::SimulatedHost;

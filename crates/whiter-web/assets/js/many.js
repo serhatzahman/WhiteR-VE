@@ -3,7 +3,7 @@
 import { call, get, guarded, guardOf } from './api.js';
 import { t } from './i18n.js';
 import { data, finished, load, workload } from './store.js';
-import { announce, ask, explain, operate } from './work.js';
+import { announce, approvesOwn, ask, explain, operate } from './work.js';
 import { canStart, isRunning, isTemplate } from './workload.js';
 
 export const tagsOf = (one) => one.labels?.tags ?? [];
@@ -76,7 +76,8 @@ async function stopAll(label, all) {
   const failures = [];
   await Promise.all(all.map((one) => guarded(guardOf(one, 'stop'), 'POST', ['workloads', one.vmid, 'stop'], { force: false }, (ticket, stop) => {
     waiting.push(stop);
-    announce(`${label}: ${t('job-awaits-approval')}`, { tone: 'warn', stop: () => waiting.forEach((giveUp) => giveUp()) });
+    // Each of them needs an approval of its own, which the list of requests offers.
+    announce(`${label}: ${t(approvesOwn(ticket) ? 'job-awaits-own-approval' : 'job-awaits-approval')}`, { tone: 'warn', stop: () => waiting.forEach((giveUp) => giveUp()) });
     load('approvals');
   }).catch((error) => failures.push(`${one.name}: ${explain(error)}`))));
   report(label, all.length, failures, ['workloads']);

@@ -62,18 +62,20 @@ pub(crate) async fn disks() -> CoreResult<Vec<DiskHealth>> {
     for (name, kind) in parse_scan(&scan)? {
         let mut command = Command::new("smartctl");
         // A sleeping disk is not worth waking up for this.
-        command.args([
-            "--json",
-            "--all",
-            "--nocheck=standby",
-            &format!("--device={kind}"),
-            &name,
-        ]);
+        command.args(["--json", "--all", "--nocheck=standby"]);
+        command.args(device_option(&kind));
+        command.arg(&name);
         // The exit status also reports conditions of the disk.
         let answer = output(&mut command, TIMEOUT).await?;
         disks.extend(parse_disk(&name, &answer.stdout));
     }
     Ok(disks)
+}
+
+/// A scan that opens no device calls every SATA disk `scsi`, and asked as that, such a disk
+/// answers nothing. Without the option, `smartctl` finds out by itself that it is behind SAT.
+fn device_option(kind: &str) -> Option<String> {
+    (kind != "scsi").then(|| format!("--device={kind}"))
 }
 
 fn parse_scan(text: &str) -> CoreResult<Vec<(String, String)>> {
@@ -267,6 +269,9 @@ mod tests {
         let scan = r#"{"devices":[{"name":"/dev/nvme0","type":"nvme"},
             {"name":"-rf","type":"sat"},{"name":"/dev/sda","type":"sat"}]}"#;
         assert_eq!(parse_scan(scan)?.len(), 2);
+        // What a scan calls `scsi` is asked without a type, as a SATA disk answers nothing to it.
+        assert_eq!(device_option("scsi"), None);
+        assert_eq!(device_option("nvme").as_deref(), Some("--device=nvme"));
 
         let nvme = r#"{"model_name":"Fast 1","serial_number":"N1",
             "user_capacity":{"bytes":1000},"smart_status":{"passed":true},

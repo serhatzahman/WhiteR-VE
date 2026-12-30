@@ -30,7 +30,7 @@ use tracing::{error, info, warn};
 use whiter_api::telemetry::build_cluster_snapshot;
 use whiter_api::{
     ApiConfig, AppState, BootstrapAdmin, Pace, build_router, seed_default_state,
-    seed_dev_sample_workload,
+    seed_dev_sample_workload, seed_first_project,
 };
 use whiter_audit::{AuditSink, RedbAuditSink};
 use whiter_backup::PointStore;
@@ -56,6 +56,7 @@ const STORAGE_INTERVAL: Duration = Duration::from_secs(60);
 const NETWORK_INTERVAL: Duration = Duration::from_secs(60);
 const ROUTES_INTERVAL: Duration = Duration::from_secs(10);
 const ADDRESSES_INTERVAL: Duration = Duration::from_secs(10);
+const OBSERVE_INTERVAL: Duration = Duration::from_secs(20);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(60);
 /// A cluster without a majority cannot tell this host what has changed.
 const CATCH_UP_TIMEOUT: Duration = Duration::from_secs(45);
@@ -73,7 +74,7 @@ fn main() -> anyhow::Result<()> {
     runtime.block_on(async_main(args))
 }
 
-async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
+async fn async_main(mut args: DaemonArgs) -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             "whiterd=info,whiter_api=info,whiter_audit=info,whiter_kvm=info,whiter_storage=info,\
@@ -85,6 +86,7 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
     if let Some(command) = &args.command {
         return membership::run(&args, command).await;
     }
+    args.unusable_pools = unusable_pools(&args).await;
 
     let tls_acceptor = args
         .check_exposure()?
@@ -105,6 +107,7 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
         None => SelfFencing::Daemon,
     };
     let state = open_state(&args).await?;
+    note_host_problems(&state, &args);
     // Workloads that are still running need their networks, and those that start their rules.
     state
         .apply_networks(false)
@@ -129,10 +132,10 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
     if let Some(cluster) = &state.cluster {
         cluster.serve_requests(app.clone());
     }
-    if args.web_access == WebAccess::Lan {
+    let gate = Gate::new(args.web_access, state.store.clone(), state.network.clone());
+    if gate.access() == WebAccess::Lan {
         warn!("the web interface can be opened without a VPN");
     }
-    let gate = Gate::new(args.web_access, state.store.clone(), state.network.clone());
     let app = app.merge(whiter_web::router(gate));
 
     let listener = TcpListener::bind(args.bind)
@@ -213,8 +216,12 @@ async fn async_main(args: DaemonArgs) -> anyhow::Result<()> {
     let _ = duties_task.await;
     let _ = host_task.await;
     // Until then the important workloads are guarded.
-    if let Err(err) = state.leave_guard(host_ends().await).await {
+    let host_ends = host_ends().await;
+    if let Err(err) = state.leave_guard(host_ends).await {
         error!(error = %err, "important workloads of this host could not be stopped");
+    }
+    if host_ends {
+        stop_before_power_off(&state, &args.data_dir).await;
     }
     let _ = guard_end_tx.send(true);
     let _ = tokio::task::spawn_blocking(move || guard.join()).await;
@@ -291,6 +298,9 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
     state.proxy = Some(Arc::new(proxy));
     state.host = Some(host);
     state.updates = args.updates()?.map(Arc::new);
+    state.web_access = Some(args.web_access);
+    state.added_pools = Some(args.added_pools_file());
+    state.bridges = args.bridges.clone();
     if let Some(node) = node {
         state.node = node;
     }
@@ -377,6 +387,10 @@ fn seed(
         password,
         must_change_password: !args.dev,
     });
+    if !args.dev {
+        seed_first_project(store)
+            .map_err(|err| anyhow!("failed to create the first project: {err}"))?;
+    }
     seed_default_state(store, host_os, admin.as_ref())
         .map_err(|err| anyhow!("failed to seed default state: {err}"))
 }
@@ -407,6 +421,42 @@ async fn start_cluster(
         warn!(error = %err, "the cluster cannot be reached, going on with what this host knows");
     }
     Ok(cluster)
+}
+
+/// Tells people what keeps this host from doing its work, for as long as it is like that.
+fn note_host_problems(state: &AppState, args: &DaemonArgs) {
+    if let Err(err) = state.note_host_problems(&host_problems(args)) {
+        warn!(error = %err, "the problems of this host could not be told to people");
+    }
+}
+
+/// Storage pools that were added later and are missing now.
+async fn unusable_pools(args: &DaemonArgs) -> std::collections::BTreeMap<String, String> {
+    #[cfg(target_os = "linux")]
+    if args.hypervisor_kind() != HypervisorKind::Stub {
+        return hypervisor::unusable_added_pools(args).await;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = args;
+    std::collections::BTreeMap::new()
+}
+
+fn host_problems(args: &DaemonArgs) -> std::collections::BTreeMap<String, String> {
+    let mut problems = std::collections::BTreeMap::new();
+    for (pool, reason) in &args.unusable_pools {
+        let problem = format!(
+            "storage pool '{pool}' is not available, so workloads with disks in it cannot be \
+             used. Connect its disk again and restart the host. ({reason})"
+        );
+        problems.insert(format!("pool-{pool}"), problem);
+    }
+    #[cfg(target_os = "linux")]
+    if args.hypervisor_kind() == HypervisorKind::Kvm
+        && let Some(reason) = hypervisor::missing_kvm()
+    {
+        problems.insert("virtualization".to_owned(), reason);
+    }
+    problems
 }
 
 type Backends = (Arc<dyn HypervisorBackend>, Option<Arc<dyn NetworkBackend>>);
@@ -524,6 +574,14 @@ async fn run_network_loops(state: AppState, shutdown_rx: watch::Receiver<bool>) 
             tokio::time::sleep(ADDRESSES_INTERVAL).await;
         }
     };
+    let observed = async {
+        loop {
+            if let Err(err) = state.observe_addresses().await {
+                warn!(error = %err, "failed to look up the addresses of workloads");
+            }
+            tokio::time::sleep(OBSERVE_INTERVAL).await;
+        }
+    };
     let routes = async {
         loop {
             if let Err(err) = state.refresh_routes().await {
@@ -536,6 +594,7 @@ async fn run_network_loops(state: AppState, shutdown_rx: watch::Receiver<bool>) 
         () = shutdown_requested(shutdown_rx) => {}
         () = repair => {}
         () = addresses => {}
+        () = observed => {}
         () = routes => {}
         () = state.collect_flows() => {}
     }
@@ -585,6 +644,40 @@ async fn run_health_loop(state: &AppState, hottest_disk: watch::Sender<Option<i3
     }
 }
 
+/// Names what a shutdown of the host has stopped, so that it runs again afterwards.
+const STOPPED_AT_SHUTDOWN: &str = "stopped-at-shutdown";
+
+/// Shuts the guests down before the operating system ends their processes, which would be like
+/// pulling their plugs.
+async fn stop_before_power_off(state: &AppState, data_dir: &Path) {
+    info!("the host is shutting down, stopping its workloads first");
+    let stopped = match state.stop_for_shutdown().await {
+        Ok(stopped) => stopped,
+        Err(err) => {
+            error!(error = %err, "the workloads of this host could not be stopped");
+            return;
+        }
+    };
+    let noted = tokio::fs::write(data_dir.join(STOPPED_AT_SHUTDOWN), stopped);
+    if let Err(err) = noted.await {
+        warn!(error = %err, "these workloads stay stopped after the next start of the host");
+    }
+}
+
+/// Starts again what [`stop_before_power_off`] has stopped.
+async fn start_again(state: &AppState, data_dir: &Path) {
+    let path = data_dir.join(STOPPED_AT_SHUTDOWN);
+    let Ok(text) = tokio::fs::read_to_string(&path).await else {
+        return;
+    };
+    if let Err(err) = state.start_again(&text).await {
+        error!(error = %err, "failed to start what ran before the host was shut down");
+    }
+    if let Err(err) = tokio::fs::remove_file(&path).await {
+        warn!(error = %err, "failed to forget what a shutdown has stopped");
+    }
+}
+
 /// Starts what shall always run, once after every start of the host.
 async fn after_boot(state: &AppState, data_dir: &std::path::Path) {
     let boot = tokio::fs::read_to_string("/proc/sys/kernel/random/boot_id").await;
@@ -597,6 +690,7 @@ async fn after_boot(state: &AppState, data_dir: &std::path::Path) {
     if let Err(err) = state.start_after_boot().await {
         error!(error = %err, "failed to start the workloads that shall always run");
     }
+    start_again(state, data_dir).await;
     if let Err(err) = tokio::fs::write(&marker, &boot).await {
         warn!(error = %err, "workloads may be started again when the daemon restarts");
     }

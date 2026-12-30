@@ -75,7 +75,7 @@ fn fill(app: &mut App) {
     load!(app:
         Cluster = "cluster", Quotas = "quotas", Pools = "pools", Health = "health",
         Energy = "energy", Alerts = "alerts", Notices = "notices", Secrets = "secrets", Approvals = "approvals",
-        Audit = "audit", Tasks = "tasks", Networks = "networks", Tunnels = "tunnels",
+        Audit = "audit", Tasks = "tasks", Networks = "networks", Bridges = "bridges", Tunnels = "tunnels",
         Tailnet = "tailnet", Routes = "routes", Tokens = "tokens",
         Repositories = "repositories", Plans = "plans", Recoveries = "recoveries",
         Schedules = "schedules", Environments = "environments", Library = "library",

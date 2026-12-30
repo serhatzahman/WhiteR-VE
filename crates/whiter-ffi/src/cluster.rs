@@ -148,6 +148,17 @@ pub(crate) fn all<T, U: From<T>>(items: Vec<T>) -> Vec<U> {
 }
 
 /// Lists that someone may not see, or that the host does not have, are empty. Only a login that has ended is an error.
+/// The bridges of the host come first, because most workloads belong to its network.
+fn bridges_to_offer(of_host: Vec<String>, managed: impl Iterator<Item = String>) -> Vec<String> {
+    let mut all = of_host;
+    for name in managed {
+        if !all.contains(&name) {
+            all.push(name);
+        }
+    }
+    all
+}
+
 pub(crate) fn visible<T>(answer: Result<Vec<T>, BridgeError>) -> Result<Vec<T>, BridgeError> {
     match answer {
         Err(BridgeError::Refused { .. }) => Ok(Vec::new()),
@@ -398,16 +409,22 @@ impl Cluster {
         let library = async { visible(self.read::<Vec<LibraryItem>>(&["library"]).await) };
         let secrets = async { visible(self.read::<Vec<SecretEntry>>(&["vault"]).await) };
         let pools = async { visible(self.pools(None).await) };
-        let networks = async { visible(self.networks().await) };
+        let bridges = async {
+            // Older servers do not tell which bridges the host has.
+            let of_host = async { self.read::<Vec<String>>(&["host", "bridges"]).await };
+            let (of_host, networks) = join(of_host, self.networks()).await;
+            let names = visible(networks)?.into_iter().map(|network| network.name);
+            Ok::<_, BridgeError>(bridges_to_offer(of_host.unwrap_or_default(), names))
+        };
         let client = self.client();
         let first = join4(catalog, library, secrets, pools);
         let second = join4(
-            networks,
+            bridges,
             self.projects(),
             self.state(),
             client.list_workloads(),
         );
-        let ((catalog, library, secrets, pools), (networks, projects, state, workloads)) =
+        let ((catalog, library, secrets, pools), (bridges, projects, state, workloads)) =
             join(first, second).await;
         let (catalog, library, secrets) = (catalog?, library?, secrets?);
         let used: BTreeSet<u32> = workloads?.iter().map(|known| known.vmid).collect();
@@ -425,7 +442,7 @@ impl Cluster {
             projects: projects?,
             hosts: state?.hosts.into_iter().map(|host| host.name).collect(),
             pools: pools?,
-            bridges: networks?.into_iter().map(|network| network.name).collect(),
+            bridges: bridges?,
             ssh_keys: entries(SecretKind::SshKey),
             passwords: entries(SecretKind::GuestPassword),
             tailscale_keys: entries(SecretKind::TailscaleAuthKey),

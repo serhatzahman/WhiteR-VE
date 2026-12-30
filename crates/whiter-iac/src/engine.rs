@@ -337,10 +337,22 @@ impl Context<'_> {
 
     pub async fn run_guarded(&self, guarded: &Guarded) -> Result<Value, ClientError> {
         let notify = |ticket: &whiter_client::JitApproval| {
+            let who = if ticket.self_approval {
+                "you or another administrator approve"
+            } else {
+                "somebody else approves"
+            };
             (self.notify)(&format!(
-                "waiting until somebody else approves {} on {} (request {})",
+                "waiting until {who} {} on {} (request {})",
                 ticket.action, ticket.target, ticket.id
             ));
+            if ticket.self_approval {
+                (self.notify)(
+                    "this cluster lets administrators approve their own requests: answer it in \
+                     an app or with 'whiterctl approvals approve', or run whiterctl with \
+                     --approve-own",
+                );
+            }
         };
         self.client
             .call_guarded(guarded, self.consent, notify)

@@ -24,6 +24,7 @@ pub mod ups;
 pub mod validate;
 pub mod vault;
 pub mod vm;
+pub mod web;
 
 pub use addresses::{AddressService, Dhcp, LOCAL_DOMAIN, NetworkHost, NetworkLeases};
 pub use alerts::{AlertEvent, NodeMetricsSample, evaluate_alert_rules, validate_alert_rule};
@@ -85,6 +86,7 @@ pub use vm::{
     VmDevice, WindowsSetup, generate_mac, validate_image_name, validate_import_path,
     validate_iso_name, validate_pool_name,
 };
+pub use web::{WebAccess, WebSettings};
 
 use std::ops::Range;
 use std::sync::Arc;

@@ -4,8 +4,8 @@
 # `whiterd --help` lists all of them.
 [Unit]
 Description=WhiteR VE daemon
-Wants=network-online.target
-After=network-online.target zfs.target lxcfs.service tailscaled.service
+Wants=network-online.target whiter-journal.service
+After=network-online.target zfs.target lxcfs.service tailscaled.service whiter-journal.service
 
 [Service]
 ExecStart=/usr/bin/whiterd
@@ -15,8 +15,9 @@ EnvironmentFile=/etc/whiter/whiterd.env
 KillMode=process
 Restart=always
 RestartSec=2
-# A cluster needs time to hand over what this host was doing.
-TimeoutStopSec=120
+# A cluster needs time to hand over what this host was doing, and guests need time to shut down
+# before the host does.
+TimeoutStopSec=300
 LimitNOFILE=1048576
 LimitMEMLOCK=infinity
 TasksMax=infinity

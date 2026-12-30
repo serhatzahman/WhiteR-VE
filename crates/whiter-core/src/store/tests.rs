@@ -104,6 +104,7 @@ fn pending_ticket(requested_by: &str) -> JitApproval {
         approved_by: None,
         created_utc: CREATED.to_owned(),
         expires_utc: EXPIRES.to_owned(),
+        self_approval: false,
     }
 }
 

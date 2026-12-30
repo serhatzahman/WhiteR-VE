@@ -12,7 +12,7 @@ use serde_json::Value;
 use whiter_core::vm::{validate_pci_address, validate_pool_name};
 use whiter_core::{HostPciDevice, Records};
 use whiter_host::{
-    BootEnvironment, Deviation, HostHealth, HostProfile, validate_boot_environment_name,
+    BootEnvironment, Deviation, HostHealth, HostProfile, SpareDisk, validate_boot_environment_name,
 };
 
 use crate::AppState;
@@ -24,7 +24,7 @@ use crate::handlers::cluster::{administer, administer_approved};
 use crate::handlers::jit::{ACTION_POWER_OFF, node_target};
 use crate::handlers::workloads::JitQuery;
 use crate::runtime::detached;
-use crate::tasks::Task;
+use crate::tasks::{Task, TaskState};
 
 pub(crate) async fn list_pci_devices(
     State(state): State<AppState>,
@@ -329,6 +329,107 @@ pub(crate) async fn measure_disk(
     Ok(state.runtime.tasks.spawn(scope, |_| async move {
         Ok(hypervisor.measure_pool(&req.pool).await?)
     }))
+}
+
+/// Bridges of this host that workloads can be connected to besides the networks of the cluster,
+/// so that programs can offer them instead of asking for a name.
+pub(crate) async fn bridges(
+    State(state): State<AppState>,
+    _auth: AuthContext,
+) -> Json<Vec<String>> {
+    Json(state.bridges.clone())
+}
+
+/// Disks of this host that nothing uses, which could become storage pools.
+pub(crate) async fn spare_disks(
+    State(state): State<AppState>,
+    auth: AuthContext,
+) -> Result<Json<Vec<SpareDisk>>, ApiError> {
+    auth.require_admin()?;
+    Ok(Json(state.require_host()?.spare_disks().await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewPoolRequest {
+    name: String,
+    /// The `id` of one of the spare disks.
+    disk: String,
+    /// The disk is not empty, and what is on it may be lost.
+    #[serde(default)]
+    erase: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct NewPool {
+    name: String,
+    /// Where it is, as the option `--storage-pool` of the host takes it.
+    location: String,
+    /// The service starts again to use it, which takes a few seconds. Guests keep running.
+    restarts: bool,
+}
+
+/// Makes a storage pool out of a whole disk of this host. The service starts again afterwards,
+/// because it opens its pools once.
+pub(crate) async fn create_pool(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Json(req): Json<NewPoolRequest>,
+) -> Result<(StatusCode, Json<NewPool>), ApiError> {
+    // Erasing a disk is for people who can read what is on it.
+    auth.require_person()?;
+    validate_pool_name(&req.name)?;
+    let target = format!("node/{}/pool/{}", state.node, req.name);
+    let change = move |state: AppState| async move {
+        let remembered = state.added_pools.clone().ok_or_else(|| {
+            ApiError::Unsupported("this host cannot make storage pools out of disks".to_owned())
+        })?;
+        let host = state.require_host()?.clone();
+        let pools = state.hypervisor.storage_pools().await?;
+        if pools.iter().any(|pool| pool.name == req.name) {
+            return Err(ApiError::Conflict(format!(
+                "there is a storage pool called '{}' already",
+                req.name
+            )));
+        }
+        let is_busy = |task: &Task| task.state == TaskState::Running;
+        if state.runtime.tasks.list().iter().any(is_busy) {
+            return Err(ApiError::Conflict(
+                "something is still being worked on, and the service has to start again for a \
+                 new storage pool. Try again when it is done"
+                    .to_owned(),
+            ));
+        }
+        let location = host
+            .create_disk_pool(&req.name, &req.disk, req.erase)
+            .await?;
+        let line = format!("{}={location}\n", req.name);
+        let written = tokio::task::spawn_blocking(move || {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&remembered)?;
+            file.write_all(line.as_bytes())?;
+            file.sync_all()
+        });
+        let written = written
+            .await
+            .map_err(|err| ApiError::Internal(format!("blocking task failed: {err}")))?;
+        written.map_err(|err| {
+            ApiError::Internal(format!(
+                "the pool exists, but could not be remembered: {err}"
+            ))
+        })?;
+        host.restart_service().await?;
+        let pool = NewPool {
+            name: req.name,
+            location,
+            restarts: true,
+        };
+        Ok((StatusCode::CREATED, Json(pool)))
+    };
+    administer(state, auth, "host.create_pool", target, change).await
 }
 
 #[derive(Deserialize)]

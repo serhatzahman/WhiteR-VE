@@ -18,8 +18,8 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 use whiter_backup::{BACKUPS, Point, nbd};
 use whiter_core::{
-    CoreResult, MigrationOffer, NetworkPolicy, NicNetwork, Record, Records, StorageKind, Workload,
-    WorkloadKind, WorkloadStatus,
+    CoreResult, MigrationOffer, NetworkPolicy, NicNetwork, Record, Records, StorageKind,
+    StoragePoolStatus, Workload, WorkloadKind, WorkloadStatus,
 };
 
 use super::Opened;
@@ -216,6 +216,18 @@ impl AppState {
             node: self.node.clone(),
             last_error: None,
         };
+        let pools = self.hypervisor.storage_pools().await?;
+        let disks = offer.workload.vm.iter().flat_map(|vm| &vm.disks);
+        for disk in disks {
+            let pool = pools.iter().find(|pool| pool.name == disk.pool);
+            if pool.is_some_and(|pool| pool.kind != StorageKind::Directory) {
+                return Err(ApiError::Unsupported(format!(
+                    "storage pool '{}' is not a directory, so a VM cannot run there while its \
+                     backup is still being copied. Restore it without that",
+                    disk.pool
+                )));
+            }
+        }
         // Until the workload exists, it looks as if it had been deleted.
         if opened.connected_by.is_some() {
             return Err(ApiError::Conflict(
@@ -565,14 +577,9 @@ impl AppState {
         settings: &TestSettings,
     ) -> Result<(TestOutcome, String), ApiError> {
         let pools = self.hypervisor.storage_pools().await?;
-        let scratch = pools
-            .into_iter()
-            .find(|pool| pool.kind == StorageKind::Directory && !pool.shared && pool.online)
-            .ok_or_else(|| {
-                ApiError::Unsupported(
-                    "tests need a storage pool that is a directory of this host".to_owned(),
-                )
-            })?;
+        let scratch = scratch_pool(&pools).ok_or_else(|| {
+            ApiError::Unsupported("tests need a storage pool that is available".to_owned())
+        })?;
         let original = &point.workload;
         let disks = original.vm.iter().flat_map(|vm| &vm.disks);
         let id = Uuid::new_v4();
@@ -664,9 +671,47 @@ impl AppState {
     }
 }
 
+/// Where the disks of a test go. A directory of this host is the fastest, because the VM can
+/// start there before anything has been copied.
+fn scratch_pool(pools: &[StoragePoolStatus]) -> Option<&StoragePoolStatus> {
+    let online = || pools.iter().filter(|pool| pool.online);
+    online()
+        .find(|pool| pool.kind == StorageKind::Directory && !pool.shared)
+        .or_else(|| online().find(|pool| !pool.shared))
+        .or_else(|| online().next())
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    #[test]
+    fn tests_prefer_a_directory_of_this_host() {
+        let pool = |name: &str, kind, shared, online| StoragePoolStatus {
+            name: name.to_owned(),
+            kind,
+            shared,
+            online,
+            total_bytes: 0,
+            available_bytes: 0,
+            forecast: None,
+        };
+        let name = |pools: &[StoragePoolStatus]| scratch_pool(pools).map(|pool| pool.name.clone());
+        let zfs = pool("tank", StorageKind::Zfs, false, true);
+        let shared = pool("nfs", StorageKind::Directory, true, true);
+        let local = pool("local", StorageKind::Directory, false, true);
+        let offline = pool("gone", StorageKind::Directory, false, false);
+        assert_eq!(
+            name(&[zfs.clone(), shared.clone(), local]).as_deref(),
+            Some("local")
+        );
+        assert_eq!(
+            name(&[offline.clone(), shared.clone(), zfs]).as_deref(),
+            Some("tank")
+        );
+        assert_eq!(name(&[offline.clone(), shared]).as_deref(), Some("nfs"));
+        assert_eq!(name(&[offline]), None);
+    }
 
     pub(crate) fn workload() -> Workload {
         Workload {

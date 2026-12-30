@@ -46,12 +46,26 @@ function appearance() {
     setting(t('language'), t('web-language-about'), tongue))];
 }
 
+/** Opens the pages for the network of the host, or for its VPNs only. */
+function changeAccess(current) {
+  ask({
+    title: t('web-access-change'),
+    note: t('web-access-change-note'),
+    submit: t('save'),
+    fields: [{ name: 'access', type: 'pills', label: t('web-access'), options: ['vpn', 'lan'].map((access) => [access, t(`web-access-${access}`)]), value: current }],
+    run: ({ access }, dialog) => operate(`${t('web-access')}: ${t(`web-access-${access}`)}`, () => call('PUT', ['web', 'access'], { body: { access } }), { dialog, topics: ['webAccess'] }),
+  });
+}
+
 function protection() {
-  const line = (symbol, title, about, value, tone) => rowOf(symbol, title, about, tone ? state([tone, value]) : h('span', { class: 'figure' }, value));
+  const line = (symbol, title, about, value, tone, ...controls) => rowOf(symbol, title, about, tone ? state([tone, value]) : h('span', { class: 'figure' }, value), ...controls);
   const isEncrypted = location.protocol === 'https:';
+  // The page was built with what applied when it was opened.
+  const access = data.webAccess?.access ?? ACCESS;
+  const mayChange = session.isAdmin && data.webAccess && !data.webAccess.fixed;
   return [heading(t('web-policy')), h('p', { class: 'note' }, t('web-policy-note')),
     h('div', { class: 'line-list' },
-      line('waypoints', t('web-access'), t('web-access-note'), t(`web-access-${ACCESS}`), ACCESS_TONE[ACCESS]),
+      line('waypoints', t('web-access'), t('web-access-note'), t(`web-access-${access}`), ACCESS_TONE[access], mayChange && button(t('edit'), () => changeAccess(access))),
       line('lock', t('web-connection'), location.host, t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted'), isEncrypted ? 'ok' : 'warn'),
       line('clipboard-check', t('web-jit'), t('web-jit-note'), t('web-always'), 'ok'),
       line('clock', t('web-lock'), t('web-lock-note'), t('web-minutes', { count: 15 })),
@@ -155,7 +169,7 @@ const PARTS = {
   account: { label: 'web-account', symbol: 'user', topics: ['ssoOffer', 'ssoLinks'], show: account },
   users: { ...users, symbol: 'users' },
   projects: { label: 'projects', symbol: 'folder', topics: ['quotas'], show: projects },
-  security: { label: 'web-policy', symbol: 'shield-check', topics: ['health'], show: protection },
+  security: { label: 'web-policy', symbol: 'shield-check', topics: ['health', 'webAccess'], show: protection },
   notices: { ...notices, symbol: 'bell' },
   vault: { ...vault, symbol: 'key-round' },
   server: { ...server, symbol: 'circle-arrow-up' },
@@ -163,5 +177,5 @@ const PARTS = {
 
 export default {
   ...tabbed('settings', 'web-tab-settings', PARTS, { hasSide: true, aliases: { general: 'look' } }),
-  topics: ['quotas', 'health', 'ssoOffer', 'ssoLinks'],
+  topics: ['quotas', 'health', 'webAccess', 'ssoOffer', 'ssoLinks'],
 };

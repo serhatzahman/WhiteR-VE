@@ -762,6 +762,19 @@ fn guest_agent_and_rescue_endpoints() -> TestResult {
             body.pointer("/0/addresses/0").and_then(Value::as_str),
             Some("10.0.0.5")
         );
+        // What the guest says is looked up for the lists too, without asking for each one.
+        let (_, seen) = fixture
+            .send(Method::GET, "/workloads/addresses", None)
+            .await?;
+        assert_eq!(seen.pointer("/300"), None, "{seen}");
+        fixture.app.state.observe_addresses().await?;
+        let (_, seen) = fixture
+            .send(Method::GET, "/workloads/addresses", None)
+            .await?;
+        assert_eq!(
+            seen.pointer("/300/0").and_then(Value::as_str),
+            Some("10.0.0.5")
+        );
         let trail = fixture.app.audit_trail().await?;
         for action in ["workload.rescue", "workload.freeze", "workload.thaw"] {
             assert!(has_event(&trail, action, "succeeded"), "{action}");

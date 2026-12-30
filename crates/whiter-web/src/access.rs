@@ -1,12 +1,11 @@
 //! Who may see the web interface.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
-use whiter_core::{IpPrefix, NetworkBackend, StateStore, Tunnel};
+use whiter_core::{IpPrefix, NetworkBackend, StateStore, Tunnel, WebAccess};
 
 /// Asking Tailscale starts a program, and its addresses hardly ever change.
 const REMEMBER: Duration = Duration::from_secs(20);
@@ -22,39 +21,6 @@ const TAILNET: [IpPrefix; 2] = [
         length: 48,
     },
 ];
-
-/// From where the web interface can be opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WebAccess {
-    /// Through Tailscale or WireGuard, and on the host itself.
-    #[default]
-    Vpn,
-    /// From wherever the API can be reached.
-    Lan,
-    /// Not at all.
-    Off,
-}
-
-impl WebAccess {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Vpn => "vpn",
-            Self::Lan => "lan",
-            Self::Off => "off",
-        }
-    }
-}
-
-impl FromStr for WebAccess {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        [Self::Vpn, Self::Lan, Self::Off]
-            .into_iter()
-            .find(|access| access.name() == text)
-            .ok_or_else(|| "expected vpn, lan, or off".to_owned())
-    }
-}
 
 /// Decides for each connection.
 pub struct Gate {
@@ -78,15 +44,25 @@ impl Gate {
         }
     }
 
-    pub fn access(&self) -> WebAccess {
+    /// What the host was started with.
+    pub fn configured(&self) -> WebAccess {
         self.access
+    }
+
+    /// What applies now. The administrators can change it while the host runs.
+    pub fn access(&self) -> WebAccess {
+        WebAccess::in_effect(self.access, &*self.store).unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "failed to read who may open the web interface");
+            // The stricter of the two that can be chosen.
+            WebAccess::Vpn
+        })
     }
 
     /// `local` is the address of this host that the client has connected to. Anyone in the same
     /// network can send packets to any address of a Linux host, so that both have to fit. Answers
     /// to a forged address of the VPN go into the VPN, and no connection is made.
     pub(crate) async fn admits(&self, peer: IpAddr, local: Option<IpAddr>) -> bool {
-        match self.access {
+        match self.access() {
             WebAccess::Off => return false,
             WebAccess::Lan => return true,
             WebAccess::Vpn => {}

@@ -373,6 +373,9 @@
   ],
   "restoring": null
  },
+ "bridges": [
+  "vmbr0"
+ ],
  "networks": [
   {
    "name": "vmbr0",

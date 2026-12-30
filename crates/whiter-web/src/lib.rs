@@ -23,8 +23,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
-pub use access::{Gate, WebAccess};
+pub use access::Gate;
 use files::{BUILD, File};
+pub use whiter_core::WebAccess;
 
 /// Address of this host that a client has connected to. The server adds it to each request, next to
 /// `ConnectInfo<SocketAddr>` with the address of the client.
@@ -41,12 +42,18 @@ const REFUSAL: &str = "\
 WhiteR VE\n\n\
 The web interface only answers through Tailscale or WireGuard, or on the host itself.\n\
 Connect to that network first and open the address that this host has in it.\n\n\
+To open it from the network at home as well, an administrator switches that on: in the app for\n\
+Windows, Linux, or Android under Settings, Web interface, or on the host with\n\
+whiterctl web access lan\n\n\
 Web arayüzü yalnızca Tailscale veya WireGuard üzerinden ya da sunucunun kendisinde açılır.\n\
-Önce o ağa bağlanın ve sunucunun oradaki adresini açın.\n";
+Önce o ağa bağlanın ve sunucunun oradaki adresini açın.\n\n\
+Evdeki ağdan da açılması için bir yönetici bunu açar: Windows, Linux veya Android\n\
+uygulamasında Ayarlar, Web arayüzü bölümünden ya da sunucuda şu komutla:\n\
+whiterctl web access lan\n";
 
 /// The pages. Merge them with the API, which they expect at the same address.
 pub fn router(gate: Gate) -> Router {
-    if gate.access() == WebAccess::Off {
+    if gate.configured() == WebAccess::Off {
         return Router::new();
     }
     let gate = Arc::new(gate);

@@ -116,7 +116,7 @@ Log in at `http://127.0.0.1:8443` as `admin` with the password from `data/whiter
 
 ## Status
 
-The server, its web interface, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers. It was not tried on real hardware yet. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). The same page has the desktop app for Windows and Linux and the Android app as ready packages.
+The server, its web interface, the command line, the desktop app, and the Android app work and are tested, with real virtual machines, containers, and networks as well. The installation ISO based on Debian 13 installs and runs in virtual computers, and so far on one real computer, a desktop PC, where virtual machines, containers, backups, and applications were tried. WhiteR VE is young and has not been used in production. The ISO can be [downloaded as a preview](https://github.com/serhatzahman/WhiteR-VE/releases). The same page has the desktop app for Windows and Linux and the Android app as ready packages.
 
 ## License
 

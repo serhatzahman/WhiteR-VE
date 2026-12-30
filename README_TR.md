@@ -116,7 +116,7 @@ cargo run --release -p whiter-desktop
 
 ## Durum
 
-Sunucu, web arayüzü, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda kuruluyor ve çalışıyor, gerçek donanımda henüz denenmedi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Windows ve Linux masaüstü uygulaması ile Android uygulamasının hazır paketleri de aynı sayfadadır.
+Sunucu, web arayüzü, komut satırı, masaüstü uygulaması ve Android uygulaması çalışıyor ve gerçek sanal makineler, konteynerler ve ağlarla da denendi. Debian 13 tabanlı kurulum ISO'su sanal bilgisayarlarda ve şimdiye kadar bir gerçek bilgisayarda (bir masaüstü bilgisayar) kuruldu ve çalışıyor; orada sanal makineler, konteynerler, yedekler ve uygulamalar denendi. WhiteR VE yeni bir projedir ve gerçek bir işletmede kullanılmamıştır. ISO, [ön sürüm olarak indirilebilir](https://github.com/serhatzahman/WhiteR-VE/releases). Windows ve Linux masaüstü uygulaması ile Android uygulamasının hazır paketleri de aynı sayfadadır.
 
 ## Lisans
 

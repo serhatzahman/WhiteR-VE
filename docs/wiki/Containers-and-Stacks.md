@@ -12,7 +12,7 @@ Every container and every stack has its own disk in one of the storage pools, op
 
 ```json
 {
-  "vmid": 200, "project_id": "prod-core", "name": "web", "kind": "lxc_ct",
+  "vmid": 200, "project_id": "default", "name": "web", "kind": "lxc_ct",
   "vcpus": 2, "memory": {"value": 1, "unit": "GB"}, "auto_start": true,
   "container": {
     "template": "debian-13-standard_13.6-1_amd64.tar.zst",
@@ -41,7 +41,7 @@ A stack takes a Compose file and runs it with Podman. Creating and changing stac
 
 ```json
 {
-  "vmid": 300, "project_id": "prod-core", "name": "shop", "kind": "oci_compose",
+  "vmid": 300, "project_id": "default", "name": "shop", "kind": "oci_compose",
   "vcpus": 4, "memory": {"value": 4, "unit": "GB"}, "auto_start": true,
   "stack": {
     "compose": "services: ...",
