@@ -126,8 +126,10 @@ impl Entry {
         format!("{:015}-{:015}-{}", self.arrived, self.until, self.id)
     }
 
+    /// A point without protection has the time of its arrival as its end, and that time can lie
+    /// ahead of the clock.
     fn is_protected(&self, now: u64) -> bool {
-        self.until > now
+        self.until > self.arrived && self.until > now
     }
 }
 
@@ -898,6 +900,20 @@ pub(crate) mod tests {
     fn protected_and_used_points_stay() -> TestResult {
         let dir = tempfile::tempdir()?;
         points_stay_in(Arc::new(LocalFolder::new(dir.path())))
+    }
+
+    #[test]
+    fn only_points_with_a_protection_are_protected() {
+        let entry = |arrived, until| Entry {
+            arrived,
+            until,
+            id: Uuid::nil(),
+        };
+        // Arrived ahead of the clock, as after the clock was set back.
+        assert!(!entry(2_000, 2_000).is_protected(1_000));
+        assert!(entry(2_000, 5_000).is_protected(1_000));
+        assert!(entry(2_000, 5_000).is_protected(4_999));
+        assert!(!entry(2_000, 5_000).is_protected(5_000));
     }
 
     pub(crate) fn points_stay_in(folder: Arc<dyn Folder>) -> TestResult {
