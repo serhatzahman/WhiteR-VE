@@ -67,6 +67,10 @@ Google ve Microsoft normal parola yerine uygulama parolası ister. Parola kasada
 
 Dosyayı kümenin her sunucusunda `--webhooks /etc/whiter/webhooks.json` ile veya `/etc/whiter/whiterd.env` içinde `WHITER_WEBHOOKS` ile belirtip `whiterd`'yi yeniden başlatın. Bildirimlerdeki adlar ve nedenler o hizmete İngilizce olarak gider. Yalnızca internetteki `https` adreslerine izin verilir.
 
+## Kayıt sunucusuna (syslog)
+
+Şirketler çoğu zaman bütün sistemlerinin kayıtlarını tek yerde toplar. Uyarıların yanındaki **Kayıt sunucusu (syslog)** bölümü veya `whiterctl syslog set logs.example.org --protocol tcp`, kimin ne yaptığını (denetim kaydı) ve bildirimleri böyle bir sunucuya RFC 5424 biçiminde gönderir. Kümenin tek ayarı vardır; her sunucu kendi gördüğünü gönderir. `whiterctl syslog test` ulaşıp ulaşmadığını görmek için bir satır gönderir.
+
 ## Uyarı kuralları
 
 Kurallar masaüstünde **Ayarlar > Uyarılar ve enerji** altından veya telefonun ayarlarından eklenir. Değer seçilen süre boyunca sınırın üstünde kalınca bir kez, aynı süre altında kalınca bir kez haber verilir.

@@ -377,3 +377,153 @@ fn tags_and_notes_are_kept_with_the_workload() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn deleted_workloads_wait_in_the_recycle_bin() -> TestResult {
+    run_async(async {
+        let app = TestApp::start(&test_config(false)).await?;
+        let of_vm = "/api/v1/workloads/100";
+        let deleted = "/api/v1/workloads/deleted";
+        let listed = |list: &Value| list.as_array().map(Vec::len);
+        for days in [0, 91] {
+            let uri = format!("{of_vm}?keep_days={days}");
+            let (status, _) = app.send(Method::DELETE, &uri, &app.admin, None).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{days}");
+        }
+        let uri = format!("{of_vm}?keep_days=7");
+        let (status, body) = app.send(Method::DELETE, &uri, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // It is stopped and out of sight, but nothing of it is gone.
+        let list = app.call(Method::GET, "/api/v1/workloads", None).await?;
+        assert_eq!(listed(&list), Some(0), "{list}");
+        assert_eq!(app.workload(100)?.status, WorkloadStatus::Stopped);
+        assert!(app.state.hypervisor.runtime_state(100).await?.is_some());
+        let bin = app.call(Method::GET, deleted, None).await?;
+        assert_eq!(listed(&bin), Some(1), "{bin}");
+        assert_eq!(bin.pointer("/0/vmid"), Some(&Value::from(100)));
+        assert_eq!(text(&bin[0], "deleted_by"), ADMIN.username);
+        let (status, _) = app.post(&format!("{of_vm}/start"), &app.admin).await?;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = app.send(Method::DELETE, &uri, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // Its time is not over yet.
+        app.state.empty_bin().await?;
+        assert!(app.workload(100).is_ok());
+
+        let stranger = app.user("stranger", "operator", "other").await?;
+        let restore = format!("{of_vm}/restore-deleted");
+        let (status, _) = app.post(&restore, &stranger).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = app.post(&restore, &app.admin).await?;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = app.post(&restore, &app.admin).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let list = app.call(Method::GET, "/api/v1/workloads", None).await?;
+        assert_eq!(listed(&list), Some(1), "{list}");
+        let (status, _) = app.post(&format!("{of_vm}/start"), &app.admin).await?;
+        assert_eq!(status, StatusCode::OK);
+
+        // When its time is over, it is removed for good.
+        let (status, _) = app.send(Method::DELETE, &uri, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::OK);
+        let key = app.workload(100)?.id.to_string();
+        let expire = |stored: Option<&str>| -> CoreResult<Option<String>> {
+            let mut record: Value = serde_json::from_str(stored.unwrap_or("{}"))
+                .map_err(|err| CoreError::Storage(err.to_string()))?;
+            if let Some(fields) = record.as_object_mut() {
+                fields.insert("purge_utc".to_owned(), Value::from("2020-01-01T00:00:00Z"));
+            }
+            Ok(Some(record.to_string()))
+        };
+        let store = &app.state.store;
+        store.edit_record_json("deleted_workload", &key, &expire)?;
+        app.state.empty_bin().await?;
+        assert!(app.workload(100).is_err());
+        assert_eq!(app.state.hypervisor.runtime_state(100).await?, None);
+        let bin = app.call(Method::GET, deleted, None).await?;
+        assert_eq!(listed(&bin), Some(0), "{bin}");
+        let trail = app.audit_trail().await?;
+        assert!(has_event(&trail, "workload.restore_deleted", "succeeded"));
+        Ok(())
+    })
+}
+
+#[test]
+fn processor_time_is_limited_weighted_and_pinned() -> TestResult {
+    const CPU: &str = "/api/v1/workloads/100/cpu";
+    run_async(async {
+        let app = TestApp::start(&test_config(false)).await?;
+        let operator = app.user("op", "operator", "prod-core").await?;
+        let control = |limit: Option<u64>, weight: Option<u64>, cores: &[u64]| {
+            let mut wanted = serde_json::Map::new();
+            if let Some(limit) = limit {
+                wanted.insert("limit_percent".to_owned(), Value::from(limit));
+            }
+            if let Some(weight) = weight {
+                wanted.insert("weight".to_owned(), Value::from(weight));
+            }
+            if !cores.is_empty() {
+                wanted.insert("cores".to_owned(), Value::from(cores.to_vec()));
+            }
+            Some(Value::Object(wanted))
+        };
+        assert!(app.workload(100)?.cpu_control.is_default());
+
+        // Operators may give up time of their own workload, but not take it from others.
+        let (status, body) = app
+            .send(Method::PUT, CPU, &operator, control(Some(150), None, &[]))
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["cpu_control"]["limit_percent"], Value::from(150));
+        for wanted in [
+            control(Some(150), Some(500), &[]),
+            control(Some(150), None, &[0]),
+        ] {
+            let (status, body) = app.send(Method::PUT, CPU, &operator, wanted).await?;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        }
+
+        // Four processors cannot use more than four whole ones.
+        for wanted in [
+            control(Some(401), None, &[]),
+            control(Some(0), None, &[]),
+            control(None, Some(0), &[]),
+            control(None, Some(10_001), &[]),
+            control(None, None, &[1, 0]),
+            control(None, None, &[0, 0]),
+            control(None, None, &[8000]),
+        ] {
+            let label = format!("{wanted:?}");
+            let (status, body) = app.send(Method::PUT, CPU, &app.admin, wanted).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{label}: {body}");
+        }
+        assert_eq!(app.workload(100)?.cpu_control.limit_percent, Some(150));
+
+        let set = app
+            .call(Method::PUT, CPU, control(Some(200), Some(500), &[0]))
+            .await?;
+        assert_eq!(set["cpu_control"]["weight"], Value::from(500), "{set}");
+        let kept = app.workload(100)?.cpu_control;
+        assert_eq!((kept.limit_percent, kept.weight), (Some(200), Some(500)));
+        assert_eq!(kept.cores, [0]);
+        // The operator may still change the limit, as long as the rest stays.
+        let (status, body) = app
+            .send(
+                Method::PUT,
+                CPU,
+                &operator,
+                control(Some(100), Some(500), &[0]),
+            )
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        // An empty request takes every limit away.
+        let cleared = app.call(Method::PUT, CPU, control(None, None, &[])).await?;
+        assert_eq!(cleared.get("cpu_control"), None, "{cleared}");
+        assert!(app.workload(100)?.cpu_control.is_default());
+        let trail = app.audit_trail().await?;
+        assert!(has_event(&trail, "workload.set_cpu_control", "succeeded"));
+        assert!(has_event(&trail, "workload.set_cpu_control", "denied"));
+        Ok(())
+    })
+}

@@ -32,13 +32,13 @@ use uuid::Uuid;
 use whiter_core::json::object;
 use whiter_core::vm::PCI_SLOTS;
 use whiter_core::{
-    BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, DiskBus, DiskMoveProgress,
-    DiskMoveStart, DiskSource, DiskSpec, ExportMarks, Firmware, GuestInterface, GuestProvisioning,
-    HostFile, HostPciDevice, HypervisorBackend, HypervisorCapabilities, ImportedImage,
-    MachineLayout, MigrationOffer, NicNetwork, NicSpec, PoolBenchmark, Progress, RescueBootSpec,
-    SharedLink, StackConfig, StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest,
-    TerminalSession, VmConfig, VmDevice, Workload, WorkloadKeys, WorkloadKind, WorkloadStatus,
-    validate_iso_name, validate_pool_name, validate_workload,
+    BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, CpuControl, DiskBus,
+    DiskMoveProgress, DiskMoveStart, DiskSource, DiskSpec, ExportMarks, Firmware, GuestInterface,
+    GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend, HypervisorCapabilities,
+    ImportedImage, MachineLayout, MigrationOffer, NicNetwork, NicSpec, PciPassthrough,
+    PoolBenchmark, Progress, RescueBootSpec, SharedLink, StackConfig, StopMode, StoragePoolStatus,
+    TakenSnapshot, TerminalRequest, TerminalSession, VmConfig, VmDevice, Workload, WorkloadKeys,
+    WorkloadKind, WorkloadStatus, validate_iso_name, validate_pool_name, validate_workload,
 };
 use whiter_storage::arrival::state_traces;
 use whiter_storage::process::{
@@ -49,6 +49,7 @@ use whiter_storage::{CopySource, Exporter, Pool, PoolSpec, VolumeState, image, p
 use zeroize::Zeroizing;
 
 use crate::command::{self, LaunchPlan, NicBackend, VIRTIO_MEM_ID, VmPaths, node_name, pci_port};
+use crate::cpu::CpuGroup;
 use crate::pci::PciBus;
 use crate::qmp::{QmpClient, QmpError};
 use crate::{agent, provision};
@@ -447,6 +448,15 @@ impl Vm {
             Exporter::new(&self.paths.dir, &disk.id).end().await?;
             remove_file(&self.paths.scratch(&disk.id))?;
         }
+        let spec = self.spec();
+        for pci in &spec.vm_config().pci_devices {
+            if let Some(slice) = pci.slice_id(spec.id)
+                && let Err(err) = PciBus::default().remove_slice(&pci.address, slice)
+            {
+                warn!(vmid = spec.vmid, error = %err, "a slice of a shared device stays behind");
+            }
+        }
+        CpuGroup::new(spec.vmid).remove();
         Ok(())
     }
 
@@ -480,6 +490,21 @@ impl Vm {
             )));
         }
         self.clean_up_runtime().await
+    }
+}
+
+/// Puts the QEMU process into the cgroup of its VM. A VM without settings of its own also starts
+/// on a host where that fails.
+fn place(spec: &Workload, pid: Option<u32>) -> CoreResult<()> {
+    let Some(pid) = pid else {
+        return Ok(());
+    };
+    match CpuGroup::new(spec.vmid).adopt(pid, &spec.cpu_control) {
+        Err(err) if spec.cpu_control.is_default() => {
+            warn!(vmid = spec.vmid, error = %err, "the VM has no cgroup of its own");
+            Ok(())
+        }
+        other => other,
     }
 }
 
@@ -638,7 +663,18 @@ impl KvmBackend {
             }) if !self.config.bridges.contains(bridge) => Err(CoreError::Validation(format!(
                 "bridge '{bridge}' is not available to workloads"
             ))),
-            VmDevice::Pci(pci) => self.pci.device(&pci.address).map(|_| ()),
+            VmDevice::Pci(pci) => {
+                let device = self.pci.device(&pci.address)?;
+                match &pci.vgpu {
+                    Some(kind) if !device.vgpu_kinds.iter().any(|found| found.id == *kind) => {
+                        Err(CoreError::Validation(format!(
+                            "{} cannot be shared as {kind}",
+                            pci.address
+                        )))
+                    }
+                    _ => Ok(()),
+                }
+            }
             VmDevice::Nic(_) | VmDevice::Usb(_) => Ok(()),
         }
     }
@@ -894,13 +930,13 @@ impl KvmBackend {
             .map(|name| self.iso(name))
             .transpose()?;
         plan.seed_image = Some(vm.paths.seed_image()).filter(|path| path.is_file());
-        let addresses: Vec<&str> = hardware
-            .pci_devices
-            .iter()
-            .map(|pci| pci.address.as_str())
-            .collect();
+        let whole = hardware.pci_devices.iter().filter(|pci| pci.vgpu.is_none());
+        let addresses: Vec<&str> = whole.map(|pci| pci.address.as_str()).collect();
         for address in &addresses {
             self.pci.prepare(address, &addresses)?;
+        }
+        for pci in &hardware.pci_devices {
+            self.prepare_slice(spec.id, pci)?;
         }
         let key = if spec.encrypts_disks() || spec.shielded_vtpm {
             Some(self.key(spec.id, false).await?)
@@ -926,6 +962,10 @@ impl KvmBackend {
             .spawn_qemu(vm, &args, key.map(|key| key.as_str()))
             .await?;
         if let Err(err) = wait_until_ready(vm, &mut child).await {
+            let _ = child.kill().await;
+            return Err(err);
+        }
+        if let Err(err) = place(&spec, child.id()) {
             let _ = child.kill().await;
             return Err(err);
         }
@@ -1118,10 +1158,15 @@ impl KvmBackend {
             VmDevice::Pci(pci) => {
                 let port = qmp.free_port().await?;
                 let hardware = spec.vm_config();
-                let assigned = hardware.pci_devices.iter().map(|pci| pci.address.as_str());
-                let assigned: Vec<&str> = assigned.chain([pci.address.as_str()]).collect();
-                self.pci.prepare(&pci.address, &assigned)?;
-                qmp.command("device_add", command::pci_device(pci, &port))
+                if pci.vgpu.is_some() {
+                    self.prepare_slice(spec.id, pci)?;
+                } else {
+                    let whole = hardware.pci_devices.iter().filter(|pci| pci.vgpu.is_none());
+                    let assigned = whole.map(|pci| pci.address.as_str());
+                    let assigned: Vec<&str> = assigned.chain([pci.address.as_str()]).collect();
+                    self.pci.prepare(&pci.address, &assigned)?;
+                }
+                qmp.command("device_add", command::pci_device(pci, &port, spec.id))
                     .await?;
             }
             VmDevice::Usb(usb) => {
@@ -1167,9 +1212,25 @@ impl KvmBackend {
                 self.release_nic(&mut qmp, spec.vmid, nic).await?;
                 vm.change_nats(None, Some(&nic.id))?;
             }
-            VmDevice::Pci(_) | VmDevice::Usb(_) => {}
+            VmDevice::Pci(pci) => {
+                // The guest may still be letting go of it. What stays is removed with the VM.
+                if let Some(slice) = pci.slice_id(spec.id)
+                    && let Err(err) = self.pci.remove_slice(&pci.address, slice)
+                {
+                    debug!(error = %err, "a slice of a shared device is still in use");
+                }
+            }
+            VmDevice::Usb(_) => {}
         }
         Ok(())
+    }
+
+    /// Makes the slice of a shared device that the VM gets.
+    fn prepare_slice(&self, workload: Uuid, pci: &PciPassthrough) -> CoreResult<()> {
+        match (&pci.vgpu, pci.slice_id(workload)) {
+            (Some(kind), Some(slice)) => self.pci.create_slice(&pci.address, kind, slice),
+            _ => Ok(()),
+        }
     }
 
     async fn mirror_disk(
@@ -1361,6 +1422,21 @@ impl HypervisorBackend for KvmBackend {
 
     async fn start_workload(&self, vmid: u32, workload_id: Uuid) -> CoreResult<()> {
         self.launch(&*self.vm(vmid, workload_id)?, None).await
+    }
+
+    async fn set_cpu_control(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        control: &CpuControl,
+    ) -> CoreResult<()> {
+        let vm = self.vm(vmid, workload_id)?;
+        let pid = find_process(&vm.paths.pid_file(), &vm.uuid());
+        if let Some(pid) = pid.and_then(|pid| u32::try_from(pid).ok()) {
+            CpuGroup::new(vmid).adopt(pid, control)?;
+        }
+        lock(&vm.spec).cpu_control = control.clone();
+        Ok(())
     }
 
     async fn stop_workload(

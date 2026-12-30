@@ -40,6 +40,23 @@ whiterctl backup add kutu --sftp u123@u123.your-storagebox.de:whiter --port 23 -
 - Uzaktaki depodan makineyi hemen açmak mümkündür ama her blok internet bağlantınızdan gelir. Büyük makineleri normal geri yükleyin.
 - Felaketten sonra yeni küme, `whiterctl backup add` ve `--recovery-key-file` ile depoyu yeniden açar.
 
+## Her şey ne kadar korunuyor?
+
+Web arayüzünde **Yedekleme > Koruma (3-2-1)** veya `whiterctl backup protection`, her iş yükünü eski kurala göre ölçer: üç kopya, iki ayrı depolama, biri başka yerde. Kümeye 100 üzerinden puan verir. Yalnızca düzenli olan şeyler sayılır: yedekleme planları ve [başka yerdeki kopyalar](Kume.md#başka-yerdeki-kopyalar). Birinin bir kez elle aldığı yedek gelecek ay hiçbir şeyi korumaz.
+
+| Düzey | Anlamı |
+| --- | --- |
+| Yok | Hiç yedek yok |
+| Zayıf | Yedekler yalnızca iş yükünün kendi sunucusunda veya en yenisi eski |
+| Orta | Sunucunun dışında yedek var ama tek yerde, uzakta yok veya son yedekleme başarısız |
+| İyi | İki ayrı yer, biri başka yerde ve son yedekleme başarılı |
+
+Ayrıca hiçbir yedek silinmeye karşı kilitli değilse ve hiçbiri [denenmemişse](#yedekleme) bunu da söyler.
+
+**Olağan dışı yedek**: Diskin büyük kısmı önceki yedekten beri değişmişse ve değişenlerin neredeyse tamamı rastgele veri gibi görünüyorsa yedek işaretlenir ve [bildirim](Bildirimler.md) gönderilir. Fidye yazılımı dosyaları şifreledikten sonra disk böyle görünür. Ne olduğu anlaşılana kadar eski yedekleri saklayın. Diski bilerek şifrelemek veya sıkıştırılmış dosyalarla doldurmak da aynı görünür.
+
+Dizüstü ve masaüstü bilgisayarların dosyaları için ayrı sayfa var: [Bilgisayarlarınızın yedeği](Bilgisayar-Yedekleri.md).
+
 ## Bilinmesi gereken sınırlar
 
 - Yedek deposunda her zaman yalnızca yeni bloklar saklanır. Yalnızca değişen yerlerin **okunması** ise çalışan sanal makineler içindir. Makine yeniden başladıktan, başka sunucuya veya havuza taşındıktan, bir yedek yarıda kaldıktan sonra ve en geç 30 günde bir disk baştan sona okunur. Kapalı makinelerde, konteynerlerde, stack'lerde ve başka kümeye kopyalamada her seferinde böyledir.

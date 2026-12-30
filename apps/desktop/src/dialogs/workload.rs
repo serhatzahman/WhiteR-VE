@@ -5,7 +5,7 @@ use whiter_core::WorkloadKind;
 use zeroize::Zeroizing;
 
 use super::create::file;
-use super::{Built, Maker, network, run};
+use super::{Built, Maker, network, optional_number, run};
 use crate::app::Message;
 use crate::consoles::{Desktop, Target};
 use crate::data::Topic;
@@ -14,6 +14,47 @@ use crate::icons::Icon;
 use crate::say;
 use crate::ui::Tone;
 use crate::work::{Call, Operation};
+
+/// Cores as people write them: numbers and ranges, such as `0-3, 6`. `None` if it is something
+/// else.
+fn cores(text: &str) -> Option<Vec<u16>> {
+    let mut cores = Vec::new();
+    for part in text
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        let number = |text: &str| text.trim().parse::<u16>().ok();
+        let (first, last) = (number(first)?, number(last)?);
+        if first > last {
+            return None;
+        }
+        cores.extend(first..=last);
+    }
+    cores.sort_unstable();
+    cores.dedup();
+    Some(cores)
+}
+
+/// The shortest way to write some cores.
+fn cores_text(cores: &[u16]) -> String {
+    let mut parts: Vec<(u16, u16)> = Vec::new();
+    for core in cores {
+        match parts.last_mut() {
+            Some((_, last)) if last.checked_add(1) == Some(*core) => *last = *core,
+            _ => parts.push((*core, *core)),
+        }
+    }
+    let parts = parts.into_iter().map(|(first, last)| {
+        if first == last {
+            first.to_string()
+        } else {
+            format!("{first}-{last}")
+        }
+    });
+    parts.collect::<Vec<_>>().join(", ")
+}
 
 fn about(vmid: u32, method: Method, rest: &[&str]) -> ApiRequest {
     let vmid = vmid.to_string();
@@ -53,14 +94,36 @@ impl Maker<'_> {
         Some(self.confirm(Icon::ShieldAlert, title, note, submit, operation))
     }
 
+    /// Into the recycle bin for some days, or for good at once. Templates have no way back,
+    /// because other machines may share blocks with them.
     pub(super) fn delete(&self, vmid: u32) -> Option<Form> {
+        let ui = self.ui;
         let workload = self.workload(vmid)?;
-        let title = say!(self.ui, "job-delete", name = workload.name);
-        let call = Call::Guarded(Guarded::delete(workload));
-        let operation = Operation::new(title.clone(), call).outdates(&[Topic::Quotas]);
-        let note = say!(self.ui, "delete-note");
-        let submit = say!(self.ui, "delete");
-        Some(self.confirm(Icon::Trash2, title, note, submit, operation))
+        let title = say!(ui, "job-delete", name = workload.name);
+        let guarded = Guarded::delete(workload);
+        let is_template = workload.vm.as_ref().is_some_and(|vm| vm.template);
+        let keep = Field::text("keep", say!(ui, "bin-keep"), "7").hint(say!(ui, "bin-keep-hint"));
+        let (fields, note) = if is_template {
+            (Vec::new(), say!(ui, "bin-remove-note"))
+        } else {
+            (vec![keep], say!(ui, "delete-note"))
+        };
+        let (texts, job) = (self.texts.clone(), title.clone());
+        let build = move |form: &Form| -> Built {
+            let days = if is_template {
+                0
+            } else {
+                form.number::<u8>("keep", &texts)?
+            };
+            let mut guarded = guarded.clone();
+            if days > 0 {
+                guarded.request = guarded.request.query("keep_days", days.to_string());
+            }
+            let topics = [Topic::Quotas, Topic::Deleted];
+            run(Operation::new(job.clone(), Call::Guarded(guarded)).outdates(&topics))
+        };
+        let form = Form::new(Icon::Trash2, title, say!(ui, "delete"), fields, build);
+        Some(form.note(Tone::Warn, note).dangerous())
     }
 
     pub(super) fn template(&self, vmid: u32) -> Option<Form> {
@@ -274,14 +337,31 @@ impl Maker<'_> {
             Field::toggle("pinned", say!(ui, "pinned"), is_on(|known| known.pinned))
                 .hint(say!(ui, "pinned-hint")),
             Field::pills("priority", say!(ui, "priority"), priorities),
+            Field::text(
+                "order",
+                say!(ui, "start-order"),
+                known.map_or(0, |known| known.start_order).to_string(),
+            )
+            .hint(say!(ui, "start-order-hint")),
+            Field::text(
+                "delay",
+                say!(ui, "start-delay"),
+                known.map_or(0, |known| known.start_delay_secs).to_string(),
+            )
+            .hint(say!(ui, "start-delay-hint")),
         ];
-        let job = title.clone();
+        let (texts, job) = (self.texts.clone(), title.clone());
         let build = move |form: &Form| -> Built {
             let body = object([
                 ("high_availability", form.is_on("ha").into()),
                 ("autostart", form.is_on("autostart").into()),
                 ("priority", form.get("priority").into()),
                 ("pinned", form.is_on("pinned").into()),
+                ("start_order", form.number::<u16>("order", &texts)?.into()),
+                (
+                    "start_delay_secs",
+                    form.number::<u32>("delay", &texts)?.into(),
+                ),
             ]);
             let request = about(vmid, Method::PUT, &["policy"]).body(body);
             run(Operation::new(job.clone(), Call::Plain(request)))
@@ -436,18 +516,68 @@ impl Maker<'_> {
         let workload = self.workload(vmid)?;
         let title = say!(ui, "job-limits", name = workload.name);
         let memory = Input::Memory(workload.memory.to_mib().to_string(), false);
-        let fields = vec![
+        let control = workload.cpu_control.clone();
+        let number = |value: Option<u32>| value.map_or_else(String::new, |value| value.to_string());
+        let mut fields = vec![
             Field::text("vcpus", say!(ui, "vcpus"), workload.vcpus.to_string()),
             Field::new("memory", say!(ui, "memory"), memory),
+            Field::text(
+                "cpu_limit",
+                say!(ui, "cpu-limit"),
+                number(control.limit_percent),
+            )
+            .placeholder("150")
+            .hint(say!(ui, "cpu-limit-hint")),
         ];
+        // Only administrators decide who comes first and who runs where.
+        let is_admin = self.app.is_admin();
+        if is_admin {
+            fields.extend([
+                Field::text("cpu_weight", say!(ui, "cpu-weight"), number(control.weight))
+                    .placeholder("100")
+                    .hint(say!(ui, "cpu-weight-hint")),
+                Field::text(
+                    "cpu_cores",
+                    say!(ui, "cpu-cores"),
+                    cores_text(&control.cores),
+                )
+                .placeholder("0-3, 6")
+                .hint(say!(ui, "cpu-cores-hint")),
+            ]);
+        }
         let (texts, job) = (self.texts.clone(), title.clone());
+        let mistaken = say!(ui, "cpu-cores-hint");
         let build = move |form: &Form| -> Built {
             let body = object([
                 ("vcpus", form.number::<u16>("vcpus", &texts)?.into()),
                 ("memory", form.memory("memory", &texts)?),
             ]);
             let request = about(vmid, Method::PUT, &["limits"]).body(body);
-            run(Operation::new(job.clone(), Call::Plain(request)).outdates(&[Topic::Quotas]))
+            let mut wanted = control.clone();
+            wanted.limit_percent = optional_number(form, "cpu_limit", &texts)?
+                .as_u64()
+                .and_then(|limit| u32::try_from(limit).ok());
+            if is_admin {
+                wanted.weight = optional_number(form, "cpu_weight", &texts)?
+                    .as_u64()
+                    .and_then(|weight| u32::try_from(weight).ok());
+                wanted.cores = cores(&form.get("cpu_cores")).ok_or_else(|| Mistake {
+                    field: "cpu_cores",
+                    message: mistaken.clone(),
+                })?;
+            }
+            let mut operation = Operation::new(job.clone(), Call::Plain(request));
+            // Hosts that cannot limit processors are not asked to, unless somebody wants it.
+            if wanted != control {
+                let body = object([
+                    ("limit_percent", wanted.limit_percent.into()),
+                    ("weight", wanted.weight.into()),
+                    ("cores", wanted.cores.into()),
+                ]);
+                let request = about(vmid, Method::PUT, &["cpu"]).body(body);
+                operation = operation.then(Call::Plain(request));
+            }
+            run(operation.outdates(&[Topic::Quotas]))
         };
         Some(Form::new(
             Icon::Gauge,
@@ -719,4 +849,22 @@ fn describe_benchmark(text: &crate::i18n::Translator, answer: &serde_json::Value
         .each_ref()
         .map(|(name, value)| (*name, value.as_str()));
     text.with(crate::key!("benchmark-network-result"), &values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cores_are_read_as_people_write_them() {
+        assert_eq!(cores("0-3, 6"), Some(vec![0, 1, 2, 3, 6]));
+        assert_eq!(cores(" 2,1 , 1"), Some(vec![1, 2]));
+        assert_eq!(cores(""), Some(Vec::new()));
+        for wrong in ["a", "3-1", "1-", "-1", "1.5"] {
+            assert_eq!(cores(wrong), None, "{wrong}");
+        }
+        assert_eq!(cores_text(&[0, 1, 2, 3, 6]), "0-3, 6");
+        assert_eq!(cores_text(&[]), "");
+        assert_eq!(cores(&cores_text(&[4, 5, 9])), Some(vec![4, 5, 9]));
+    }
 }

@@ -515,3 +515,40 @@ fn a_host_ends_in_time_when_the_power_fails() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn workloads_have_a_place_in_the_row_of_starts() -> TestResult {
+    run_async(async {
+        let app = TestApp::start(&test_config(false)).await?;
+        let uri = "/api/v1/workloads/100/policy";
+        let policy = |order: Option<u16>, wait: Option<u32>| {
+            let mut policy = json_obj([("autostart", Value::from(true))]);
+            if let Some(fields) = policy.as_object_mut() {
+                if let Some(order) = order {
+                    fields.insert("start_order".to_owned(), Value::from(order));
+                }
+                if let Some(wait) = wait {
+                    fields.insert("start_delay_secs".to_owned(), Value::from(wait));
+                }
+            }
+            Some(policy)
+        };
+        let (status, _) = app
+            .send(Method::PUT, uri, &app.admin, policy(Some(1), Some(3601)))
+            .await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, stored) = app
+            .send(Method::PUT, uri, &app.admin, policy(Some(2), Some(30)))
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{stored}");
+        assert_eq!(stored.get("start_order"), Some(&Value::from(2)));
+        assert_eq!(stored.get("start_delay_secs"), Some(&Value::from(30)));
+        // Programs that know nothing about the row leave it as it is.
+        let (_, stored) = app
+            .send(Method::PUT, uri, &app.admin, policy(None, None))
+            .await?;
+        assert_eq!(stored.get("start_order"), Some(&Value::from(2)));
+        assert_eq!(stored.get("start_delay_secs"), Some(&Value::from(30)));
+        Ok(())
+    })
+}

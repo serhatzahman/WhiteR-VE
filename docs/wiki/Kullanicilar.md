@@ -44,6 +44,24 @@ Bir kişinin girebilmesi için iki yol vardır:
 
 Giriş sayfasına yeni bir düğme gelir. Uygulamalar ve `whiterctl login ev --browser` bunun için tarayıcıyı açar. Uygulama bir kod gösterir, tarayıcı o kodu sorar. Böylece kimse kandırılıp başkası adına giriş yaptırılamaz.
 
+## Active Directory veya LDAP ile giriş
+
+Kişiler, bir dizinin bildiği ad ve parolayla da girebilir. İkisini de her zamanki giriş formuna yazarlar. Kullanıcıların yanındaki **Dizin ile giriş** bölümünden veya `whiterctl` ile ayarlanır:
+
+```bash
+whiterctl directory set ldaps://dc.example.org --base-dn "dc=example,dc=org" \
+  --bind-dn "cn=whiter,ou=services,dc=example,dc=org" --user-attribute sAMAccountName \
+  --admin-group "CN=WhiteR Admins,OU=Groups,DC=example,DC=org" \
+  --role operator --project web          # parolayı sorar
+whiterctl directory test ayse          # bulunuyor mu, burada ne olur?
+```
+
+- **Yönetici grubunun** doğrudan üyeleri yöneticidir. Grubun adını dizindeki tam haliyle yazın. `whiterctl directory test` bir kişinin gruplarını bu haliyle gösterir. Diğer herkes `--role` ve `--project` ile verilen rolü ve projeleri alır. `--role` yoksa yalnızca o grup girebilir.
+- `sAMAccountName` Active Directory'nin alanıdır. Diğerlerinin çoğu `uid` kullanır; varsayılan odur.
+- Parolalar yalnızca TLS üzerinden gider: `ldaps://` veya bağlandıktan sonra TLS'e geçen sunucularda `ldap://`. Sunucunun sertifikasını genel bir otorite imzalamadıysa `--ca-file` imzalayan sertifikayı gösterir.
+- Burada oluşturulan kullanıcılar kendi parolalarını korur. Dizine yalnızca burada henüz kullanıcısı olmayan veya kullanıcısını dizinin oluşturduğu adlar sorulur.
+- Bir kişinin ne yapabileceği giriş yaptığı anda belirlenir. Onu dizinden veya gruptan çıkarmak bir sonraki girişinden itibaren geçerli olur; açık olan oturum en çok bir saat daha sürer. Hemen bitirmek için kullanıcısını burada kapatın.
+
 ## Bilinmesi gereken sınırlar
 
 - Google dönüş adresi olarak yalnızca ad kabul eder, `192.168.1.10` gibi bir adres kabul etmez. Sunucunun Tailscale adı (`*.ts.net`) veya yerel adrese yönlenen kendi alan adınız kullanılabilir.

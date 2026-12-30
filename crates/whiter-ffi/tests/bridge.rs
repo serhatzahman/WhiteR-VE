@@ -13,7 +13,7 @@ use whiter_client::{ApiRequest, Method};
 use common::{Server, TestResult, approve_everything, run};
 use whiter_ffi::{
     Action, ActionWatcher, BridgeError, Change, Happening, Kind, Metric, NetworkLink, NewWorkload,
-    PastRange, Profile, QuestionKind, Role, SnapshotPhase, SourceFile, Status, Urgency,
+    PastRange, Profile, QuestionKind, Role, SnapshotPhase, SourceFile, Status, Upkeep, Urgency,
     WorkloadSource, check_tunnel, log_in, resume,
 };
 
@@ -224,7 +224,7 @@ fn workloads_are_made_and_controlled() -> TestResult {
 
         // Someone else has to agree.
         let colleague = server.colleague().await?;
-        let approvals = tokio::spawn(approve_everything(colleague, 5));
+        let approvals = tokio::spawn(approve_everything(colleague, 7));
         act(Action::Isolate { vmid: 100 }).await?;
         assert!(watcher.asked.load(Ordering::SeqCst));
         let status = async || -> Result<_, BridgeError> {
@@ -234,7 +234,26 @@ fn workloads_are_made_and_controlled() -> TestResult {
         assert_eq!(status().await?, Some(Status::Isolated));
         act(Action::Release { vmid: 100 }).await?;
         assert_ne!(status().await?, Some(Status::Isolated));
-        act(Action::Delete { vmid: 101 }).await?;
+        // Into the recycle bin, back again, and then away for good.
+        let delete = || Action::Delete {
+            vmid: 101,
+            keep_days: Some(7),
+        };
+        act(delete()).await?;
+        let binned = cluster.deleted().await?;
+        let binned: Vec<_> = binned.iter().map(|one| (one.vmid, one.kind)).collect();
+        assert_eq!(binned, [(101, Kind::Container)]);
+        let what = Upkeep::RestoreDeleted { vmid: 101 };
+        act(Action::Upkeep { what }).await?;
+        assert!(cluster.deleted().await?.is_empty());
+        assert_eq!(cluster.workloads().await?.len(), 3);
+        act(delete()).await?;
+        act(Action::Purge { vmid: 101 }).await?;
+        assert!(cluster.deleted().await?.is_empty());
+        let shield = cluster.backup_shield().await?;
+        assert_eq!((shield.missing, shield.good), (2, 0));
+        let exposed: Vec<u32> = shield.exposed.iter().map(|one| one.vmid).collect();
+        assert_eq!(exposed, [100, 102]);
         let (vmid, name) = (102, "first".to_owned());
         act(Action::Stop { vmid, force: true }).await?;
         act(Action::RestoreSnapshot {
@@ -249,6 +268,8 @@ fn workloads_are_made_and_controlled() -> TestResult {
             approved,
             [
                 "workload.isolate",
+                "workload.delete",
+                "workload.delete",
                 "workload.delete",
                 "workload.stop",
                 "workload.restore_snapshot",

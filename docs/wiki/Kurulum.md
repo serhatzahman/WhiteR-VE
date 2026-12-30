@@ -61,7 +61,7 @@ Yalnızca projenin imzasını taşıyan paketler kurulur. Sunucu günde bir kez 
 0.6.0 öncesi sürümlerde bu düğme yoktur. İlk seferde ve internetsiz sunucularda `whiter-ve` paketini sunucuya kopyalayıp kurun:
 
 ```bash
-apt install ./whiter-ve_0.8.1_amd64.deb
+apt install ./whiter-ve_0.9.0_amd64.deb
 ```
 
 - Kümede sunucuları birer birer güncelleyin; `whiterctl status` sonuncuyu çevrimiçi gösterene kadar bekleyin.

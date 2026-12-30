@@ -24,10 +24,11 @@ use whiter_container::user_ids::{self, RANGE, Slot, UserIds};
 use whiter_container::{log_tail, terminal};
 use whiter_core::{
     BoxedDisk, BoxedStream, CloneSource, ContainerConfig, ContainerUsage, CoreError, CoreResult,
-    GuestInterface, GuestProvisioning, HostFile, HypervisorBackend, HypervisorCapabilities,
-    MemorySpec, MemoryUnit, MigrationOffer, PoolBenchmark, Progress, SharedLink, StackConfig,
-    StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, Workload,
-    WorkloadKind, WorkloadStatus, validate_tailscale_dns, validate_workload,
+    CpuControl, GuestInterface, GuestProvisioning, HostFile, HypervisorBackend,
+    HypervisorCapabilities, MemorySpec, MemoryUnit, MigrationOffer, PoolBenchmark, Progress,
+    SharedLink, StackConfig, StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest,
+    TerminalSession, Workload, WorkloadKind, WorkloadStatus, validate_tailscale_dns,
+    validate_workload,
 };
 use whiter_net::{AllowedBridges, bridge};
 use whiter_storage::arrival::{adopt_state, begin_arrival, read_host_files, state_traces};
@@ -637,6 +638,7 @@ fn limits(workload: &Workload) -> Limits {
     Limits {
         vcpus: workload.vcpus,
         memory_mib: workload.memory.to_mib(),
+        cpu: workload.cpu_control.clone(),
     }
 }
 
@@ -1000,11 +1002,32 @@ impl HypervisorBackend for LxcBackend {
     ) -> CoreResult<()> {
         let container = self.container(vmid, workload_id)?;
         if container.is_running().await? {
-            container.cgroup.set(Limits { vcpus, memory_mib })?;
+            let cpu = lock(&container.spec).cpu_control.clone();
+            container.cgroup.set(Limits {
+                vcpus,
+                memory_mib,
+                cpu,
+            })?;
         }
         let mut spec = lock(&container.spec);
         spec.vcpus = vcpus;
         spec.memory = MemorySpec::new(memory_mib, MemoryUnit::Mb)?;
+        Ok(())
+    }
+
+    async fn set_cpu_control(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        control: &CpuControl,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if container.is_running().await? {
+            let mut wanted = limits(&lock(&container.spec));
+            wanted.cpu = control.clone();
+            container.cgroup.set(wanted)?;
+        }
+        lock(&container.spec).cpu_control = control.clone();
         Ok(())
     }
 

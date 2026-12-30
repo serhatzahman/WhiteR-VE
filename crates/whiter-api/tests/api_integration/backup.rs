@@ -338,6 +338,29 @@ fn plans_back_up_what_they_select() -> TestResult {
         assert_eq!(home.points("main").await?.len(), 2);
         assert_eq!(home.points("second").await?.len(), 2);
 
+        // Two copies on the host of the workloads are a weak protection, and none is none.
+        let protection = home
+            .call(Method::GET, "/api/v1/backup/protection", None)
+            .await?;
+        let of = |vmid: u32| {
+            let list = protection.get("workloads").and_then(Value::as_array);
+            let found = list.and_then(|list| {
+                let is_it = |one: &&Value| one.get("vmid") == Some(&Value::from(vmid));
+                list.iter().find(is_it)
+            });
+            found.cloned().unwrap_or_default()
+        };
+        assert_eq!(text(&of(200), "level"), "weak", "{protection}");
+        assert_eq!(of(200)["copies"].as_array().map(Vec::len), Some(2));
+        assert_eq!(text(&of(200)["copies"][0], "place"), "same_host");
+        let gaps = of(200)["gaps"].to_string();
+        assert!(gaps.contains("same_host") && gaps.contains("no_offsite"));
+        assert!(!gaps.contains("single_copy"), "{gaps}");
+        assert_eq!(text(&of(202), "level"), "none");
+        assert_eq!(protection.get("none"), Some(&Value::from(2)));
+        assert_eq!(protection.get("weak"), Some(&Value::from(2)));
+        assert_eq!(protection.get("score"), Some(&Value::from(20)));
+
         // The recovery key opens the settings.
         let configs = format!("{REPOSITORIES}/main/configs");
         let listed = home.call(Method::GET, &configs, None).await?;

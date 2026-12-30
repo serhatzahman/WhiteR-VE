@@ -17,6 +17,8 @@ cargo run --release -p whiter-desktop
 - **New workload**: machines from images, installation media, or empty, system containers, and Compose stacks. Memory is entered in `GB` or `MB`. Keys and passwords come from the vault. Images of the catalog are loaded and checked if they are missing.
 - **Apps**: the [app store](Apps.md).
 - **Backup**, **Network**, and **Settings** cover repositories, plans, restores, bridges, WireGuard, Tailscale, reverse proxy, API tokens, accounts, quotas, alerts, calendar, library, and boot environments.
+- **Looking after a host** ([more](Looking-After-a-Host.md)): **Settings > Hosts** has the checkup with its score and the support bundle, the disks of every pool (check now, monthly check, add a mirror disk, replace a disk, take a disk out), and the update of all hosts one after the other. **Settings > Projects & access** has the log server and the switch that says from where the web interface answers. **Backup** shows the protection score, the recycle bin, the [backups of computers](Computer-Backups.md), and the disaster plans, which are tried, carried out, and cleaned up there.
+- A deleted workload stays in the recycle bin for as many days as the dialog says, `0` deletes it at once. The dialogs of a workload also set its start order, the delay after it, and its processor limit, weight, and cores.
 - `Ctrl+K` finds every workload and every command. Two themes, seven accent colors, Turkish, and English can be changed at any time.
 - The login is kept in the credential store of the operating system if that is wanted. Preferences are in `desktop.json` next to `clusters.json`, without any secret.
 - Whatever needs an approval waits for it in the background. Requests of others and [notices](Notifications.md) are behind the bell.
@@ -76,6 +78,7 @@ Packages for Linux run on systems that are at least as new as the one that build
 - **Restart** shuts a VM down and starts it again, so the program has to stay open until then.
 - Firewall rules of single workloads are changed with `whiterctl` or a description.
 - On Linux the login can be kept only if a service such as GNOME Keyring or KWallet runs.
+- Disaster plans are made, and the directory (LDAP), the network cards of a host, and the settings of computer backups are changed, in the [web interface](Web-Interface.md) or with `whiterctl`. The program shows and runs plans but does not create them.
 
 Tests draw every page without a window, and send what the dialogs create to a real API. `WHITER_PICTURES` keeps the pictures:
 

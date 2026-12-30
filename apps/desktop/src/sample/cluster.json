@@ -1826,5 +1826,349 @@
     }
    ]
   }
- ]
+ ],
+ "checkup": {
+  "node": "pve-01",
+  "score": 76,
+  "setup_done": 5,
+  "setup_total": 7,
+  "findings": [
+   {
+    "name": "pool_redundancy",
+    "group": "storage",
+    "status": "warn",
+    "subject": "rpool"
+   },
+   {
+    "name": "pool_checked",
+    "group": "storage",
+    "status": "hint",
+    "subject": "tank",
+    "value": "52"
+   },
+   {
+    "name": "backup_elsewhere",
+    "group": "backup",
+    "status": "warn",
+    "value": "3"
+   },
+   {
+    "name": "second_factor",
+    "group": "access",
+    "status": "hint",
+    "subject": "ayse"
+   },
+   {
+    "name": "mail",
+    "group": "notices",
+    "status": "ok"
+   },
+   {
+    "name": "ups",
+    "group": "power",
+    "status": "ok"
+   },
+   {
+    "name": "update",
+    "group": "host",
+    "status": "ok"
+   }
+  ]
+ },
+ "host_pools": [
+  {
+   "name": "rpool",
+   "state": "ONLINE",
+   "problem": "",
+   "size_bytes": 999653638144,
+   "used_bytes": 214748364800,
+   "groups": [
+    {
+     "name": "nvme0n1",
+     "layout": "disk",
+     "role": "data",
+     "state": "ONLINE",
+     "disks": [
+      {
+       "device": "nvme0n1p3",
+       "state": "ONLINE",
+       "read_errors": 0,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "note": "",
+       "model": "Samsung SSD 980 PRO",
+       "size_bytes": 999653638144
+      }
+     ]
+    }
+   ],
+   "scan": {
+    "kind": "scrub",
+    "running": false,
+    "percent": null,
+    "errors": 0,
+    "finished": 1797570000
+   },
+   "data_errors": false,
+   "system": true,
+   "monthly_check": true
+  },
+  {
+   "name": "tank",
+   "state": "DEGRADED",
+   "problem": "One or more devices has experienced an error.",
+   "size_bytes": 4000787030016,
+   "used_bytes": 1717986918400,
+   "groups": [
+    {
+     "name": "mirror-0",
+     "layout": "mirror",
+     "role": "data",
+     "state": "DEGRADED",
+     "disks": [
+      {
+       "device": "sda",
+       "state": "ONLINE",
+       "read_errors": 0,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "note": "",
+       "model": "WDC WD40EFAX",
+       "size_bytes": 4000787030016
+      },
+      {
+       "device": "sdb",
+       "state": "FAULTED",
+       "read_errors": 14,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "note": "",
+       "model": "WDC WD40EFAX",
+       "size_bytes": 4000787030016
+      }
+     ]
+    }
+   ],
+   "scan": {
+    "kind": "resilver",
+    "running": true,
+    "percent": 37.5,
+    "errors": null,
+    "finished": null
+   },
+   "data_errors": false,
+   "system": false,
+   "monthly_check": false
+  }
+ ],
+ "spare_disks": [
+  {
+   "id": "/dev/disk/by-id/ata-WDC_WD40EFAX_K7",
+   "name": "sdc",
+   "model": "WDC WD40EFAX",
+   "size_bytes": 4000787030016,
+   "rotational": true,
+   "content": ""
+  },
+  {
+   "id": "/dev/disk/by-id/ata-ST2000DM008_ZFL",
+   "name": "sdd",
+   "model": "ST2000DM008",
+   "size_bytes": 2000398934016,
+   "rotational": true,
+   "content": "2 partitions (ntfs, vfat)"
+  }
+ ],
+ "deleted": [
+  {
+   "workload": "00000000-0000-4000-8000-000000000140",
+   "vmid": 140,
+   "project_id": "web",
+   "deleted_utc": "2026-12-28T09:12:00Z",
+   "deleted_by": "admin",
+   "purge_utc": "2027-01-04T09:12:00Z",
+   "name": "old-shop",
+   "kind": "kvm_vm",
+   "node": "pve-01"
+  }
+ ],
+ "protection": {
+  "score": 63,
+  "none": 1,
+  "weak": 2,
+  "fair": 3,
+  "good": 4,
+  "workloads": [
+   {
+    "vmid": 104,
+    "name": "test-01",
+    "project_id": "web",
+    "kind": "kvm",
+    "level": "none",
+    "gaps": [
+     "no_backup"
+    ],
+    "copies": [],
+    "last_utc": null,
+    "tested": false
+   },
+   {
+    "vmid": 101,
+    "name": "db-01",
+    "project_id": "web",
+    "kind": "kvm",
+    "level": "weak",
+    "gaps": [
+     "same_host",
+     "not_tested"
+    ],
+    "copies": [],
+    "last_utc": "2026-12-29T02:00:00Z",
+    "tested": false
+   },
+   {
+    "vmid": 100,
+    "name": "web-01",
+    "project_id": "web",
+    "kind": "kvm",
+    "level": "fair",
+    "gaps": [
+     "no_offsite"
+    ],
+    "copies": [],
+    "last_utc": "2026-12-29T02:00:00Z",
+    "tested": true
+   },
+   {
+    "vmid": 107,
+    "name": "nextcloud",
+    "project_id": "web",
+    "kind": "stack",
+    "level": "good",
+    "gaps": [],
+    "copies": [],
+    "last_utc": "2026-12-29T02:00:00Z",
+    "tested": true
+   }
+  ]
+ },
+ "computers": [
+  {
+   "name": "ayse-laptop",
+   "owner": "ayse",
+   "id": "00000000-0000-4000-8000-0000000000c1",
+   "created_utc": "2026-12-20T08:00:00Z",
+   "stored_bytes": 48318382080,
+   "snapshots": [
+    {
+     "computer": "ayse-laptop",
+     "id": "20261229T180000Z-a1",
+     "taken_utc": "2026-12-29T18:00:00Z",
+     "files": 48211,
+     "bytes": 61203283968,
+     "skipped": 2,
+     "folders": [
+      "C:\\Users\\ayse\\Documents"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "muhasebe-pc",
+   "owner": "admin",
+   "id": "00000000-0000-4000-8000-0000000000c2",
+   "created_utc": "2026-12-27T08:00:00Z",
+   "stored_bytes": null,
+   "snapshots": []
+  }
+ ],
+ "recovery_plans": [
+  {
+   "id": "00000000-0000-4000-8000-0000000000d1",
+   "name": "ofis",
+   "project_id": "web",
+   "steps": [
+    {
+     "source": "istanbul",
+     "workload": "00000000-0000-4000-8000-000000000101",
+     "vmid": 301,
+     "order": 0,
+     "delay_secs": 60,
+     "start": true,
+     "pools": {},
+     "networks": {}
+    },
+    {
+     "source": "istanbul",
+     "workload": "00000000-0000-4000-8000-000000000100",
+     "vmid": 300,
+     "order": 1,
+     "delay_secs": 0,
+     "start": true,
+     "pools": {},
+     "networks": {}
+    }
+   ],
+   "last_run": {
+    "test": true,
+    "by": "admin",
+    "started_utc": "2026-12-21T10:00:00Z",
+    "finished_utc": "2026-12-21T10:04:00Z",
+    "made": [
+     {
+      "vmid": 901,
+      "id": "00000000-0000-4000-8000-000000000901",
+      "name": "db-01-test",
+      "started": true
+     }
+    ]
+   }
+  }
+ ],
+ "web_access": {
+  "access": "vpn",
+  "fixed": false
+ },
+ "syslog": {
+  "settings": {
+   "server": "logs.example.org",
+   "port": 6514,
+   "protocol": "tcp",
+   "audit": true,
+   "notices": true
+  }
+ },
+ "rolling": {
+  "plan": {
+   "version": "0.9.0",
+   "empty_first": false,
+   "started_by": "admin",
+   "started_utc": "2026-12-30T09:00:00Z",
+   "steps": [
+    {
+     "node": "pve-02",
+     "state": "done",
+     "emptied": false
+    },
+    {
+     "node": "pve-01",
+     "state": "installing",
+     "emptied": false
+    }
+   ]
+  },
+  "nodes": [
+   {
+    "node": "pve-01",
+    "online": true,
+    "version": "0.8.1"
+   },
+   {
+    "node": "pve-02",
+    "online": true,
+    "version": "0.9.0"
+   }
+  ],
+  "latest": "0.9.0"
+ }
 }

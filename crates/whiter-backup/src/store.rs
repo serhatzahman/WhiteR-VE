@@ -32,9 +32,11 @@ use zeroize::Zeroizing;
 
 use crate::chunk::{CHUNK_BYTES, Digest, pack, unpack};
 use crate::folder::{Folder, LocalFolder, Turn, join};
-use crate::point::Point;
+use crate::point::{Point, Unusual};
 use crate::retention::Retention;
 use crate::validate_name;
+
+mod lists;
 
 const NONCE_BYTES: usize = 12;
 /// Enough for the description of 12 TiB.
@@ -82,6 +84,9 @@ pub struct ReplicaPoint {
     pub disk_bytes: u64,
     /// Cannot be deleted earlier.
     pub protected_until_utc: Option<String>,
+    /// Set if its content looked as if someone had encrypted the disks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unusual: Option<Unusual>,
 }
 
 /// What can be told about a point without reading all of it.
@@ -93,6 +98,8 @@ struct Summary {
     kind: WorkloadKind,
     project_id: String,
     disk_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unusual: Option<Unusual>,
 }
 
 /// Name of the file of a point.
@@ -399,6 +406,7 @@ impl PointStore {
             kind: point.workload.kind,
             project_id: point.workload.project_id.clone(),
             disk_bytes: point.bytes(),
+            unusual: point.unusual,
         };
         let summary = serde_json::to_vec(&summary).map_err(encode)?;
         let summary = self.encrypt(&summary_purpose(workload), &summary)?;
@@ -655,6 +663,7 @@ impl PointStore {
                 taken_utc: summary.taken_utc.clone(),
                 disk_bytes: summary.disk_bytes,
                 protected_until_utc: until,
+                unusual: summary.unusual,
             });
             newest = Some(summary);
         }
@@ -813,6 +822,7 @@ pub(crate) mod tests {
                 container: None,
                 stack: None,
                 network_policy: Default::default(),
+                cpu_control: Default::default(),
                 migration: None,
                 labels: Default::default(),
                 revision: 1,
@@ -825,6 +835,7 @@ pub(crate) mod tests {
                 bytes: (chunks.len() as u64 * CHUNK_BYTES as u64) + 1,
                 chunks: digests.chain([None]).collect(),
             }],
+            unusual: None,
         })
     }
 

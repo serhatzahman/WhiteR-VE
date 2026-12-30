@@ -17,6 +17,8 @@ cargo run --release -p whiter-desktop
 - **Yeni iş yükü**: hazır imajdan, ISO'dan veya boş diskten sanal makine; sistem konteyneri; Compose stack'i.
 - **Uygulamalar**: [uygulama mağazası](Uygulamalar.md).
 - **Yedekleme**, **Ağ**, **Ayarlar**: yedek depoları, planlar, ağlar, WireGuard, Tailscale, ters proxy, erişim anahtarları, kullanıcılar, kotalar, uyarılar, takvim, imajlar ve önyükleme ortamları.
+- **Sunucu bakımı** ([ayrıntı](Sunucu-Bakimi.md)): **Ayarlar > Sunucular** altında puanıyla birlikte sağlık kontrolü ve destek paketi, her havuzun diskleri (şimdi denetle, aylık denetim, ayna diski ekle, disk değiştir, disk çıkar) ve bütün sunucuların sırayla güncellenmesi vardır. **Ayarlar > Projeler ve erişim** altında kayıt sunucusu ve web arayüzünün nereden açılacağını belirleyen seçim bulunur. **Yedekleme** sayfası koruma puanını, geri dönüşüm kutusunu, [bilgisayar yedeklerini](Bilgisayar-Yedekleri.md) ve felaket planlarını gösterir; planlar buradan denenir, uygulanır ve temizlenir.
+- Silinen iş yükü, pencerede yazan gün kadar geri dönüşüm kutusunda kalır; `0` yazılırsa hemen silinir. İş yükünün pencerelerinden başlama sırası, ardından beklenecek süre ve işlemci sınırı, ağırlığı, çekirdekleri de ayarlanır.
 - `Ctrl+K` her iş yükünü ve her komutu bulur.
 - Onay gereken işler arka planda bekler. Başkalarının istekleri ve [bildirimler](Bildirimler.md) zil simgesindedir.
 - Giriş, istenirse işletim sisteminin kimlik deposunda saklanır.
@@ -72,3 +74,4 @@ Dağıtacaksanız `.msi` dosyasını kendi sertifikanızla imzalayın.
 - **Yeniden başlat** makineyi kapatıp açar. O ana kadar uygulama açık kalmalıdır.
 - Tek makinenin güvenlik duvarı kuralları `whiterctl` veya açıklama dosyasıyla değiştirilir.
 - Linux'ta girişin saklanması için GNOME Keyring veya KWallet gibi bir servis gerekir.
+- Felaket planı oluşturma, dizin (LDAP) ayarı, sunucunun ağ kartları ve bilgisayar yedeklerinin ayarları [web arayüzünden](Web-Arayuzu.md) veya `whiterctl` ile yapılır. Uygulama planları gösterir ve çalıştırır, yenisini oluşturmaz.

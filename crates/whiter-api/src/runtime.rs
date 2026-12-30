@@ -20,6 +20,7 @@ use crate::auth::Session;
 use crate::backup::place::FarRepositories;
 use crate::backup::recovery::Recoveries;
 use crate::copies::Copies;
+use crate::directory::DirectoryRuntime;
 use crate::error::ApiError;
 use crate::mail::MailRuntime;
 use crate::migration::Migrations;
@@ -27,6 +28,7 @@ use crate::network::NetworkRuntime;
 use crate::notices::NoticeRuntime;
 use crate::orchestrator::Orchestrator;
 use crate::sso::SsoRuntime;
+use crate::syslog::SyslogRuntime;
 use crate::tasks::Tasks;
 use crate::ups::UpsRuntime;
 
@@ -64,6 +66,11 @@ pub(crate) struct RuntimeState {
     pub(crate) shares: tokio::sync::Mutex<()>,
     pub(crate) ups: UpsRuntime,
     pub(crate) mail: MailRuntime,
+    pub(crate) syslog: SyslogRuntime,
+    pub(crate) directory: DirectoryRuntime,
+    pub(crate) computers: crate::computers::ComputerRuntime,
+    /// Recovery plans that are being carried out.
+    pub(crate) recovering: Mutex<std::collections::BTreeSet<uuid::Uuid>>,
     pub(crate) sso: SsoRuntime,
     pub(crate) started: Instant,
     last_status: Mutex<Option<NodeStatus>>,
@@ -102,6 +109,10 @@ impl RuntimeState {
             shares: tokio::sync::Mutex::default(),
             ups: UpsRuntime::default(),
             mail: MailRuntime::default(),
+            syslog: SyslogRuntime::default(),
+            directory: DirectoryRuntime::default(),
+            computers: crate::computers::ComputerRuntime::default(),
+            recovering: Mutex::default(),
             sso: SsoRuntime::default(),
             started: Instant::now(),
             last_status: Mutex::default(),

@@ -51,6 +51,9 @@ pub(crate) enum DeviceRequest {
     },
     Pci {
         address: String,
+        /// Kind of slice of a device that several guests share.
+        #[serde(default)]
+        vgpu: Option<String>,
     },
     Usb {
         vendor_id: u16,
@@ -80,9 +83,10 @@ impl DeviceRequest {
                 model,
                 network,
             }),
-            Self::Pci { address } => VmDevice::Pci(PciPassthrough {
+            Self::Pci { address, vgpu } => VmDevice::Pci(PciPassthrough {
                 id: hardware.free_device_id("pci"),
                 address,
+                vgpu,
             }),
             Self::Usb {
                 vendor_id,

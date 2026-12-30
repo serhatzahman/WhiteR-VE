@@ -364,6 +364,22 @@ pub enum Upkeep {
         host: Option<String>,
         version: String,
     },
+    /// Takes a workload out of the recycle bin.
+    RestoreDeleted {
+        vmid: u32,
+    },
+    /// Reads a pool through to find what is damaged, or ends that.
+    CheckPool {
+        host: Option<String>,
+        pool: String,
+        stop: bool,
+    },
+    /// Whether the host reads a pool through every month by itself.
+    CheckPoolMonthly {
+        host: Option<String>,
+        pool: String,
+        monthly: bool,
+    },
 }
 
 fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
@@ -472,6 +488,22 @@ impl Upkeep {
             Self::InstallVersion { host, version } => {
                 let body = object([("version", version.into())]);
                 post(&["host", "update"], body).on(host.as_deref())
+            }
+            Self::RestoreDeleted { vmid } => {
+                let path = ["workloads", &vmid.to_string(), "restore-deleted"];
+                ApiRequest::new(Method::POST, &path)
+            }
+            Self::CheckPool { host, pool, stop } => {
+                let body = object([("stop", stop.into())]);
+                post(&["host", "pools", &pool, "scrub"], body).on(host.as_deref())
+            }
+            Self::CheckPoolMonthly {
+                host,
+                pool,
+                monthly,
+            } => {
+                let body = object([("monthly", monthly.into())]);
+                put(&["host", "pools", &pool, "check"], body).on(host.as_deref())
             }
         }
     }

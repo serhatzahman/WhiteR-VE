@@ -74,6 +74,7 @@ impl AppState {
                         log("files", self.save_host_state().await);
                         log("app updates", self.look_for_app_updates().await);
                         log("leftovers", self.tidy_up().await);
+                        log("recycle bin", self.empty_bin().await);
                         log("copies", self.replicate_due().await);
                         log("recoveries", self.care_for_recoveries().await);
                         log("backups", self.back_up_due().await);

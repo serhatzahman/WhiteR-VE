@@ -200,6 +200,7 @@ pub(crate) mod tests {
             container: Some(container),
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 0,

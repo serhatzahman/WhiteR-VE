@@ -155,12 +155,12 @@ export function ask({ title, note, fields = [], submit, danger = false, run }) {
 }
 
 /** Confirms something that may need the approval of another person. */
-export function askGuarded({ guard, method, path, body, label, topics, done, ...about }) {
+export function askGuarded({ guard, method, path, body, query, label, topics, done, ...about }) {
   ask({
     ...about,
     title: about.title ?? label,
     danger: true,
-    run: (values, dialog) => operate(label, (asked) => guarded(guard, method, path, body?.(values), asked), { topics, dialog, done }),
+    run: (values, dialog) => operate(label, (asked) => guarded(guard, method, path, body?.(values), asked, query?.(values)), { topics, dialog, done }),
   });
 }
 

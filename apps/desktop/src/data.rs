@@ -14,9 +14,11 @@ use whiter_core::{
 
 pub use whiter_client::{
     AppOffer, AppUpdates, AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate,
-    Details, Energy, HostHealth, HostUpdate, InstalledApp, LibraryItem, MailState, NetworkState,
-    Notices, Plan, Policy, Recovery, Repository, RouteState, Schedule, ServerTask, ShareState,
-    SsoLink, SsoOffer, SsoState, TokenState, TunnelState, UpsState,
+    Checkup, Computer, DeletedWorkload, Details, DiskPool, Energy, HostHealth, HostUpdate,
+    InstalledApp, LibraryItem, MailState, NetworkState, Notices, Plan, Policy, Protection,
+    Recovery, RecoveryPlan, Repository, RollingState, RouteState, Schedule, ServerTask, ShareState,
+    SpareDisk, SsoLink, SsoOffer, SsoState, SyslogState, TokenState, TunnelState, UpsState,
+    WebAccessState,
 };
 
 /// Points of the graph, one for every snapshot.
@@ -160,6 +162,16 @@ topics! {
     mail Mail: MailState = ["notices", "mail"];
     update Update: HostUpdate = ["host", "update"] host;
     ups Ups: UpsState = ["host", "ups"] host;
+    checkup Checkup: Checkup = ["host", "checkup"] host;
+    host_pools HostPools: Vec<DiskPool> = ["host", "pools"] host;
+    spare_disks SpareDisks: Vec<SpareDisk> = ["host", "disks"] host;
+    deleted Deleted: Vec<DeletedWorkload> = ["workloads", "deleted"];
+    protection Protection: Protection = ["backup", "protection"];
+    computers Computers: Vec<Computer> = ["computers"];
+    recovery_plans RecoveryPlans: Vec<RecoveryPlan> = ["replication", "plans"];
+    web_access WebAccess: WebAccessState = ["web", "access"];
+    syslog Syslog: SyslogState = ["syslog"];
+    rolling Rolling: RollingState = ["cluster", "update"];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

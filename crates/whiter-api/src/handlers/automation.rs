@@ -87,6 +87,8 @@ impl AppState {
             priority: Priority::Normal,
             pinned: false,
             wanted: workload.status == WorkloadStatus::Running,
+            start_order: 0,
+            start_delay_secs: 0,
         }))
     }
 
@@ -158,6 +160,9 @@ pub(crate) struct PolicyRequest {
     priority: Priority,
     #[serde(default)]
     pinned: bool,
+    /// Left as it is when missing, so that older clients do not reset it.
+    start_order: Option<u16>,
+    start_delay_secs: Option<u32>,
 }
 
 /// Any host can do this, because it must also be possible while the workload's host is down.
@@ -175,6 +180,12 @@ pub(crate) async fn put_policy(
         let permission = auth.require_admin();
         state.audit_denial(&auth, &workload.project_id, ACTION, &target, permission)?;
     }
+    let longest = WorkloadPolicy::MAX_START_DELAY_SECS;
+    if req.start_delay_secs.is_some_and(|secs| secs > longest) {
+        return Err(ApiError::BadRequest(format!(
+            "the wait after a start can be {longest} seconds at most"
+        )));
+    }
     let project = workload.project_id.clone();
     let target = audit_target(&workload);
     let change = move |state: AppState| async move {
@@ -184,6 +195,12 @@ pub(crate) async fn put_policy(
             policy.autostart = req.autostart;
             policy.priority = req.priority;
             policy.pinned = req.pinned;
+            if let Some(order) = req.start_order {
+                policy.start_order = order;
+            }
+            if let Some(secs) = req.start_delay_secs {
+                policy.start_delay_secs = secs;
+            }
             Ok(())
         })?;
         // Its host has forgotten the policy already if the workload was just deleted.

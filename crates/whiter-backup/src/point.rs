@@ -20,6 +20,16 @@ pub struct DiskImage {
     pub chunks: Vec<Option<Digest>>,
 }
 
+/// What stood out when the content was read: much of it was new, and what was new looked like
+/// noise. That is what a disk looks like after someone has encrypted its files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unusual {
+    /// Share of the content that was different from the copy before.
+    pub changed_percent: u8,
+    /// Share of the different content that looks like noise.
+    pub random_percent: u8,
+}
+
 /// A complete copy, except for the content of the chunks.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Point {
@@ -35,6 +45,8 @@ pub struct Point {
     /// The state of a virtual TPM is encrypted with it.
     pub key: Option<Zeroizing<String>>,
     pub disks: Vec<DiskImage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unusual: Option<Unusual>,
 }
 
 impl std::fmt::Debug for Point {

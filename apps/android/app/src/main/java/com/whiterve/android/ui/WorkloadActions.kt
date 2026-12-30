@@ -44,6 +44,7 @@ import com.whiterve.android.bridge.Kind
 import com.whiterve.android.bridge.Status
 import com.whiterve.android.bridge.WorkloadItem
 import com.whiterve.android.data.Session
+import com.whiterve.android.data.Topic
 import com.whiterve.android.ui.theme.WhiteR
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -148,13 +149,20 @@ fun Ask(model: AppModel, session: Session, workload: WorkloadItem, asked: Asked,
             }) { Text(stringResource(R.string.release_note), style = MaterialTheme.typography.bodyMedium) }
         }
         Asked.DELETE -> {
+            // A template has no way back, because other machines may share blocks with it.
+            var isKept by rememberSaveable { mutableStateOf(!workload.isTemplate) }
             val title = stringResource(R.string.job_delete, workload.name)
             Question(title, stringResource(R.string.delete), onClose, isDangerous = true, onConfirm = {
                 confirm(title) {
-                    model.run(session, title, Action.Delete(workload.vmid))
+                    val days = if (isKept) BIN_DAYS.toUByte() else null
+                    model.run(session, title, Action.Delete(workload.vmid, days), Topic.OVERVIEW + Topic.DELETED)
                     onClose()
                 }
-            }) { Text(stringResource(R.string.delete_note, workload.label), style = MaterialTheme.typography.bodyMedium) }
+            }) {
+                if (!workload.isTemplate) Toggle(stringResource(R.string.bin_keep), isKept) { isKept = it }
+                val note = if (isKept) R.string.bin_keep_note else R.string.delete_note
+                Text(stringResource(note, workload.label), style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

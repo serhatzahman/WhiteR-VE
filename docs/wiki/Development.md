@@ -46,7 +46,7 @@ cargo test -p whiter-kvm -p whiter-daemon -- --ignored
 
 ## Releases
 
-The scripts in [`scripts`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts) build the packages: `package-server.sh` the server, `build-whiter-iso.sh` the installer image, and `package-desktop-windows.ps1`, `package-desktop-linux.sh`, and `package-android.ps1` the apps.
+The scripts in [`scripts`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts) build the packages: `package-server.sh` the server, `build-whiter-iso.sh` the installer image, and `package-desktop-windows.ps1`, `package-desktop-linux.sh`, and `package-android.ps1` the apps, and `package-cli.ps1` and `package-cli.sh` the command line program for the computers of people.
 
 Hosts update themselves only with packages that carry the signature of the release key. [`sign-release.sh`](https://github.com/serhatzahman/WhiteR-VE/blob/master/scripts/sign-release.sh) writes it, and `RELEASE_KEY` in [`update.rs`](https://github.com/serhatzahman/WhiteR-VE/blob/master/crates/whiter-api/src/update.rs) is the public part. Whoever publishes their own builds needs their own key there. Android also accepts an update only if it is signed with the same key as before. Keep both keys safe and outside of the repository.
 

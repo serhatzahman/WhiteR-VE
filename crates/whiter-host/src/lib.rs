@@ -6,6 +6,7 @@
 
 mod benchmark;
 mod boot;
+mod care;
 mod command;
 mod control;
 mod media;
@@ -16,13 +17,17 @@ mod sensors;
 #[cfg(unix)]
 mod shares;
 mod simulated;
+mod support;
+mod systemdisk;
 mod update;
+mod uplink;
 mod ups;
 #[cfg(target_os = "linux")]
 mod watchdog;
 
 pub use benchmark::NetworkBenchmark;
 pub use boot::{BootEnvironment, install_kernel, validate_boot_environment_name};
+pub use care::{DiskPool, PoolDisk, PoolGroup, PoolScan, ScanKind};
 pub use control::{
     HostControl, HostHealth, LinuxHost, LinuxHostConfig, PowerAction, PowerState, ShareConfig,
 };
@@ -31,7 +36,9 @@ pub use pools::{SpareDisk, import_pool};
 pub use profile::{Deviation, HostProfile};
 pub use sensors::{DiskHealth, Temperature};
 pub use simulated::SimulatedHost;
+pub use support::{SupportFile, pack as pack_support, without_secrets};
 pub use update::Installation;
+pub use uplink::{BondMode, NetworkCard, Uplink};
 pub use ups::{LocalUps, ask_server};
 #[cfg(target_os = "linux")]
 pub use watchdog::Watchdog;

@@ -217,6 +217,7 @@ impl HypervisorBackend for RecordingHypervisor {
             is_virtual_function: false,
             sriov_total_vfs: 8,
             sriov_active_vfs: 4,
+            vgpu_kinds: Vec::new(),
         }])
     }
 
@@ -779,6 +780,35 @@ fn guest_agent_and_rescue_endpoints() -> TestResult {
         for action in ["workload.rescue", "workload.freeze", "workload.thaw"] {
             assert!(has_event(&trail, action, "succeeded"), "{action}");
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn shared_devices_are_attached_by_the_kind_of_slice() -> TestResult {
+    run_async(async {
+        let fixture = Fixture::new(false).await?;
+        fixture.create_vm().await?;
+        let attach = "/api/v1/workloads/300/devices";
+        let admin = &fixture.app.admin;
+        for wrong in ["", "../nvidia-63", "nvidia 63", "a/b"] {
+            let device = with(pci(), "vgpu", Value::from(wrong));
+            let sent = fixture.app.send(Method::POST, attach, admin, Some(device));
+            let (status, body) = sent.await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}: {body}");
+        }
+        let device = with(pci(), "vgpu", Value::from("nvidia-63"));
+        let sent = fixture.app.send(Method::POST, attach, admin, Some(device));
+        let (status, body) = sent.await?;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let workload = fixture.app.workload(300)?;
+        let kept = serde_json::to_value(&workload)?;
+        let kept = kept["vm"]["pci_devices"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let kinds: Vec<_> = kept.iter().map(|device| text(device, "vgpu")).collect();
+        assert!(kinds.contains(&"nvidia-63".to_owned()), "{kept:?}");
         Ok(())
     })
 }

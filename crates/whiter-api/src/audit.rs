@@ -66,6 +66,7 @@ impl AppState {
     /// Commits a signed audit record and announces it to connected administrators.
     pub(crate) fn append_audit(&self, draft: AuditDraft) -> Result<(), ApiError> {
         let record = self.audit.record_event(draft)?;
+        self.forward_audit(&record);
         let _ = self.telemetry_tx.send(TelemetryEvent::AuditAppended {
             sequence: record.sequence,
             actor: record.actor,

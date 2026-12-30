@@ -67,15 +67,15 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 
 ## What it can do
 
-- **Overview**: a sentence that says how things are, charts of processor, memory, storage, and power, what waits for you, every host with a map of its memory, workloads, starting and stopping, snapshots, backups, cloning, isolating, audit log, and creating machines, containers, and stacks. Workloads are filtered by [tag](Containers-and-Stacks.md#tags-and-notes), and **Select** starts, stops, backs up, or tags several at once.
+- **Overview**: a sentence that says how things are, charts of processor, memory, storage, and power, what waits for you, every host with a map of its memory, workloads, starting and stopping, snapshots, backups, cloning, isolating, audit log, the [recycle bin](Looking-After-a-Host.md#recycle-bin), and creating machines, containers, and stacks. A workload also has its [order of starting](Looking-After-a-Host.md#order-of-starting), its [limits for the processor](Looking-After-a-Host.md#limits-for-the-processor), and the [cards and USB devices](Looking-After-a-Host.md#cards-and-usb-devices-for-a-vm) of the host that it gets. Workloads are filtered by [tag](Containers-and-Stacks.md#tags-and-notes), and **Select** starts, stops, backs up, or tags several at once.
 - **Console**: shell of containers and stacks, serial console and screen of virtual machines, [with sound and a shared clipboard](Desktop-App.md#sound-and-clipboard).
 - **Topology**: a drawing from left to right with the outside, the firewall, the networks, and every host with its workloads in it, the traffic of the networks and the load of the workloads, the same as a list below it, and moving a workload to another host.
 - **Applications**: installing and updating from the [app store](Apps.md).
-- **Storage**: pools, how full they were and [when they will be](Storage-and-Imports.md#when-will-it-be-full), uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
-- **Backup**: repositories, plans, checking, testing, and restoring.
-- **Network**: bridges, WireGuard, Tailscale, published services, and access tokens.
+- **Storage**: pools, how full they were and [when they will be](Storage-and-Imports.md#when-will-it-be-full), the [disks of a pool](Looking-After-a-Host.md#disks-of-a-pool) with mirroring, replacing, and the monthly check, uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
+- **Backup**: repositories, plans, checking, testing, and restoring, [how well everything is protected](Backups.md#how-well-is-everything-protected), [plans for a disaster](Cluster.md#plans-for-a-disaster), and the [backups of your computers](Computer-Backups.md).
+- **Network**: bridges, WireGuard, Tailscale, published services, access tokens, and the [network cards of the host](Looking-After-a-Host.md#two-network-cards-as-one).
 - **Firewall** of a workload, in its own tab.
-- **Settings**: look, language, password, second factor, projects, [users and sign-in](Users.md), notices, [e-mail](Notifications.md#by-e-mail), alert rules, the vault, the [UPS](Power-Failures.md), and [updates](Installation.md#updates).
+- **Settings**: look, language, password, second factor, projects, [users and sign-in](Users.md), notices, [e-mail](Notifications.md#by-e-mail), alert rules, the vault, the [UPS](Power-Failures.md), [updates](Installation.md#updates) of one host or of [all hosts](Cluster.md#updating-all-hosts), the [checkup](Looking-After-a-Host.md#checkup) with the support bundle, and the [log server](Notifications.md).
 
 ![Topology in the browser](images/en/web-topology.webp)
 
@@ -96,7 +96,8 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 
 ## Limits to know
 
-- PCI devices, most changes to the hardware, and the remote desktop of Windows (RDP) are in the desktop app only.
+- Most changes to the hardware and the remote desktop of Windows (RDP) are in the desktop app only.
+- [Copies at another site](Cluster.md#copies-at-another-site) are set up through the API. The page shows the plans that use them.
 - Browsers ask before a page may read the clipboard. Firefox and Safari do not allow it all the time, so a small window for the text opens there.
 - Security keys (FIDO2) cannot be used in the browser yet. Password and second factor work.
 - Tailscale and WireGuard are set up for the host that you are connected to.

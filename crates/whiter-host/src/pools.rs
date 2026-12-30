@@ -214,6 +214,29 @@ fn check_name(name: &str) -> CoreResult<()> {
     Ok(())
 }
 
+/// Makes sure that nothing uses a disk, and erases what is on it if that is wanted. Whatever
+/// takes the disk afterwards starts with a blank one.
+pub(crate) async fn claim(disk: &str, erase: bool) -> CoreResult<SpareDisk> {
+    let spare = list().await?;
+    let listed = spare.into_iter().find(|listed| listed.disk.id == disk);
+    let listed = listed.ok_or_else(|| {
+        CoreError::Validation(format!("{disk} is not a disk that is free on this host"))
+    })?;
+    if !listed.disk.content.is_empty() {
+        if !erase {
+            return Err(CoreError::Conflict(format!(
+                "the disk is not empty ({}), and using it erases it",
+                listed.disk.content
+            )));
+        }
+        // The innermost first, so that nothing is found again on what contains it.
+        let mut args = vec!["--all", "--force", "--quiet"];
+        args.extend(listed.paths.iter().rev().map(String::as_str));
+        run("wipefs", &args, QUICK).await?;
+    }
+    Ok(listed.disk)
+}
+
 /// Makes a ZFS pool with one dataset for disks out of a whole disk, and returns where that is in
 /// the way `--storage-pool` takes it.
 pub(crate) async fn create(name: &str, disk: &str, erase: bool) -> CoreResult<String> {
@@ -224,23 +247,7 @@ pub(crate) async fn create(name: &str, disk: &str, erase: bool) -> CoreResult<St
             "there is a ZFS pool called '{name}' already"
         )));
     }
-    let spare = list().await?;
-    let listed = spare.into_iter().find(|listed| listed.disk.id == disk);
-    let listed = listed.ok_or_else(|| {
-        CoreError::Validation(format!("{disk} is not a disk that is free on this host"))
-    })?;
-    if !listed.disk.content.is_empty() {
-        if !erase {
-            return Err(CoreError::Conflict(format!(
-                "the disk is not empty ({}), and making a pool erases it",
-                listed.disk.content
-            )));
-        }
-        // The innermost first, so that nothing is found again on what contains it.
-        let mut args = vec!["--all", "--force", "--quiet"];
-        args.extend(listed.paths.iter().rev().map(String::as_str));
-        run("wipefs", &args, QUICK).await?;
-    }
+    claim(disk, erase).await?;
     let mut args = vec!["create", "-f", "-o", "ashift=12", "-o", "autotrim=on"];
     for option in [
         "compression=lz4",
@@ -256,6 +263,10 @@ pub(crate) async fn create(name: &str, disk: &str, erase: bool) -> CoreResult<St
     run("zpool", &args, SLOW).await?;
     let dataset = format!("{name}/disks");
     run("zfs", &["create", &dataset], QUICK).await?;
+    // Finds data that the disk has changed on its own. Not every system has the timer.
+    if let Err(err) = crate::care::set_monthly_check(name, true).await {
+        tracing::warn!(pool = name, error = %err, "the new pool is not checked every month");
+    }
     Ok(format!("zfs:{dataset}"))
 }
 

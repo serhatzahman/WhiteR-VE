@@ -21,11 +21,11 @@ use whiter_container::disk::{Disks, RuntimeDir, create_passage, remove_dir};
 use whiter_container::user_ids::{self, RANGE, Slot, UserIds};
 use whiter_container::{log_tail, terminal};
 use whiter_core::{
-    BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, GuestProvisioning,
-    HostFile, HypervisorBackend, HypervisorCapabilities, ImageUpdate, MemorySpec, MemoryUnit,
-    MigrationOffer, Progress, RegistryLogin, ServiceStatus, SharedLink, StackConfig, StackSecrets,
-    StopMode, TakenSnapshot, TerminalRequest, TerminalSession, Workload, WorkloadKind,
-    WorkloadStatus, validate_registry, validate_workload,
+    BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, CpuControl,
+    GuestProvisioning, HostFile, HypervisorBackend, HypervisorCapabilities, ImageUpdate,
+    MemorySpec, MemoryUnit, MigrationOffer, Progress, RegistryLogin, ServiceStatus, SharedLink,
+    StackConfig, StackSecrets, StopMode, TakenSnapshot, TerminalRequest, TerminalSession, Workload,
+    WorkloadKind, WorkloadStatus, validate_registry, validate_workload,
 };
 use whiter_net::bridge;
 use whiter_storage::arrival::{
@@ -333,6 +333,7 @@ fn limits(workload: &Workload) -> Limits {
     Limits {
         vcpus: workload.vcpus,
         memory_mib: workload.memory.to_mib(),
+        cpu: workload.cpu_control.clone(),
     }
 }
 
@@ -1436,11 +1437,32 @@ impl HypervisorBackend for OciBackend {
     ) -> CoreResult<()> {
         let container = self.container(vmid, workload_id)?;
         if container.cgroup.exists() {
-            container.cgroup.set(Limits { vcpus, memory_mib })?;
+            let cpu = lock(&container.spec).cpu_control.clone();
+            container.cgroup.set(Limits {
+                vcpus,
+                memory_mib,
+                cpu,
+            })?;
         }
         let mut spec = lock(&container.spec);
         spec.vcpus = vcpus;
         spec.memory = MemorySpec::new(memory_mib, MemoryUnit::Mb)?;
+        Ok(())
+    }
+
+    async fn set_cpu_control(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        control: &CpuControl,
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if container.cgroup.exists() {
+            let mut wanted = limits(&lock(&container.spec));
+            wanted.cpu = control.clone();
+            container.cgroup.set(wanted)?;
+        }
+        lock(&container.spec).cpu_control = control.clone();
         Ok(())
     }
 

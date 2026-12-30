@@ -1,9 +1,10 @@
 // What is known about a workload, and what can be done with it.
 
 import { call, get, guardOf, session } from './api.js';
-import { mib } from './format.js';
+import { optional, parts } from './form.js';
+import { mib, percent } from './format.js';
 import { t } from './i18n.js';
-import { data, nodes, usage } from './store.js';
+import { data, nodes, usage, workload } from './store.js';
 import { announce, ask, askGuarded, operate, request } from './work.js';
 
 export const isTemplate = (one) => one.vm?.template === true;
@@ -107,13 +108,18 @@ function remove(one, done) {
   askGuarded({
     done,
     label: t('job-delete', { name: one.name }),
-    note: t('delete-note'),
+    // A template has no way back, because other machines may share blocks with it.
+    note: t(isTemplate(one) ? 'bin-remove-note' : 'delete-note'),
     submit: t('delete'),
-    fields: [{ name: 'name', label: t('web-type-name', { name: one.name }), check: (name) => (name === one.name ? '' : t('web-name-differs')) }],
+    fields: [
+      ...(isTemplate(one) ? [] : [{ name: 'keep', type: 'number', label: t('bin-keep'), hint: t('bin-keep-hint'), value: 7, min: 0, max: 90 }]),
+      { name: 'name', label: t('web-type-name', { name: one.name }), check: (name) => (name === one.name ? '' : t('web-name-differs')) },
+    ],
     guard: guardOf(one, 'delete'),
     method: 'DELETE',
     path: ['workloads', one.vmid],
-    topics: ['workloads', 'installed', 'pools'],
+    query: ({ keep }) => (keep > 0 ? { keep_days: keep } : {}),
+    topics: ['workloads', 'installed', 'pools', 'deleted'],
   });
 }
 
@@ -129,8 +135,110 @@ async function editPolicy(one, done) {
       { name: 'high_availability', type: 'toggle', label: t('high-availability'), hint: t('high-availability-hint'), value: policy.high_availability },
       { name: 'pinned', type: 'toggle', label: t('pinned'), hint: t('pinned-hint'), value: policy.pinned },
       { name: 'priority', type: 'select', label: t('priority'), value: policy.priority, options: ['low', 'normal', 'high'].map((level) => [level, t(`priority-${level}`)]) },
+      { name: 'start_order', type: 'number', label: t('start-order'), hint: t('start-order-hint'), value: policy.start_order ?? 0, min: 0, max: 65535, when: (values) => values.autostart },
+      { name: 'start_delay_secs', type: 'number', label: t('start-delay'), hint: t('start-delay-hint'), value: policy.start_delay_secs ?? 0, min: 0, max: 3600, when: (values) => values.autostart },
     ],
     run: (values, dialog) => operate(label, () => call('PUT', ['workloads', one.vmid, 'policy'], { body: values }), { dialog, done }),
+  });
+}
+
+/** `0-3, 6` names the cores 0, 1, 2, 3 and 6. Null for what is not a list of cores. */
+function coresOf(text) {
+  const cores = new Set();
+  for (const part of parts(text)) {
+    const [, from, to = from] = /^(\d+)(?:-(\d+))?$/.exec(part) ?? [];
+    if (from === undefined || Number(to) < Number(from) || Number(to) > 8191) return null;
+    for (let core = Number(from); core <= Number(to); core += 1) cores.add(core);
+  }
+  return [...cores].sort((a, b) => a - b);
+}
+
+/** The shortest way to write a list of cores. */
+function coresText(cores) {
+  const runs = [];
+  for (const core of cores) {
+    const last = runs.at(-1);
+    if (last && last[1] === core - 1) last[1] = core;
+    else runs.push([core, core]);
+  }
+  return runs.map(([from, to]) => (from === to ? String(from) : `${from}-${to}`)).join(', ');
+}
+
+/** What limits the processor time of a workload beside its virtual processors. */
+export function describeCpu({ limit_percent: limit, weight, cores = [] }) {
+  return [
+    limit && t('cpu-limit-value', { value: percent(limit) }),
+    weight && t('cpu-weight-value', { value: weight }),
+    cores.length > 0 && t('cpu-cores-value', { cores: coresText(cores) }),
+  ].filter(Boolean).join(', ');
+}
+
+function editCpu(one, done) {
+  const known = one.cpu_control ?? {};
+  const label = t('job-cpu', { name: one.name });
+  const most = one.vcpus * 100;
+  ask({
+    title: label,
+    note: t('cpu-control-note'),
+    submit: t('save'),
+    fields: [
+      { name: 'limit', type: 'number', label: t('cpu-limit'), hint: t('cpu-limit-hint', { most }), value: known.limit_percent ?? '', min: 1, max: most, optional: true },
+      // The other two take from the workloads of others, which is for administrators to decide.
+      ...(session.isAdmin ? [
+        { name: 'weight', type: 'number', label: t('cpu-weight'), hint: t('cpu-weight-hint'), value: known.weight ?? '', min: 1, max: 10000, optional: true },
+        { name: 'cores', label: t('cpu-cores'), hint: t('cpu-cores-hint'), value: coresText(known.cores ?? []), placeholder: '0-3', mono: true, optional: true, check: (text) => (coresOf(text) ? '' : t('cpu-cores-hint')) },
+      ] : []),
+    ],
+    run: ({ limit, weight, cores }, dialog) => {
+      const body = { limit_percent: optional(limit), weight: session.isAdmin ? optional(weight) : known.weight ?? null, cores: session.isAdmin ? coresOf(cores) : known.cores ?? [] };
+      return operate(label, () => call('PUT', ['workloads', one.vmid, 'cpu'], { body }), { dialog, done, topics: ['workloads'] });
+    },
+  });
+}
+
+const hex = (value) => value.toString(16).padStart(4, '0');
+export const devicesOf = (one) => [
+  ...(one.vm?.pci_devices ?? []).map((device) => [device.id, [device.address, device.vgpu].filter(Boolean).join(', ')]),
+  ...(one.vm?.usb_devices ?? []).map((device) => [device.id, `USB ${hex(device.vendor_id)}:${hex(device.product_id)}`]),
+];
+
+/** Hands a card of the host, a slice of a shared graphics card, or a USB device to a machine. */
+async function attachDevice(one, done) {
+  const cards = await get(['host', 'pci-devices'], {}, one.node).catch(() => []);
+  const describe = (card) => [card.address, card.class, `${card.vendor_id}:${card.device_id}`, card.driver].filter(Boolean).join(', ');
+  // A card that guests share is offered once for each kind of slice.
+  const offers = cards.flatMap((card) => (card.vgpu_kinds?.length
+    ? card.vgpu_kinds.map((kind) => [`${card.address} ${kind.id}`, t('device-slice', { card: describe(card), kind: kind.name || kind.id, free: kind.available })])
+    : [[card.address, describe(card)]]));
+  const isUsb = (values) => values.type === 'usb';
+  const number = (text) => (/^[0-9a-fA-F]{1,4}$/.test(text) ? '' : t('device-usb-hint'));
+  const label = t('job-device', { name: one.name });
+  ask({
+    title: label,
+    note: t('device-note'),
+    submit: t('device-attach'),
+    fields: [
+      { name: 'type', type: 'pills', label: t('device-kind'), value: 'pci', options: [['pci', t('device-pci')], ['usb', 'USB']] },
+      { name: 'card', type: 'select', label: t('device'), options: offers, empty: t('device-none'), when: (values) => !isUsb(values) },
+      { name: 'vendor', label: t('device-usb-vendor'), placeholder: '046d', mono: true, check: number, when: isUsb },
+      { name: 'product', label: t('device-usb-product'), hint: t('device-usb-hint'), placeholder: 'c52b', mono: true, check: number, when: isUsb },
+    ],
+    run(values, dialog) {
+      const [address, vgpu = null] = values.card.split(' ');
+      const body = isUsb(values) ? { type: 'usb', vendor_id: parseInt(values.vendor, 16), product_id: parseInt(values.product, 16) } : { type: 'pci', address, vgpu };
+      return operate(label, () => call('POST', ['workloads', one.vmid, 'devices'], { body }), { dialog, done, topics: ['workloads'] });
+    },
+  });
+}
+
+function detachDevice(one, done) {
+  const label = t('job-device-detach', { name: one.name });
+  ask({
+    title: label,
+    submit: t('device-detach'),
+    danger: true,
+    fields: [{ name: 'id', type: 'select', label: t('device'), options: devicesOf(one).map(([id, about]) => [id, `${id}: ${about}`]) }],
+    run: ({ id }, dialog) => operate(label, () => call('DELETE', ['workloads', one.vmid, 'devices', id]), { dialog, done, topics: ['workloads'] }),
   });
 }
 
@@ -223,8 +331,10 @@ const needsStop = (one) => (one.vm || one.status === 'stopped' ? {} : { disabled
  * Entries of a menu for everything but the most usual. `done` is called when its details have
  * changed, and `label` edits its tags and notes.
  */
-export function furtherActions(one, label, done, gone) {
+export function furtherActions(drawn, label, done, gone) {
   if (!session.canOperate) return [];
+  // A menu opens long after its row was drawn, and a row is only drawn again when the state changes.
+  const one = workload(drawn.vmid) ?? drawn;
   const drop = { label: t('delete'), symbol: 'trash-2', danger: true, run: () => remove(one, gone) };
   const labels = { label: t('labels'), symbol: 'tag', run: () => label(one) };
   if (isTemplate(one)) return [labels, drop];
@@ -237,6 +347,9 @@ export function furtherActions(one, label, done, gone) {
     one.stack && one.status === 'running' && { label: t('app-update'), symbol: 'refresh-cw', run: () => update(one) },
     nodes().length > 1 && { label: t('migrate'), symbol: 'arrow-right-left', disabled: !otherHosts(one).length, run: () => migrate(one) },
     { label: t('policy'), symbol: 'settings', run: () => editPolicy(one, done) },
+    { label: t('cpu-control'), symbol: 'cpu', run: () => editCpu(one, done) },
+    one.vm && session.isAdmin && { label: t('device-attach'), symbol: 'plug', run: () => attachDevice(one, done) },
+    one.vm && session.isAdmin && devicesOf(one).length > 0 && { label: t('device-detach'), symbol: 'plug', run: () => detachDevice(one, done) },
     (isRunning(one) || one.status === 'stopped') && '-',
     isRunning(one) && { label: t(one.status === 'isolated' ? 'unisolate' : 'isolate'), symbol: 'shield-alert', danger: one.status !== 'isolated', run: () => isolate(one) },
     one.status === 'stopped' && drop,

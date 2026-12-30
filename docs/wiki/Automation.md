@@ -25,8 +25,26 @@ whiterctl update --install          # a new version
 whiterctl workloads stop --tag test # everything with a tag
 whiterctl storage                   # pools, and when they will be full
 whiterctl apps updates              # which applications have a newer version
+whiterctl checkup                   # what is wrong with a host, worst first
+whiterctl support-bundle host.tar.gz  # what somebody who helps needs, without passwords
+whiterctl pools show rpool          # and mirror, detach, replace, check, monthly: the disks of a pool
+whiterctl bin list                  # and restore, empty: deleted workloads that can come back
+whiterctl workloads delete 120 --keep-days 7                # into the recycle bin
+whiterctl workloads policy 120 --autostart on --start-order 1 --start-delay 60   # when it starts after its host
+whiterctl workloads cpu 120 --limit 150 --weight 200 --cores 0,1    # how much processor it gets
+whiterctl devices                   # cards that a VM can get, and shared graphics cards
+whiterctl workloads attach 120 --usb 046d:c52b              # and --pci, detach
+whiterctl uplink                    # and set: the network cards of the host, also as a bond
+whiterctl backup protection         # the 3-2-1 score of every workload
+whiterctl pc backup ~/Documents     # and list, files, restore: the files of this computer
+whiterctl syslog set logs.example.org --protocol tcp        # and show, test, remove
+whiterctl directory set ldaps://dc.example.org --base-dn dc=example,dc=org --role operator
+whiterctl update-all start          # and status, stop: one host after the other
+whiterctl recovery list             # and copies, add, try, run, clean-up: plans for a disaster
 whiterctl api GET cluster/energy    # everything that has no command of its own
 ```
+
+[Looking after a host](Looking-After-a-Host.md) and [Backups of your computers](Computer-Backups.md) describe the new commands with examples.
 
 The first address that answers is used. If a certificate is not signed by a known authority, its fingerprint is shown once and only this certificate is accepted from then on. `whiterctl login home --browser` signs in with [another account](Users.md). `-o json` is for programs. Scripts use `WHITER_ENDPOINT` and `WHITER_TOKEN` with a token of `whiterctl tokens create`.
 

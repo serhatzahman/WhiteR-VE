@@ -35,7 +35,7 @@ Bunlar Windows'ta ve Linux'ta hazırlık gerektirmeden çalışır. Root, KVM ve
 
 ## Sürümler
 
-Paketleri [`scripts`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts) klasöründeki betikler hazırlar: `package-server.sh` sunucuyu, `build-whiter-iso.sh` kurulum imajını, `package-desktop-windows.ps1`, `package-desktop-linux.sh` ve `package-android.ps1` uygulamaları.
+Paketleri [`scripts`](https://github.com/serhatzahman/WhiteR-VE/tree/master/scripts) klasöründeki betikler hazırlar: `package-server.sh` sunucuyu, `build-whiter-iso.sh` kurulum imajını, `package-desktop-windows.ps1`, `package-desktop-linux.sh` ve `package-android.ps1` uygulamaları, `package-cli.ps1` ve `package-cli.sh` de kişilerin bilgisayarları için komut satırı programını.
 
 Sunucular kendilerini yalnızca sürüm anahtarıyla imzalanmış paketlerle günceller. İmzayı [`sign-release.sh`](https://github.com/serhatzahman/WhiteR-VE/blob/master/scripts/sign-release.sh) atar, anahtarın açık kısmı [`update.rs`](https://github.com/serhatzahman/WhiteR-VE/blob/master/crates/whiter-api/src/update.rs) içindeki `RELEASE_KEY` değeridir. Kendi derlemesini yayınlayan kişinin oraya kendi anahtarını koyması gerekir. Android de bir güncellemeyi ancak öncekiyle aynı anahtarla imzalandıysa kabul eder. İki anahtarı da güvenli bir yerde, deponun dışında saklayın.
 

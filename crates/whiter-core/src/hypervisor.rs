@@ -14,11 +14,12 @@ use uuid::Uuid;
 use crate::validate::{validate_node_name, validate_workload};
 use crate::{
     BlockAccess, BoxedDisk, BoxedStream, CloneSource, ClusterNode, ContainerUsage, CoreError,
-    CoreResult, DiskMoveStart, ExportMarks, GuestProvisioning, HostOsAdapter, HypervisorBackend,
-    HypervisorCapabilities, ImageUpdate, MachineLayout, MigrationDisk, MigrationOffer,
-    PoolBenchmark, Progress, ROOT_DISK, RescueBootSpec, ServiceStatus, SharedLink, SnapshotContent,
-    StackConfig, StackSecrets, StopMode, StorageKind, StoragePoolStatus, TakenSnapshot,
-    TerminalInput, TerminalRequest, TerminalSession, VmDevice, Workload, WorkloadStatus,
+    CoreResult, CpuControl, DiskMoveStart, ExportMarks, GuestProvisioning, HostOsAdapter,
+    HypervisorBackend, HypervisorCapabilities, ImageUpdate, MachineLayout, MigrationDisk,
+    MigrationOffer, PoolBenchmark, Progress, ROOT_DISK, RescueBootSpec, ServiceStatus, SharedLink,
+    SnapshotContent, StackConfig, StackSecrets, StopMode, StorageKind, StoragePoolStatus,
+    TakenSnapshot, TerminalInput, TerminalRequest, TerminalSession, VmDevice, Workload,
+    WorkloadStatus,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -635,6 +636,19 @@ impl HypervisorBackend for StubHypervisorBackend {
         self.expect_defined(vmid, workload_id)
     }
 
+    async fn set_cpu_control(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        control: &CpuControl,
+    ) -> CoreResult<()> {
+        self.expect_defined(vmid, workload_id)?;
+        if let Some(spec) = self.specs()?.get_mut(&vmid) {
+            spec.cpu_control = control.clone();
+        }
+        Ok(())
+    }
+
     async fn workload_usage(&self, vmid: u32, workload_id: Uuid) -> CoreResult<ContainerUsage> {
         self.expect_defined(vmid, workload_id)?;
         Ok(ContainerUsage::default())
@@ -1003,6 +1017,7 @@ mod tests {
             container: None,
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 1,

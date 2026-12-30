@@ -34,6 +34,7 @@ fun BackupTab(model: AppModel, session: Session) {
         }
         val recoveries = session.recoveries.value.orEmpty()
         if (recoveries.isNotEmpty()) item(key = "recoveries") { RecoveriesCard(session) }
+        item(key = "shield") { ShieldCard(session) }
         item(key = "repository") {
             Card(title = stringResource(R.string.repositories)) {
                 Trouble(session.repositories.problem)
@@ -51,6 +52,7 @@ fun BackupTab(model: AppModel, session: Session) {
         }
         if (repository != null) item(key = "sets") { SetsCard(model, session, repository) }
         if (session.canOperate) item(key = "rescue") { RescueCard(model, session) }
+        if (session.deleted.value.orEmpty().isNotEmpty()) item(key = "bin") { BinCard(model, session) }
     }
 }
 

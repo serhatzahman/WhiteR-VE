@@ -5,13 +5,13 @@ import { address } from '../app.js';
 import { bars, columns, nights } from '../chart.js';
 import { button, fill, h, heading, list, menu, rowOf, state, switchOf, sync, tile, tileNote } from '../dom.js';
 import { optional } from '../form.js';
-import { KIND_SYMBOLS, bytes, clock, kindOf, ofBytes, time, weekday } from '../format.js';
+import { KIND_SYMBOLS, bytes, clock, kindOf, ofBytes, percent, time, weekday } from '../format.js';
 import { t } from '../i18n.js';
 import { knownTags } from '../many.js';
-import { data, errors, inScope, scope, workload } from '../store.js';
+import { data, errors, inScope, need, scope, workload } from '../store.js';
 import { ask, askGuarded, operate, request, reveal } from '../work.js';
 import { freeNumber } from '../workload.js';
-import { counted } from './tabbed.js';
+import { counted, drop, problem, titled } from './tabbed.js';
 
 const CALENDARS = [['0 2 * * *', 'calendar-nightly'], ['0 3 * * 0', 'calendar-weekly'], ['0 * * * *', 'calendar-hourly']];
 const DAY = 24 * 3600 * 1000;
@@ -294,7 +294,9 @@ function pointRow(one, hasMany) {
   const about = [known ? kindOf(known) : `${one.vmid}, ${one.project_id}`, hasMany && one.repository].filter(Boolean).join(', ');
   const check = () => request(t('job-check-backup', { name: one.name, time: time(latest.taken_utc) }), 'POST', pathOf(one.repository, one, latest, 'check'));
   const title = known ? h('a', { href: address('workload', one.vmid) }, one.name) : h('span', null, one.name);
-  const row = rowOf(KIND_SYMBOLS[known?.kind] ?? 'archive', title, about,
+  // Much new data that looks like noise is what ransomware leaves behind.
+  const odd = latest.unusual && h('div', { class: 'err-text' }, t('backup-unusual', { changed: percent(latest.unusual.changed_percent), random: percent(latest.unusual.random_percent) }));
+  const row = rowOf(KIND_SYMBOLS[known?.kind] ?? 'archive', title, [about, odd],
     h('span', { class: 'figure fig-when' }, when(Date.parse(latest.taken_utc))),
     h('span', { class: 'figure' }, nightsOf(one)),
     h('span', { class: 'figure fig-count' }, t('web-points-short', { count: one.points.length })),
@@ -308,6 +310,119 @@ function pointRow(one, hasMany) {
     ]));
   row.key = `${one.repository} ${one.workload_id}`;
   return row;
+}
+
+// How well each workload is protected: copies, places, locks and tests
+
+const LEVELS = { none: ['err', 'protection-none'], weak: ['err', 'protection-weak'], fair: ['warn', 'protection-fair'], good: ['ok', 'protection-good'] };
+
+function protection() {
+  const known = data.protection;
+  const own = (known?.workloads ?? []).filter((one) => !scope.project || one.project_id === scope.project);
+  if (!own.length) return null;
+  const open = ['none', 'weak', 'fair'].flatMap((level) => own.filter((one) => one.level === level));
+  const good = own.length - open.length;
+  const rows = open.map((one) => {
+    const [tone, words] = LEVELS[one.level];
+    const row = rowOf(KIND_SYMBOLS[one.kind] ?? 'archive', titled(tone, one.name, t(words)), one.gaps.map((gap) => t(`gap-${gap.replaceAll('_', '-')}`)).join('. '));
+    row.key = String(one.vmid);
+    return row;
+  });
+  return [
+    heading(counted(t('protection'), t('protection-score', { score: known.score }))),
+    h('p', { class: 'note' }, t('protection-note')),
+    list([...rows, good > 0 && rowOf('shield-check', titled('ok', t('protection-good-count', { count: good }), t('protection-good')), t('protection-good-about'))].filter(Boolean), ''),
+  ];
+}
+
+// Plans for the day a whole site is lost: copies from elsewhere become workloads here, in order
+
+const nameOfCopy = (step) => (data.replicas ?? []).find((one) => one.source === step.source && one.workload_id === step.workload)?.name ?? String(step.vmid);
+
+function setPlan(plan) {
+  const copies = data.replicas ?? [];
+  const isTwice = (name) => copies.filter((one) => one.name === name).length > 1;
+  const written = (one) => (isTwice(one.name) ? `${one.source}/${one.name}` : one.name);
+  const find = (name) => copies.filter((one) => written(one) === name || one.name === name);
+  /** Each line names a copy, and may say how long the next one waits. */
+  const read = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [, name, wait] = /^(\S+)(?:\s+(\d+))?$/.exec(line) ?? [];
+    const found = name ? find(name) : [];
+    return found.length === 1 && Number(wait ?? 0) <= 3600 ? { copy: found[0], wait: Number(wait ?? 0) } : { line };
+  });
+  const before = plan ? plan.steps.map((step) => {
+    const copy = copies.find((one) => one.source === step.source && one.workload_id === step.workload);
+    return copy && `${written(copy)}${step.delay_secs ? ` ${step.delay_secs}` : ''}`;
+  }).filter(Boolean) : copies.map(written);
+  const label = plan ? plan.name : t('recovery-plan-add');
+  ask({
+    title: label,
+    note: t('recovery-plan-note'),
+    submit: t('save'),
+    fields: [
+      { name: 'name', label: t('name'), value: plan?.name, placeholder: t('recovery-plan-name') },
+      { name: 'project_id', label: t('project-id'), value: plan?.project_id ?? scope.project ?? copies[0]?.project_id, hint: t('recovery-plan-project') },
+      { name: 'steps', type: 'area', label: t('recovery-plan-steps'), hint: t('recovery-plan-steps-hint'), rows: Math.min(12, Math.max(4, before.length + 1)), value: before.join('\n'),
+        check: (text) => {
+          const wrong = read(text).find((step) => step.line);
+          return wrong ? t('recovery-plan-unknown', { line: wrong.line }) : '';
+        } },
+      { name: 'start', type: 'toggle', label: t('recovery-plan-start'), value: plan ? plan.steps.every((step) => step.start) : true },
+      { name: 'test_bridge', label: t('recovery-plan-bridge'), hint: t('recovery-plan-bridge-hint'), value: plan?.test_bridge, placeholder: 'vmbr9', mono: true, optional: true },
+    ],
+    run(values, dialog) {
+      const steps = read(values.steps).map(({ copy, wait }, at) => {
+        const old = plan?.steps.find((step) => step.source === copy.source && step.workload === copy.workload_id);
+        return { source: copy.source, workload: copy.workload_id, vmid: old?.vmid ?? copy.vmid, order: at + 1, delay_secs: wait, start: values.start, pools: old?.pools ?? {}, networks: old?.networks ?? {} };
+      });
+      const body = { name: values.name, project_id: values.project_id, test_bridge: values.test_bridge || null, steps };
+      const path = ['replication', 'plans', ...(plan ? [plan.id] : [])];
+      return operate(label, () => call(plan ? 'PUT' : 'POST', path, { body }), { dialog, topics: ['recoveryPlans'] });
+    },
+  });
+}
+
+function runRecovery(plan, isTest) {
+  const label = t(isTest ? 'recovery-try-of' : 'recovery-run-of', { name: plan.name });
+  ask({
+    title: label,
+    note: t(isTest ? 'recovery-try-note' : 'recovery-run-note'),
+    submit: t(isTest ? 'recovery-try' : 'recovery-run'),
+    danger: !isTest,
+    run: (_, dialog) => operate(label, () => call('POST', ['replication', 'plans', plan.id, 'run'], { body: { test: isTest } }), { dialog, topics: ['recoveryPlans', 'workloads'] }),
+  });
+}
+
+function recoveryPlanRow(plan) {
+  const { last_run: last } = plan;
+  const left = last?.test ? last.made.length : 0;
+  const [tone, words] = !last ? ['muted', 'recovery-never'] : last.problem ? ['err', 'status-error'] : !last.finished_utc ? ['warn', 'job-working'] : ['ok', last.test ? 'recovery-tried' : 'recovery-ran'];
+  const cleanUp = () => operate(t('recovery-clean-of', { name: plan.name }), () => call('POST', ['replication', 'plans', plan.id, 'clean-up']), { topics: ['recoveryPlans', 'workloads'] });
+  const row = rowOf('list-checks', titled(tone, plan.name, t(words)), [
+    plan.steps.map((step) => `${nameOfCopy(step)}${step.delay_secs ? ` (${step.delay_secs} s)` : ''}`).join(', '),
+    last && h('div', { class: 'detail' }, [time(last.finished_utc ?? last.started_utc), last.by, t('recovery-made', { count: last.made.length })].join(', ')),
+    problem(last?.problem),
+  ],
+  left > 0 ? button(t('recovery-clean'), cleanUp) : button(t('recovery-try'), () => runRecovery(plan, true), { symbol: 'play' }),
+  menu(`${t('web-more')}: ${plan.name}`, () => [
+    { label: t('edit'), symbol: 'settings', run: () => setPlan(plan) },
+    { label: t('recovery-run'), symbol: 'shield-alert', danger: true, run: () => runRecovery(plan, false) },
+    '-',
+    { label: t('remove'), symbol: 'trash-2', danger: true, run: () => drop(plan.name, ['replication', 'plans', plan.id], ['recoveryPlans']) },
+  ]));
+  row.key = plan.id;
+  return row;
+}
+
+/** Only where copies of another site arrive. */
+function recoveryPlans() {
+  if (!session.isAdmin || !data.replicas?.length) return null;
+  const plans = data.recoveryPlans ?? [];
+  return [
+    heading(counted(t('recovery-plans'), t('recovery-copies', { count: data.replicas.length })), button(t('recovery-plan-add'), () => setPlan(null), { symbol: 'plus' })),
+    h('p', { class: 'note' }, t('recovery-plans-note')),
+    list(plans.map(recoveryPlanRow), t('recovery-plans-empty')),
+  ];
 }
 
 /** Those that should have a backup, and how many of them got one in the last day. */
@@ -375,12 +490,64 @@ function runNow() {
   });
 }
 
+// Computers of people, which send their folders with `whiterctl pc backup`.
+
+function setComputers() {
+  const known = data.computerSettings ?? {};
+  ask({
+    title: t('computers-settings'),
+    note: t('computers-settings-note', { dir: known.current_dir ?? '-' }),
+    submit: t('save'),
+    fields: [
+      { name: 'dir', label: t('computers-dir'), hint: t('computers-dir-hint'), value: known.dir ?? '', optional: true, mono: true },
+      { name: 'keep', type: 'number', label: t('computers-keep'), hint: t('computers-keep-hint'), value: known.keep ?? 30, min: 1, max: 1000 },
+    ],
+    run: (values, dialog) => operate(t('computers-settings'), () => call('PUT', ['computers', 'settings'], { body: { dir: values.dir || null, keep: Number(values.keep) } }), { dialog, topics: ['computerSettings', 'computers'] }),
+  });
+}
+
+function computerRow(one) {
+  const newest = one.snapshots.at(-1);
+  const [tone, words] = !newest ? ['muted', t('computer-never')] : Date.now() - Date.parse(newest.taken_utc) > 7 * DAY ? ['warn', time(newest.taken_utc)] : ['ok', time(newest.taken_utc)];
+  const about = [
+    session.isAdmin && one.owner,
+    t('computer-backups', { count: one.snapshots.length }),
+    newest && t('computer-files', { count: newest.files, size: bytes(newest.bytes) }),
+    one.stored_bytes != null && t('computer-stored', { size: bytes(one.stored_bytes) }),
+  ].filter(Boolean).join(', ');
+  const left = newest?.skipped ? h('div', { class: 'detail' }, t('computer-skipped', { count: newest.skipped })) : null;
+  const row = rowOf('monitor', titled(tone, one.name, words), [about, left],
+    session.canOperate && menu(`${t('web-more')}: ${one.name}`, () => [
+      ...one.snapshots.slice(-MOST).reverse().map((snapshot) => ({
+        label: t('computer-drop-backup', { time: time(snapshot.taken_utc) }),
+        symbol: 'trash-2',
+        danger: true,
+        run: () => drop(`${one.name}, ${time(snapshot.taken_utc)}`, ['computers', one.name, 'snapshots', snapshot.id], ['computers'], t('computer-drop-backup-note')),
+      })),
+      '-',
+      { label: t('remove'), symbol: 'trash-2', danger: true, run: () => drop(one.name, ['computers', one.name], ['computers'], t('computer-drop-note')) },
+    ]));
+  row.key = one.name;
+  return row;
+}
+
+/** Somebody who may only look sends no backups, and sees this only if there is something. */
+function computers() {
+  const known = data.computers ?? [];
+  if (!known.length && (!session.canOperate || errors.computers)) return null;
+  return [
+    heading(counted(t('computers'), known.length > 0 && t('computers-count', { count: known.length })), session.isAdmin && button(t('computers-settings'), setComputers, { symbol: 'settings' })),
+    h('p', { class: 'note' }, t('computers-note'), ' ', h('span', { class: 'mono' }, 'whiterctl pc backup Documents')),
+    list(known.map(computerRow), data.computers === undefined ? t('loading') : t('computers-empty')),
+  ];
+}
+
 function build() {
   const name = h('h1', { tabindex: '-1' }, t('web-tab-backup'));
   const about = h('p', { class: 'page-about', hidden: true });
   const actions = h('div', { class: 'actions' });
   const tiles = h('div', { class: 'tiles' });
-  const parts = Object.fromEntries(['recoveries', 'plans', 'points', 'repositories'].map((part) => [part, h('section', { class: 'part' })]));
+  const parts = Object.fromEntries(['recoveries', 'protection', 'plans', 'points', 'computers', 'repositories', 'disaster'].map((part) => [part, h('section', { class: 'part' })]));
   const element = h('div', { class: 'view' }, h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, name, about), actions), tiles, h('div', { class: 'parts' }, Object.values(parts)));
   let seen = '';
   let asked = '';
@@ -388,13 +555,15 @@ function build() {
     element,
     shown: lookAll,
     update() {
+      need('protection', 'computers');
+      if (session.isAdmin) need('replicas', 'recoveryPlans', 'computerSettings');
       const known = data.repositories ?? [];
       const names = known.map((one) => one.name).join(' ');
       if (names !== asked) {
         asked = names;
         lookAll();
       }
-      const now = JSON.stringify([known, data.plans, data.recoveries, stores, scope.project, Object.keys(errors), data.repositories === undefined, inScope().map((one) => [one.vmid, one.name, one.kind])]);
+      const now = JSON.stringify([known, data.plans, data.recoveries, data.protection, data.replicas, data.recoveryPlans, data.computers, data.computerSettings, stores, scope.project, Object.keys(errors), data.repositories === undefined, inScope().map((one) => [one.vmid, one.name, one.kind])]);
       if (now === seen) return;
       seen = now;
       const own = kept();
@@ -408,6 +577,15 @@ function build() {
       const nothing = (topic, key) => (data[topic] === undefined ? t('loading') : t(errors[topic]?.status === 403 ? 'web-not-allowed' : key));
       parts.recoveries.hidden = !data.recoveries?.length;
       fill(parts.recoveries, heading(t('recoveries')), list((data.recoveries ?? []).map(recoveryRow), ''));
+      const safety = protection();
+      parts.protection.hidden = !safety;
+      fill(parts.protection, safety);
+      const desks = computers();
+      parts.computers.hidden = !desks;
+      fill(parts.computers, desks);
+      const disaster = recoveryPlans();
+      parts.disaster.hidden = !disaster;
+      fill(parts.disaster, disaster);
       const plans = data.plans ?? [];
       fill(parts.plans, heading(counted(t('plans'), plans.length > 0 && t('web-plans-count', { count: plans.length })), session.isAdmin && button(t('plan-add'), addPlan, { symbol: 'plus' })),
         list(plans.map(planRow), nothing('plans', 'plans-empty')));

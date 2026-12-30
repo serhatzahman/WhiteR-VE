@@ -90,6 +90,28 @@ export async function call(method, path, { body, query, approval, node, credenti
   throw new ApiError(response.status, answer?.code ?? '', answer?.error ?? response.statusText);
 }
 
+/** Asks for a file and hands it to the browser, which keeps it where downloads go. */
+export async function download(method, path, { node, name } = {}) {
+  const headers = { authorization: `Bearer ${session.current.token}` };
+  if (node) headers['x-whiter-node'] = node;
+  let response;
+  try {
+    response = await fetch(address(path), { method, headers, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  } catch {
+    throw new ApiError(0, 'unreachable', '');
+  }
+  if (!response.ok) {
+    const answer = await response.json().catch(() => null);
+    throw new ApiError(response.status, answer?.code ?? '', answer?.error ?? response.statusText);
+  }
+  const said = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = said?.[1] ?? name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
 /** How many files are on their way. Nobody has to touch anything meanwhile. */
 export const uploads = { count: 0 };
 
@@ -137,9 +159,9 @@ const openRequests = new Map();
  * Sends a request that another person may have to approve first. `asked` is told about it and gets a
  * function that stops waiting.
  */
-export async function guarded(guard, method, path, body, asked) {
+export async function guarded(guard, method, path, body, asked, query) {
   try {
-    return await call(method, path, { body });
+    return await call(method, path, { body, query });
   } catch (error) {
     if (error.status !== 428) throw error;
   }
@@ -160,7 +182,7 @@ export async function guarded(guard, method, path, body, asked) {
     const now = all?.find((one) => one.id === ticket.id);
     if (now?.status === 'approved') {
       openRequests.delete(key);
-      return call(method, path, { body, approval: ticket.id });
+      return call(method, path, { body, query, approval: ticket.id });
     }
     if (all && now?.status !== 'pending') {
       openRequests.delete(key);

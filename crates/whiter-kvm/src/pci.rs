@@ -2,14 +2,17 @@
 
 use std::path::{Path, PathBuf};
 
+use uuid::Uuid;
 use whiter_core::vm::validate_pci_address;
-use whiter_core::{CoreError, CoreResult, HostPciDevice};
+use whiter_core::{CoreError, CoreResult, HostPciDevice, VgpuKind, validate_vgpu_kind};
 
 use whiter_storage::process::io_error;
 
 const VFIO_DRIVER: &str = "vfio-pci";
 /// Class prefix of PCI bridges, which stay with the host even if they share an IOMMU group.
 const BRIDGE_CLASS: &str = "0x06";
+/// Directory of a device whose driver can share it between guests.
+const KINDS: &str = "mdev_supported_types";
 
 /// View of `/sys/bus/pci`. The root is configurable for tests.
 #[derive(Debug, Clone)]
@@ -68,7 +71,40 @@ impl PciBus {
             is_virtual_function: dir.join("physfn").exists(),
             sriov_total_vfs: number("sriov_totalvfs").unwrap_or(0),
             sriov_active_vfs: number("sriov_numvfs").unwrap_or(0),
+            vgpu_kinds: vgpu_kinds(&dir),
         })
+    }
+
+    /// Creates the slice of a guest, unless it is still there from the last start. The device
+    /// itself stays with the driver of the host.
+    pub fn create_slice(&self, address: &str, kind: &str, slice: Uuid) -> CoreResult<()> {
+        validate_vgpu_kind(kind)?;
+        let dir = self.device_dir(address)?;
+        if dir.join(slice.to_string()).exists() {
+            return Ok(());
+        }
+        let kinds = vgpu_kinds(&dir);
+        let Some(found) = kinds.iter().find(|found| found.id == kind) else {
+            return Err(CoreError::Validation(format!(
+                "{address} cannot be shared as {kind}"
+            )));
+        };
+        if found.available == 0 {
+            return Err(CoreError::Conflict(format!(
+                "all {kind} slices of {address} are in use"
+            )));
+        }
+        let create = dir.join(KINDS).join(kind).join("create");
+        write(&create, &slice.to_string())
+    }
+
+    /// Gives the slice of a guest back to the device.
+    pub fn remove_slice(&self, address: &str, slice: Uuid) -> CoreResult<()> {
+        let dir = self.device_dir(address)?.join(slice.to_string());
+        if dir.exists() {
+            write(&dir.join("remove"), "1")?;
+        }
+        Ok(())
     }
 
     /// Hands `address` to VFIO so that it can be passed through. `assigned` are all devices of the
@@ -162,6 +198,28 @@ impl PciBus {
     }
 }
 
+/// Kinds of slices a device offers, which only drivers of shared devices do.
+fn vgpu_kinds(device: &Path) -> Vec<VgpuKind> {
+    let Ok(entries) = std::fs::read_dir(device.join(KINDS)) else {
+        return Vec::new();
+    };
+    let mut kinds: Vec<VgpuKind> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry.file_name().to_str()?.to_owned();
+            validate_vgpu_kind(&id).ok()?;
+            let available = attribute(&entry.path(), "available_instances");
+            Some(VgpuKind {
+                name: attribute(&entry.path(), "name").unwrap_or_else(|| id.clone()),
+                available: available.and_then(|text| text.parse().ok()).unwrap_or(0),
+                id,
+            })
+        })
+        .collect();
+    kinds.sort_by(|a, b| a.id.cmp(&b.id));
+    kinds
+}
+
 fn attribute(dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(dir.join(name))
         .ok()
@@ -217,6 +275,51 @@ mod tests {
             symlink(&dir, group.join("devices").join(address))?;
         }
         Ok(PciBus::new(root))
+    }
+
+    #[test]
+    fn shared_devices_are_handed_out_in_slices() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = fake_bus(dir.path())?;
+        assert!(bus.device(GPU)?.vgpu_kinds.is_empty());
+        let slice = Uuid::from_u128(7);
+        assert!(message(bus.create_slice(GPU, "nvidia-63", slice)).contains("cannot be shared"));
+
+        let kinds = dir.path().join("devices").join(GPU).join(KINDS);
+        for (kind, name, free) in [
+            ("nvidia-63", "GRID T4-2Q", "4"),
+            ("nvidia-64", "GRID T4-4Q", "0"),
+        ] {
+            std::fs::create_dir_all(kinds.join(kind))?;
+            std::fs::write(kinds.join(kind).join("name"), format!("{name}\n"))?;
+            std::fs::write(
+                kinds.join(kind).join("available_instances"),
+                format!("{free}\n"),
+            )?;
+        }
+        let found = bus.device(GPU)?.vgpu_kinds;
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            (found[0].id.as_str(), found[0].name.as_str()),
+            ("nvidia-63", "GRID T4-2Q")
+        );
+        assert_eq!((found[0].available, found[1].available), (4, 0));
+
+        assert!(message(bus.create_slice(GPU, "nvidia-64", slice)).contains("in use"));
+        assert!(bus.create_slice(GPU, "../nvidia-63", slice).is_err());
+        bus.create_slice(GPU, "nvidia-63", slice)?;
+        let written = std::fs::read_to_string(kinds.join("nvidia-63").join("create"))?;
+        assert_eq!(written, slice.to_string());
+
+        // The kernel shows the slice below its device.
+        let made = dir.path().join("devices").join(GPU).join(slice.to_string());
+        std::fs::create_dir_all(&made)?;
+        std::fs::remove_file(kinds.join("nvidia-63").join("create"))?;
+        bus.create_slice(GPU, "nvidia-63", slice)?;
+        assert!(!kinds.join("nvidia-63").join("create").exists());
+        bus.remove_slice(GPU, slice)?;
+        assert_eq!(std::fs::read_to_string(made.join("remove"))?, "1");
+        Ok(())
     }
 
     fn message<T: std::fmt::Debug>(result: CoreResult<T>) -> String {

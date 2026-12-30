@@ -8,6 +8,7 @@ mod labels;
 mod network;
 pub mod people;
 mod settings;
+mod upkeep;
 mod workload;
 
 use serde_json::Value;
@@ -129,6 +130,23 @@ pub enum Dialog {
     Ups,
     RemoveUps,
     InstallUpdate(String),
+
+    SupportBundle,
+    /// A second disk for a pool of the chosen host.
+    PoolMirror(String),
+    /// Pool, and the disk that leaves it.
+    PoolReplace(String, String),
+    PoolDetach(String, String),
+    /// A workload of the recycle bin, for good.
+    PurgeDeleted(u32),
+    DeleteComputer(String),
+    RunRecovery(Uuid, String),
+    DeleteRecovery(Uuid, String),
+    /// For the local network too, or for the VPNs only.
+    WebAccess(bool),
+    Syslog,
+    RemoveSyslog,
+    UpdateAll,
 }
 
 impl Dialog {
@@ -156,6 +174,10 @@ impl Dialog {
             Self::Share(_) => &[Topic::Shares, Topic::ShareAccounts],
             Self::Mail => &[Topic::Mail],
             Self::Ups => &[Topic::Ups],
+            Self::PoolMirror(_) | Self::PoolReplace(..) => &[Topic::HostPools, Topic::SpareDisks],
+            Self::PurgeDeleted(_) => &[Topic::Deleted],
+            Self::Syslog => &[Topic::Syslog],
+            Self::UpdateAll => &[Topic::Rolling],
             _ => &[],
         }
     }
@@ -291,6 +313,29 @@ pub fn build(app: &App, dialog: &Dialog) -> Option<Form> {
             Some(maker.drop(&say!(maker.ui, "ups"), note, request, &[Topic::Ups]))
         }
         Dialog::InstallUpdate(version) => Some(maker.install_update(version)),
+
+        Dialog::SupportBundle => Some(maker.support_bundle()),
+        Dialog::PoolMirror(pool) => maker.pool_mirror(pool),
+        Dialog::PoolReplace(pool, device) => Some(maker.pool_replace(pool, device)),
+        Dialog::PoolDetach(pool, device) => Some(maker.pool_detach(pool, device)),
+        Dialog::PurgeDeleted(vmid) => maker.purge_deleted(*vmid),
+        Dialog::DeleteComputer(name) => {
+            let request = ApiRequest::new(Method::DELETE, &["computers", name]);
+            let note = say!(maker.ui, "computer-drop-note");
+            Some(maker.drop(name, note, request, &[Topic::Computers]))
+        }
+        Dialog::RunRecovery(id, name) => Some(maker.run_recovery(*id, name)),
+        Dialog::DeleteRecovery(id, name) => {
+            let path = ["replication", "plans", &id.to_string()];
+            Some(maker.remove(&path, name, Topic::RecoveryPlans))
+        }
+        Dialog::WebAccess(is_lan) => Some(maker.web_access(*is_lan)),
+        Dialog::Syslog => Some(maker.syslog()),
+        Dialog::RemoveSyslog => {
+            let name = say!(maker.ui, "syslog");
+            Some(maker.remove(&["syslog"], &name, Topic::Syslog))
+        }
+        Dialog::UpdateAll => maker.update_all(),
     }
 }
 

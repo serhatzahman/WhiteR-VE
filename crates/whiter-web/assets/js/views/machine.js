@@ -65,6 +65,42 @@ function updateRow(host) {
 /** Asks GitHub now, instead of waiting for the daily look. */
 const check = () => operate(t('update-check'), () => Promise.all((data.updates ?? []).map(({ node }) => get(['host', 'update'], { refresh: true }, node))), { topics: ['updates'] });
 
+const STEPS = { waiting: ['muted', 'rolling-waiting'], emptying: ['warn', 'rolling-emptying'], installing: ['warn', 'rolling-installing'], done: ['ok', 'job-done'], failed: ['err', 'status-error'] };
+
+/** Updates one host after the other, so that the cluster never stops as a whole. */
+function updateAll() {
+  const { latest } = data.rolling;
+  const label = t('rolling-title', { version: latest });
+  ask({
+    title: label,
+    note: t('rolling-note'),
+    submit: t('rolling-start'),
+    fields: [{ name: 'empty_first', type: 'toggle', label: t('rolling-empty'), hint: t('rolling-empty-hint'), value: true }],
+    run: ({ empty_first }, dialog) => operate(label, () => call('POST', ['cluster', 'update'], { body: { version: latest, empty_first } }), { dialog, topics: ['rolling'] }),
+  });
+}
+
+function rolling() {
+  const known = data.rolling;
+  // One host is updated with its own button.
+  if (!known || (known.nodes.length < 2 && !known.plan)) return null;
+  const { plan, latest } = known;
+  const isRunning = plan && !plan.finished_utc;
+  const hasFailed = plan?.steps.some((step) => step.state === 'failed');
+  const stop = () => operate(t('rolling-stop'), () => call('DELETE', ['cluster', 'update']), { topics: ['rolling'] });
+  return [
+    heading(t('rolling'), isRunning ? button(t('rolling-stop'), stop) : latest && button(t(hasFailed ? 'rolling-again' : 'rolling-start'), updateAll, { symbol: 'circle-arrow-up' })),
+    h('p', { class: 'note' }, t('rolling-about')),
+    plan && h('div', { class: 'line-list' }, plan.steps.map((step) => {
+      const [tone, words] = STEPS[step.state] ?? STEPS.waiting;
+      return rowOf('server', titled(tone, step.node, t(words)), [
+        [`whiterd ${plan.version}`, step.since && time(step.since), step.emptied && t('rolling-emptied')].filter(Boolean).join(', '),
+        problem(step.problem),
+      ]);
+    })),
+  ];
+}
+
 function setUpUps({ node, settings }) {
   const source = settings?.source;
   const isUsb = (values) => values.kind === 'usb';
@@ -113,13 +149,14 @@ const rows = (topic, show) => (data[topic]?.length ? data[topic].map(show) : h('
 
 export default {
   label: 'server',
-  topics: ['updates', 'ups'],
+  topics: ['updates', 'ups', 'rolling'],
   isFor: ({ isAdmin }) => isAdmin,
-  enter: () => load('ups'),
+  enter: () => load('ups', 'rolling'),
   show: () => [
     heading(t('update'), button(t('update-check'), check, { symbol: 'refresh-cw' })),
     h('p', { class: 'note' }, t('update-privacy')),
     h('div', { class: 'line-list' }, rows('updates', updateRow)),
+    rolling(),
     heading(t('ups')),
     h('p', { class: 'note' }, t('ups-long')),
     h('div', { class: 'line-list' }, rows('ups', upsRow)),

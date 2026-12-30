@@ -300,6 +300,8 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
     state.updates = args.updates()?.map(Arc::new);
     state.web_access = Some(args.web_access);
     state.added_pools = Some(args.added_pools_file());
+    let computers = args.computer_dir.clone();
+    state.computer_dir = Some(computers.unwrap_or_else(|| args.data_dir.join("computers")));
     state.bridges = args.bridges.clone();
     if let Some(node) = node {
         state.node = node;
@@ -639,6 +641,14 @@ async fn run_health_loop(state: &AppState, hottest_disk: watch::Sender<Option<i3
                 let _ = hottest_disk.send(health.hottest_disk());
             }
             Err(err) => warn!(error = %err, "failed to read the sensors of this host"),
+        }
+        match host.disk_pools().await {
+            Ok(pools) => {
+                if let Err(err) = state.check_disk_pools(&pools) {
+                    warn!(error = %err, "nobody was told about the pools of this host");
+                }
+            }
+            Err(err) => warn!(error = %err, "failed to ask how the pools of this host are"),
         }
         tokio::time::sleep(HEALTH_INTERVAL).await;
     }

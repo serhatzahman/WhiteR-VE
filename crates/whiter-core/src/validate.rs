@@ -90,6 +90,7 @@ pub fn validate_workload(workload: &Workload) -> CoreResult<()> {
             "workload memory must be greater than zero".to_owned(),
         ));
     }
+    workload.cpu_control.validate(workload.vcpus)?;
     validate_vm(workload)?;
     validate_container(workload)?;
     workload.labels.validate()?;
@@ -146,6 +147,7 @@ mod tests {
             container: None,
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 0,

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use uuid::Uuid;
 use whiter_core::vm::{PCI_SLOTS, disk_number};
 use whiter_core::{
     CoreError, CoreResult, CpuModel, DiskBus, DiskSpec, DynamicMemory, Firmware, GuestOs,
@@ -225,11 +226,19 @@ pub fn nic_device(nic: &NicSpec, backend: &NicBackend, port: &str) -> Value {
     device
 }
 
-pub fn pci_device(pci: &PciPassthrough, port: &str) -> Value {
+/// Where the kernel shows the slices of shared devices.
+pub const SLICES: &str = "/sys/bus/mdev/devices";
+
+/// A whole host device, or the slice of one that `workload` has.
+pub fn pci_device(pci: &PciPassthrough, port: &str, workload: Uuid) -> Value {
+    let source = match pci.slice_id(workload) {
+        Some(slice) => ("sysfsdev", Value::from(format!("{SLICES}/{slice}"))),
+        None => ("host", Value::from(pci.address.as_str())),
+    };
     object([
         ("driver", Value::from("vfio-pci")),
         ("id", Value::from(pci.id.as_str())),
-        ("host", Value::from(pci.address.as_str())),
+        source,
         ("bus", Value::from(port)),
     ])
 }
@@ -483,7 +492,8 @@ pub fn qemu_arguments(
         );
     }
     for pci in &vm.pci_devices {
-        args.option("-device", pci_device(pci, &port_of(&pci.id)?).to_string());
+        let device = pci_device(pci, &port_of(&pci.id)?, workload.id);
+        args.option("-device", device.to_string());
     }
     for usb in &vm.usb_devices {
         args.option("-device", usb_device(usb).to_string());
@@ -578,6 +588,7 @@ mod tests {
             container: None,
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 1,
@@ -693,6 +704,7 @@ mod tests {
             pci_devices: vec![PciPassthrough {
                 id: "pci0".to_owned(),
                 address: "0000:01:00.0".to_owned(),
+                vgpu: None,
             }],
             ..VmConfig::default()
         };

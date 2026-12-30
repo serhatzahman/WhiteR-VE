@@ -28,11 +28,11 @@ use whiter_core::{CoreError, CoreResult};
 
 pub use chunk::{CHUNK_BYTES, Digest};
 pub use config::{HostConfig, validate_passphrase};
-pub use copy::{ChunkSink, Earlier, Shelf, copy_point, fill_disk, send_disk};
+pub use copy::{ChunkSink, Earlier, Reading, Shelf, copy_point, fill_disk, send_disk};
 pub use far::{FarAccess, FarPlace, host_key_of};
 pub use folder::{Folder, Found, LocalFolder, Turn};
 pub use immutable::can_be_immutable;
-pub use point::{DiskImage, MAX_POINTS, Point};
+pub use point::{DiskImage, MAX_POINTS, Point, Unusual};
 pub use reader::{Extent, Section, StoredDisk};
 pub use repository::{BACKUPS, Repository, RepositoryKey, StoredConfig};
 pub use retention::Retention;

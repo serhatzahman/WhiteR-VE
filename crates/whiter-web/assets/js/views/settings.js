@@ -10,6 +10,7 @@ import { data, load } from '../store.js';
 import { begin } from '../sso.js';
 import { announce, ask, explain, operate, reveal } from '../work.js';
 import notices from './alerts.js';
+import checkup from './checkup.js';
 import server from './machine.js';
 import users from './people.js';
 import { counted, drop, tabbed } from './tabbed.js';
@@ -173,6 +174,7 @@ const PARTS = {
   notices: { ...notices, symbol: 'bell' },
   vault: { ...vault, symbol: 'key-round' },
   server: { ...server, symbol: 'circle-arrow-up' },
+  checkup: { ...checkup, symbol: 'clipboard-check' },
 };
 
 export default {

@@ -44,6 +44,24 @@ There are two ways for a person to get in:
 
 The login page then has another button. The apps and `whiterctl login home --browser` open the browser for it. The app shows a code, and the browser asks for it, so that nobody can be tricked into signing in for somebody else.
 
+## With Active Directory or LDAP
+
+People can also sign in with the name and password that a directory knows. They type both into the usual form. Set it up next to the users under **Sign in with a directory**, or with `whiterctl`:
+
+```bash
+whiterctl directory set ldaps://dc.example.org --base-dn "dc=example,dc=org" \
+  --bind-dn "cn=whiter,ou=services,dc=example,dc=org" --user-attribute sAMAccountName \
+  --admin-group "CN=WhiteR Admins,OU=Groups,DC=example,DC=org" \
+  --role operator --project web          # asks for the password
+whiterctl directory test ayse          # is she found, and what would she get?
+```
+
+- The direct members of the **admin group** are administrators. Name the group in full, the way the directory does. `whiterctl directory test` shows the groups of somebody that way. Everybody else gets the role and the projects of `--role` and `--project`. Without `--role`, only the group can sign in.
+- `sAMAccountName` is the attribute of Active Directory. Most others use `uid`, which is the default.
+- Passwords only travel over TLS: `ldaps://`, or `ldap://` with a server that switches to TLS after connecting. `--ca-file` names the certificate that has signed the one of the server, if no public authority has.
+- Users that were made here keep their own passwords. The directory is only asked about names that have no user here yet, or whose user it has made.
+- What somebody may do is decided when they log in. Taking them out of the directory or of the group counts from their next login on, and a session that runs already goes on for up to an hour. Disable the user here to end it at once.
+
 ## Limits to know
 
 - Google only accepts an address with a name for the way back, not one such as `192.168.1.10`. The name of the host in Tailscale (`*.ts.net`) works, and so does a domain of yours that leads to an address in the local network.

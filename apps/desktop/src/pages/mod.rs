@@ -10,4 +10,5 @@ pub mod network;
 pub mod overview;
 pub mod settings;
 pub mod topology;
+mod upkeep;
 pub mod workload;

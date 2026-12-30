@@ -16,7 +16,9 @@ WhiteR VE, kendi Linux sunucularınızda sanal makine, konteyner ve Compose stac
 | [Paylaşılan klasörler](Paylasilan-Klasorler.md) | Windows ve diğerleri için ağ sürücüsü; aynı klasörler uygulamalarda da |
 | [Ağlar](Aglar.md) | Köprü, VLAN, VXLAN, güvenlik duvarı, WireGuard, Tailscale, ters proxy |
 | [Küme](Kume.md) | Birden çok sunucu, canlı taşıma, yüksek erişilebilirlik, enerji, güncelleme, uzak kopya |
-| [Yedekleme](Yedekleme.md) | Yedek depoları, planlar, anında ve denenmiş geri yükleme |
+| [Yedekleme](Yedekleme.md) | Yedek depoları, planlar, anında ve denenmiş geri yükleme, koruma puanı |
+| [Bilgisayarlarınızın yedeği](Bilgisayar-Yedekleri.md) | Dizüstü ve masaüstü bilgisayarların dosyaları sunucuda |
+| [Sunucu bakımı](Sunucu-Bakimi.md) | Sağlık denetimi, disk aynalama ve değiştirme, geri dönüşüm kutusu, sınırlar, birleşik ağ kartları |
 | [Anlık görüntüler ve grafikler](Anlik-Goruntu-ve-Grafikler.md) | Eski bir ana dönme ve geçmişteki kullanım |
 | [Bildirimler](Bildirimler.md) | Sorunlardan haberdar olma, telefonda da |
 | [Elektrik kesintisi](Elektrik-Kesintisi.md) | UPS'in aküsü bitmeden düzgünce kapanma |

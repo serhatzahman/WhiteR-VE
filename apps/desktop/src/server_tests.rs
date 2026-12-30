@@ -477,8 +477,15 @@ fn workloads_are_created_and_changed() -> TestResult {
         ];
         desk.send(Dialog::Create(New::Vm), &windows).await?;
         desk.send(Dialog::Memory(desk.vmid("app-01")?), &[]).await?;
-        desk.send(Dialog::Limits(desk.vmid("dns-01")?), &[("vcpus", "2")])
+        let limits = [("vcpus", "2"), ("cpu_limit", "150"), ("cpu_cores", "0-1")];
+        desk.send(Dialog::Limits(desk.vmid("dns-01")?), &limits)
             .await?;
+        let mut known = desk.app.data.workloads.all().iter();
+        let control = known
+            .find(|one| one.name == "dns-01")
+            .map(|one| &one.cpu_control);
+        let control = control.map(|control| (control.limit_percent, control.cores.clone()));
+        assert_eq!(control, Some((Some(150), vec![0, 1])));
         let vm = [
             ("name", "web-01"),
             ("project", "web"),
@@ -505,11 +512,16 @@ fn workloads_are_created_and_changed() -> TestResult {
         desk.send(Dialog::Route, &[("domain", "app.example.com")])
             .await?;
         desk.send(Dialog::Route, &[("tailnet", "443")]).await?;
-        desk.send(
-            Dialog::Policy(vmid),
-            &[("ha", "true"), ("priority", "high")],
-        )
-        .await?;
+        let policy = [
+            ("ha", "true"),
+            ("priority", "high"),
+            ("order", "2"),
+            ("delay", "30"),
+        ];
+        desk.send(Dialog::Policy(vmid), &policy).await?;
+        let path = ["workloads", &vmid.to_string(), "policy"];
+        let policy: whiter_client::Policy = desk.client.get(&path).await?;
+        assert_eq!((policy.start_order, policy.start_delay_secs), (2, 30));
         desk.send(Dialog::Attach(vmid), &[("size", "5")]).await?;
         desk.send(
             Dialog::Attach(vmid),
@@ -537,7 +549,19 @@ fn workloads_are_created_and_changed() -> TestResult {
         desk.send(Dialog::Template(vmid), &[]).await?;
         let linked = [("linked", "false")];
         desk.send(Dialog::Clone(vmid, None), &linked).await?;
+        let binned = |desk: &Desk| -> Vec<u32> {
+            let deleted = desk.app.data.deleted.all().iter();
+            deleted.map(|one| one.vmid).collect()
+        };
+        // A template is gone at once.
         desk.send(Dialog::Delete(vmid), &[]).await?;
+        assert!(binned(&desk).is_empty());
+        // Anything else waits in the recycle bin for a week, unless someone removes it before.
+        let other = desk.vmid("dns-01")?;
+        desk.send(Dialog::Delete(other), &[]).await?;
+        assert_eq!(binned(&desk), [other]);
+        desk.send(Dialog::PurgeDeleted(other), &[]).await?;
+        assert!(binned(&desk).is_empty());
         let mut unavailable = desk.unavailable.iter();
         let is_expected =
             |what: &String| what.starts_with("Route") || what.starts_with("BootEnvironment");
@@ -632,6 +656,30 @@ fn folders_and_the_battery_are_accepted() -> TestResult {
         }
         let update = Dialog::InstallUpdate("99.0.0".to_owned());
         desk.send(update, &[]).await?;
+
+        let logs = [
+            ("server", "127.0.0.1"),
+            ("port", "5514"),
+            ("protocol", "tcp"),
+        ];
+        desk.send(Dialog::Syslog, &logs).await?;
+        let known = desk.app.data.syslog.value.as_ref();
+        let known = known.and_then(|syslog| syslog.settings.as_ref());
+        let known = known.map(|known| (known.server.as_str(), known.port, known.protocol.as_str()));
+        assert_eq!(known, Some(("127.0.0.1", 5514, "tcp")));
+        desk.send(Dialog::RemoveSyslog, &[]).await?;
+        let known = desk.app.data.syslog.value.as_ref();
+        assert!(known.is_some_and(|syslog| syslog.settings.is_none()));
+        // The server of the tests has no web interface, so the page offers no choice.
+        let access = desk.app.data.web_access.value.as_ref();
+        assert_eq!(access.map(|known| known.fixed), Some(true));
+        let refused = desk.send(Dialog::WebAccess(true), &[]).await;
+        let reason = refused.err().map(|err| err.to_string());
+        let reason = reason.unwrap_or_default();
+        assert!(
+            reason.ends_with("the web interface is switched off on this host"),
+            "{reason}"
+        );
         // The server of the tests manages no host and never asks for updates.
         let is_expected = |one: &String| {
             one.ends_with("the physical host is not managed by this daemon")

@@ -10,6 +10,7 @@ import { changed, data, inScope, load, nodes, scope, workload } from '../store.j
 import { announce, ask, explain, operate } from '../work.js';
 import { projectOptions } from './create.js';
 import { disksOf } from '../workload.js';
+import disks, { describeDisk } from './pooldisks.js';
 import { counted, drop, nothing, removal, tabbed, titled } from './tabbed.js';
 
 // Pools
@@ -50,9 +51,6 @@ function poolCard(pool) {
     line.element,
     h('p', { class: `pool-foot ${isSoon ? 'warn' : pool.forecast ? 'ok' : ''}` }, icon(isSoon ? 'triangle-alert' : pool.forecast ? 'circle-check' : 'info'), h('span', null, said)));
 }
-
-/** What a disk is, so that the right one gets chosen. */
-const describeDisk = (disk) => [nodes().length > 1 && disk.node, `${disk.name}: ${disk.model || t(disk.rotational ? 'disk-rotational' : 'disk-solid')}`, bytes(disk.size_bytes), disk.content || t('disk-blank')].filter(Boolean).join(', ');
 
 /** Makes a storage pool out of a whole disk that nothing uses. */
 async function addDisk() {
@@ -290,6 +288,7 @@ const PARTS = {
     extra: () => [range, past.range, Object.values(past.pools).map((points) => [points.length, points.at(-1)?.at]), inScope().map((one) => [one.vmid, one.name, disksOf(one).map((disk) => disk.size_gib)])],
     show: pools,
   },
+  disks,
   files: { label: 'web-files', topics: ['library', 'catalog'], show: files },
   shares: {
     label: 'shares',

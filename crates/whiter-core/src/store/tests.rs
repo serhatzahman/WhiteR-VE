@@ -61,6 +61,7 @@ fn sample_workload(vmid: u32, project_id: &str, vcpus: u16, mem_gb: u64) -> Work
         container: None,
         stack: None,
         network_policy: Default::default(),
+        cpu_control: Default::default(),
         migration: None,
         labels: Default::default(),
         revision: 0,

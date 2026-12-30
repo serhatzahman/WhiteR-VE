@@ -487,3 +487,197 @@ fn a_workload_comes_back_from_its_backup() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_files_of_a_computer_are_backed_up_and_come_back() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        let store = desk.path("store").to_string_lossy().into_owned();
+        let settings = ["pc", "settings", "--dir", &store, "--keep", "5"];
+        desk.run(&settings).await?;
+
+        let documents = desk.path("Documents");
+        let plan = documents.join("plan.txt");
+        std::fs::create_dir_all(documents.join("letters"))?;
+        std::fs::write(documents.join("letters").join("one.txt"), b"Dear all")?;
+        std::fs::write(&plan, b"the plan")?;
+        std::fs::write(documents.join("scratch.tmp"), b"temporary")?;
+        // Longer than one chunk.
+        let big: Vec<u8> = (0..5_000_000u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(documents.join("big.bin"), &big)?;
+        let changed = std::fs::metadata(&plan)?.modified()?;
+
+        let back_up = [
+            "pc",
+            "backup",
+            "Documents",
+            "--name",
+            "desk",
+            "--exclude",
+            "*.tmp",
+        ];
+        let number =
+            |answer: &Value, pointer: &str| answer.pointer(pointer).and_then(Value::as_u64);
+        let first = desk.json(&back_up).await?;
+        assert_eq!(number(&first, "/snapshot/files"), Some(3), "{first}");
+        assert_eq!(number(&first, "/sent_chunks"), Some(4), "{first}");
+        assert_eq!(number(&first, "/skipped"), Some(0), "{first}");
+        let first_id = text_at(&first, "/snapshot/id").to_owned();
+
+        // Nothing has changed, so nothing is read or sent.
+        let second = desk.json(&back_up).await?;
+        assert_eq!(number(&second, "/unchanged"), Some(3), "{second}");
+        assert_eq!(number(&second, "/sent_chunks"), Some(0), "{second}");
+        std::fs::write(&plan, b"another plan, which is longer")?;
+        let third = desk.json(&back_up).await?;
+        assert_eq!(number(&third, "/unchanged"), Some(2), "{third}");
+        assert_eq!(number(&third, "/sent_chunks"), Some(1), "{third}");
+
+        let computers = desk.run(&["pc", "list"]).await?;
+        assert!(computers.contains("desk"), "{computers}");
+        let under = ["pc", "files", "desk", "--under", "Documents/letters"];
+        let files = desk.run(&under).await?;
+        assert!(files.contains("Documents/letters/one.txt"), "{files}");
+        assert!(!files.contains("plan.txt"), "{files}");
+
+        // The first backup still has the old plan.
+        let restore = [
+            "pc",
+            "restore",
+            "desk",
+            "--snapshot",
+            &first_id,
+            "--to",
+            "back",
+        ];
+        desk.run(&restore).await?;
+        let back = desk.path("back").join("Documents");
+        assert_eq!(std::fs::read(back.join("big.bin"))?, big);
+        assert_eq!(std::fs::read(back.join("plan.txt"))?, b"the plan");
+        assert_eq!(
+            std::fs::read(back.join("letters").join("one.txt"))?,
+            b"Dear all"
+        );
+        assert!(!back.join("scratch.tmp").exists());
+        let seconds = |time: std::time::SystemTime| {
+            let since = time.duration_since(std::time::UNIX_EPOCH);
+            since.map(|since| since.as_secs()).unwrap_or_default()
+        };
+        let restored = std::fs::metadata(back.join("plan.txt"))?.modified()?;
+        assert_eq!(seconds(restored), seconds(changed));
+
+        // What is there already stays, unless somebody says otherwise.
+        let newest = ["pc", "restore", "desk", "--to", "back"];
+        let kept = desk.json(&newest).await?;
+        assert_eq!(number(&kept, "/written"), Some(0), "{kept}");
+        assert_eq!(number(&kept, "/kept"), Some(3), "{kept}");
+        let replace = ["pc", "restore", "desk", "--to", "back", "--overwrite"];
+        desk.run(&replace).await?;
+        assert_eq!(
+            std::fs::read(back.join("plan.txt"))?,
+            b"another plan, which is longer"
+        );
+
+        let delete = ["pc", "delete", "desk", "--snapshot", &first_id, "--yes"];
+        desk.run(&delete).await?;
+        let unsure = desk.fail(&["pc", "delete", "desk"]).await?;
+        assert!(unsure.contains("--yes"), "{unsure}");
+        desk.run(&["pc", "delete", "desk", "--yes"]).await?;
+        let computers = desk.json(&["pc", "list"]).await?;
+        assert_eq!(computers, Value::Array(Vec::new()));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_workload_is_limited_and_waits_in_the_recycle_bin() -> TestResult {
+    run(async {
+        let server = Server::start(false).await?;
+        let desk = Desk::new()?;
+        desk.login(&server).await?;
+        std::fs::write(desk.path("shop.yaml"), SHOP)?;
+        desk.run(&["apply", "-f", "shop.yaml", "--yes"]).await?;
+        let number =
+            |answer: &Value, pointer: &str| answer.pointer(pointer).and_then(Value::as_u64);
+
+        let policy = [
+            "workloads",
+            "policy",
+            "211",
+            "--autostart",
+            "on",
+            "--start-order",
+            "3",
+            "--start-delay",
+            "20",
+        ];
+        desk.run(&policy).await?;
+        let policy = desk.json(&["workloads", "policy", "211"]).await?;
+        assert_eq!(
+            policy.get("autostart"),
+            Some(&Value::Bool(true)),
+            "{policy}"
+        );
+        assert_eq!(number(&policy, "/start_order"), Some(3), "{policy}");
+        assert_eq!(number(&policy, "/start_delay_secs"), Some(20), "{policy}");
+
+        let limit = [
+            "workloads",
+            "cpu",
+            "211",
+            "--limit",
+            "150",
+            "--weight",
+            "200",
+        ];
+        desk.run(&limit).await?;
+        let cpu = desk.json(&["workloads", "cpu", "211"]).await?;
+        assert_eq!(number(&cpu, "/limit_percent"), Some(150), "{cpu}");
+        assert_eq!(number(&cpu, "/weight"), Some(200), "{cpu}");
+        // One of them changes, the other one stays.
+        desk.run(&["workloads", "cpu", "211", "--limit", "100"])
+            .await?;
+        let cpu = desk.json(&["workloads", "cpu", "211"]).await?;
+        assert_eq!(number(&cpu, "/limit_percent"), Some(100), "{cpu}");
+        assert_eq!(number(&cpu, "/weight"), Some(200), "{cpu}");
+        desk.run(&["workloads", "cpu", "211", "--clear"]).await?;
+        let cpu = desk.json(&["workloads", "cpu", "211"]).await?;
+        assert_eq!(number(&cpu, "/limit_percent"), None, "{cpu}");
+
+        let protection = desk.json(&["backup", "protection"]).await?;
+        assert_eq!(text_at(&protection, "/workloads/0/level"), "none");
+        let protection = desk.run(&["backup", "protection"]).await?;
+        assert!(protection.contains("shop"), "{protection}");
+
+        let delete = ["workloads", "delete", "211", "--keep-days", "7", "--yes"];
+        desk.run(&delete).await?;
+        let workloads = desk.run(&["workloads", "list"]).await?;
+        assert!(!workloads.contains("shop"), "{workloads}");
+        let bin = desk.json(&["bin", "list"]).await?;
+        assert_eq!(text_at(&bin, "/0/name"), "shop");
+        desk.run(&["bin", "restore", "211"]).await?;
+        let workloads = desk.run(&["workloads", "list"]).await?;
+        assert!(workloads.contains("shop"), "{workloads}");
+        desk.run(&delete).await?;
+        let unsure = desk.fail(&["bin", "empty", "211"]).await?;
+        assert!(unsure.contains("--yes"), "{unsure}");
+        desk.run(&["bin", "empty", "211", "--yes"]).await?;
+        let bin = desk.json(&["bin", "list"]).await?;
+        assert_eq!(bin, Value::Array(Vec::new()));
+
+        let syslog = ["syslog", "set", "127.0.0.1", "--port", "5514", "--no-audit"];
+        desk.run(&syslog).await?;
+        let syslog = desk.json(&["syslog", "show"]).await?;
+        assert_eq!(text_at(&syslog, "/settings/server"), "127.0.0.1");
+        assert_eq!(syslog.pointer("/settings/audit"), Some(&Value::Bool(false)));
+        desk.run(&["syslog", "remove"]).await?;
+        let syslog = desk.json(&["syslog", "show"]).await?;
+        assert_eq!(syslog.pointer("/settings"), Some(&Value::Null), "{syslog}");
+
+        let hosts = desk.json(&["update-all", "status"]).await?;
+        assert!(hosts.get("nodes").is_some_and(Value::is_array), "{hosts}");
+        Ok(())
+    })
+}

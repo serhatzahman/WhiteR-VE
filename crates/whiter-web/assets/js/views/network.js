@@ -355,6 +355,39 @@ function figures() {
   return self;
 }
 
+// The cards that connect the bridge of the workloads with the network
+
+const BONDS = [['active_backup', 'uplink-active-backup'], ['lacp', 'uplink-lacp'], ['balance', 'uplink-balance']];
+const speedOf = (card) => (!card.connected ? t('uplink-no-cable') : !card.speed_mbps ? t('uplink-connected') : card.speed_mbps >= 1000 ? `${card.speed_mbps / 1000} Gbit/s` : `${card.speed_mbps} Mbit/s`);
+
+function setUplink(host) {
+  const label = [t('uplink'), host.node].filter(Boolean).join(': ');
+  ask({
+    title: label,
+    note: t('uplink-note'),
+    submit: t('save'),
+    danger: true,
+    fields: [
+      { name: 'cards', type: 'many', label: t('uplink-cards'), hint: t('uplink-cards-hint'), value: host.cards.filter((card) => card.uplink).map((card) => card.name), options: host.cards.map((card) => [card.name, [card.name, speedOf(card), card.mac].join(', ')]) },
+      { name: 'mode', type: 'pills', label: t('uplink-mode'), hint: t('uplink-mode-hint'), value: host.mode ?? 'active_backup', options: BONDS.map(([id, words]) => [id, t(words)]), when: (values) => values.cards.length > 1 },
+    ],
+    run: ({ cards, mode }, dialog) => operate(label, () => call('PUT', ['host', 'uplink'], { body: { cards, mode: mode || 'active_backup' }, node: host.node }), { dialog, topics: ['uplinks'] }),
+  });
+}
+
+function uplinkRow(host) {
+  const cards = host.cards ?? [];
+  const used = cards.filter((card) => card.uplink);
+  const lost = used.filter((card) => !card.connected);
+  const [tone, words] = host.problem ? ['err', 'status-error'] : lost.length === used.length ? ['err', 'uplink-no-cable'] : lost.length ? ['warn', 'uplink-one-lost'] : used.length > 1 ? ['ok', 'uplink-bonded'] : ['muted', 'uplink-single'];
+  const mode = BONDS.find(([id]) => id === host.mode);
+  return rowOf('network', line(tone, host.node ?? location.hostname, t(words)), [
+    [used.map((card) => `${card.name} (${speedOf(card)})`).join(' + '), mode && t(mode[1])].filter(Boolean).join(', '),
+    cards.length > used.length && h('div', { class: 'detail' }, t('uplink-spare', { cards: cards.filter((card) => !card.uplink).map((card) => `${card.name} (${speedOf(card)})`).join(', ') })),
+    problem(host.problem),
+  ], cards.length > 0 && button(t('edit'), () => setUplink(host)));
+}
+
 const PARTS = {
   networks: {
     label: 'web-networks',
@@ -385,6 +418,12 @@ const PARTS = {
         list([...(data.tunnels ?? []).flatMap(tunnelRows).flat(), ...(data.tailnet ? [tailnetRow(data.tailnet)] : [])], nothing('tunnels', 'tunnels-empty')),
       ];
     },
+  },
+  uplink: {
+    label: 'uplink',
+    topics: ['uplinks'],
+    isFor: ({ isAdmin }) => isAdmin,
+    show: () => [heading(t('uplink')), h('p', { class: 'note' }, t('uplink-about')), list((data.uplinks ?? []).map(uplinkRow), nothing('uplinks', 'web-unavailable'))],
   },
   tokens: {
     label: 'web-tokens',

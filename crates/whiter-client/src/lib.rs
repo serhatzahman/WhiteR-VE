@@ -12,6 +12,7 @@ mod pinning;
 mod profiles;
 mod sso;
 mod tunnel;
+mod upkeep;
 
 use std::time::Duration;
 
@@ -38,6 +39,11 @@ pub use crate::pinning::{SeenCertificate, fingerprint, is_pin_mismatch, pinned_t
 pub use crate::profiles::{ConnectionOptions, Profiles, SavedCluster, parse_addresses};
 pub use crate::sso::{NewUsers, SsoAttempt, SsoLink, SsoOffer, SsoSettings, SsoState};
 pub use crate::tunnel::{Tunnel, TunnelAccess, TunnelConfig, connect as connect_tcp};
+pub use crate::upkeep::{
+    Checkup, Computer, ComputerSnapshot, DeletedWorkload, DiskPool, Finding, NodeVersion, PoolDisk,
+    PoolGroup, PoolScan, Protected, Protection, Recovered, RecoveryPlan, RecoveryRun, RecoveryStep,
+    RollingPlan, RollingState, RollingStep, SpareDisk, SyslogSettings, SyslogState, WebAccessState,
+};
 pub use reqwest::Method;
 pub use whiter_core::{ClusterNode, JitApproval, JitApprovalStatus, UserPublicView, UserRole};
 

@@ -40,6 +40,23 @@ whiterctl backup add box --sftp u123@u123.your-storagebox.de:whiter --port 23 --
 - Starting a VM directly from a far repository works, but every block comes through your internet connection. Restore it normally if the machine is large.
 - After a disaster, a new cluster opens the repository with `whiterctl backup add` and `--recovery-key-file`.
 
+## How well is everything protected?
+
+**Backup > Protection (3-2-1)** in the web interface, or `whiterctl backup protection`, measures every workload against the old rule of three copies on two kinds of storage with one of them somewhere else, and gives the cluster a score out of 100. Only what happens regularly counts: backup plans and [copies at another site](Cluster.md#copies-at-another-site). A backup that someone made once by hand protects nothing next month.
+
+| Level | What it means |
+| --- | --- |
+| None | No backup at all |
+| Weak | The only backups are on the host of the workload itself, or the newest one is old |
+| Fair | A backup is away from the host, but there is only one place, none far away, or the last run failed |
+| Good | Two places, one of them somewhere else, and the last run worked |
+
+It also says when no backup is locked against deleting, and when none has been [tested](#backups).
+
+**Unusual backups**: when much of a disk has changed since the backup before, and nearly all of what changed looks like noise, the backup is marked and a [notification](Notifications.md) is sent. That is what a disk looks like after ransomware has encrypted its files. Keep the older backups until it is clear what happened. Encrypting a disk on purpose, or filling it with compressed files, looks the same.
+
+The files of laptops and desktops have a page of their own: [Backups of your computers](Computer-Backups.md).
+
 ## Limits to know
 
 - Only new blocks are ever stored. **Reading** only what has changed works for running VMs: QEMU remembers it in a dirty bitmap. The whole disk is read after the VM has been started again, has moved to another host or pool, or after a backup that has failed, and at least every 30 days. It is always read of VMs that are switched off, of containers and stacks, and for copies to another cluster. Only blocks of the same workload are recognized. The host of the workload has to reach the repository.

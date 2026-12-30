@@ -135,3 +135,102 @@ fn hosts_install_only_what_the_project_has_signed() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn all_hosts_are_updated_one_after_the_other() -> TestResult {
+    const ROLLING: &str = "/cluster/update";
+    run_async(async {
+        let mut lab = Lab::new(false).await?;
+        let files = Files::default();
+        let address = serve(files.clone()).await?;
+        let assets = ["", ".sha256", ".sha256.sig"].map(|end| {
+            json_obj([
+                ("name", Value::from(format!("{PACKAGE}{end}"))),
+                (
+                    "browser_download_url",
+                    Value::from(format!("{address}/{PACKAGE}{end}")),
+                ),
+            ])
+        });
+        let release = json_obj([
+            ("tag_name", Value::from("v99.1.0")),
+            ("html_url", Value::from("https://example.com/news")),
+            ("assets", Value::from(assets.to_vec())),
+        ]);
+        put(
+            &files,
+            "releases",
+            Value::from(vec![release]).to_string().as_bytes(),
+        );
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let sum = checksum(b"new program", PACKAGE);
+        put(&files, PACKAGE, b"new program");
+        put(&files, &format!("{PACKAGE}.sha256"), sum.as_bytes());
+        let signature = key.sign(sum.as_bytes()).to_bytes();
+        put(&files, &format!("{PACKAGE}.sha256.sig"), &signature);
+
+        let start = r#"{"version": "99.1.0"}"#;
+        let (status, _) = lab.call(Method::POST, ROLLING, start).await?;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        let dir = tempfile::tempdir()?;
+        let source = format!("{address}/releases");
+        let public = key.verifying_key().to_bytes();
+        let updates = Updates::new(&source, &public, dir.path().join("updates"))?;
+        let mut state = lab.app.state.clone();
+        state.updates = Some(Arc::new(updates));
+        lab.app = crate::support::TestApp::with_state(state).await?;
+
+        let operator = lab.app.user("operator", "operator", "prod-core").await?;
+        let (status, _) = lab.call_as(&operator, Method::POST, ROLLING, start).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        for (version, expected) in [
+            ("99.0.0", StatusCode::CONFLICT),
+            ("../x", StatusCode::BAD_REQUEST),
+        ] {
+            let body = start.replace("99.1.0", version);
+            let (status, _) = lab.call(Method::POST, ROLLING, &body).await?;
+            assert_eq!(status, expected, "{version}");
+        }
+        let (_, view) = lab.call(Method::GET, ROLLING, "").await?;
+        assert_eq!(view.get("plan"), None, "{view}");
+        let known = text(&view["nodes"][0], "version");
+        assert_eq!(known, env!("CARGO_PKG_VERSION"), "{view}");
+
+        let (status, view) = lab.call(Method::POST, ROLLING, start).await?;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(text(&view["plan"], "version"), "99.1.0");
+        // The host is asked to install, and then has to report the new version.
+        let mut step = Value::Null;
+        let mut actions = Vec::new();
+        for _ in 0..200 {
+            lab.app.state.lead().await;
+            let (_, view) = lab.call(Method::GET, ROLLING, "").await?;
+            step = view["plan"]["steps"][0].clone();
+            actions.extend(lab.machine.take_actions());
+            if text(&step, "state") == "installing" && !actions.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(text(&step, "state"), "installing", "{step}");
+        assert_eq!(actions, ["install new program"]);
+        // It is not asked a second time while it works on that.
+        lab.app.state.lead().await;
+        assert!(lab.machine.take_actions().is_empty());
+        let (status, _) = lab.call(Method::POST, ROLLING, start).await?;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (status, _) = lab.call(Method::DELETE, ROLLING, "").await?;
+        assert_eq!(status, StatusCode::OK);
+        let (_, view) = lab.call(Method::GET, ROLLING, "").await?;
+        assert_eq!(view.get("plan"), None, "{view}");
+        let trail = lab.app.audit_trail().await?;
+        for action in ["cluster.update", "cluster.update_stop", "host.update"] {
+            assert!(
+                crate::support::has_event(&trail, action, "succeeded"),
+                "{action}"
+            );
+        }
+        Ok(())
+    })
+}

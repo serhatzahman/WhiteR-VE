@@ -105,6 +105,7 @@ impl AppState {
             // Only by the host that has noticed it, so that nobody gets it several times.
             self.webhooks.dispatch(&self.cluster_name, what);
             log("mail", self.mail(what));
+            self.forward_notice(what);
             self.announce_notices()?;
         }
         Ok(is_new)
@@ -296,6 +297,21 @@ impl AppState {
         self.forget_conditions(&prefix, |about| problems.contains_key(about))
     }
 
+    /// Tells people what is wrong with the ZFS pools of this host, by their names, until it is
+    /// called without them.
+    pub(crate) fn note_pool_problems(
+        &self,
+        problems: &std::collections::BTreeMap<String, String>,
+    ) -> CoreResult<()> {
+        let prefix = format!("pool-problem/{}/", self.node);
+        for (pool, problem) in problems {
+            let problem = problem.clone();
+            let what = NoticeKind::Attention { problem };
+            self.begin_condition(&format!("{prefix}{pool}"), "*", &what)?;
+        }
+        self.forget_conditions(&prefix, |pool| problems.contains_key(pool))
+    }
+
     /// Tells people about the problems of the cluster, by what they are about.
     pub(crate) fn note_problems(
         &self,
@@ -318,6 +334,28 @@ impl AppState {
         let condition = format!("workload/{}", workload.id);
         let told = self.begin_condition(&condition, &workload.project_id, &what);
         log("a workload", told.map(|_| ()));
+    }
+
+    /// Tells people that the content of a workload looked as if someone had encrypted its disks,
+    /// until a later copy looks like always again.
+    pub(crate) fn note_copy(&self, workload: &Workload, unusual: Option<whiter_backup::Unusual>) {
+        let condition = format!("unusual-copy/{}", workload.id);
+        let told = match unusual {
+            Some(unusual) => {
+                let problem = format!(
+                    "The newest copy of {} is unusual: {} percent of its disks have changed \
+                     since the copy before, and {} percent of that looks encrypted. If nobody \
+                     did that on purpose, it may be the work of ransomware. Keep the older \
+                     copies until this is clear.",
+                    workload.name, unusual.changed_percent, unusual.random_percent
+                );
+                let what = NoticeKind::Attention { problem };
+                self.begin_condition(&condition, &workload.project_id, &what)
+                    .map(|_| ())
+            }
+            None => self.end_condition(&condition, &workload.project_id, None),
+        };
+        log("a copy", told);
     }
 
     /// It runs, or nobody expects that any more.

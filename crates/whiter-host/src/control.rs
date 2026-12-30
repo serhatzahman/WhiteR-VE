@@ -14,13 +14,16 @@ use whiter_ha::{Bmc, WakeOnLan};
 
 use crate::benchmark::{self, NetworkBenchmark};
 use crate::boot::{BootEnvironment, BootEnvironments};
+use crate::care::{self, DiskPool};
 use crate::command::run;
 use crate::media;
 use crate::pools::{self, SpareDisk};
 use crate::power;
 use crate::profile::{self, Deviation, HostProfile};
 use crate::sensors::{self, DiskHealth, PowerMeter, Temperature};
+use crate::support::{self, SupportFile};
 use crate::update::{self, Installation};
+use crate::uplink::{self, BondMode, Uplink};
 use crate::ups;
 
 const QUICK: Duration = Duration::from_secs(60);
@@ -67,6 +70,10 @@ impl HostHealth {
 
 fn no_pools() -> CoreError {
     CoreError::Unsupported("this host cannot make storage pools out of disks".to_owned())
+}
+
+fn no_uplink() -> CoreError {
+    CoreError::Unsupported("this host cannot change its network cards".to_owned())
 }
 
 fn no_shares() -> CoreError {
@@ -143,6 +150,65 @@ pub trait HostControl: Send + Sync {
     }
     async fn delete_share_account(&self, _name: &str, _left: &[String]) -> CoreResult<()> {
         Err(no_shares())
+    }
+
+    /// The ZFS pools of this host and the disks they are made of.
+    async fn disk_pools(&self) -> CoreResult<Vec<DiskPool>> {
+        Ok(Vec::new())
+    }
+
+    /// Logs and the state of the system, for a person who helps with a problem. No secrets.
+    async fn support_files(&self) -> CoreResult<Vec<SupportFile>> {
+        Ok(Vec::new())
+    }
+
+    /// The network cards of the host, and which of them connect the bridge of the workloads.
+    async fn uplink(&self) -> CoreResult<Uplink> {
+        Err(no_uplink())
+    }
+
+    /// Connects the bridge through these cards, by name. More than one become a bond. If the
+    /// host has no connection afterwards, it goes back to what it had.
+    async fn set_uplink(&self, _cards: &[String], _mode: BondMode) -> CoreResult<()> {
+        Err(no_uplink())
+    }
+
+    /// Makes a mirror out of a single disk of a pool, or adds a disk to a mirror. Without
+    /// `beside` the pool has to consist of one of them.
+    async fn attach_pool_disk(
+        &self,
+        _pool: &str,
+        _beside: Option<&str>,
+        _disk: &str,
+        _erase: bool,
+    ) -> CoreResult<()> {
+        Err(no_pools())
+    }
+
+    /// Takes a disk out of a mirror.
+    async fn detach_pool_disk(&self, _pool: &str, _device: &str) -> CoreResult<()> {
+        Err(no_pools())
+    }
+
+    /// Puts a spare disk in the place of one of a pool.
+    async fn replace_pool_disk(
+        &self,
+        _pool: &str,
+        _device: &str,
+        _disk: &str,
+        _erase: bool,
+    ) -> CoreResult<()> {
+        Err(no_pools())
+    }
+
+    /// Starts reading a whole pool to find damage, or stops that.
+    async fn scrub_pool(&self, _pool: &str, _stop: bool) -> CoreResult<()> {
+        Err(no_pools())
+    }
+
+    /// Whether a pool is read through every month.
+    async fn check_pool_monthly(&self, _pool: &str, _on: bool) -> CoreResult<()> {
+        Err(no_pools())
     }
 
     /// Disks that nothing uses, which could become storage pools.
@@ -351,6 +417,54 @@ impl HostControl for LinuxHost {
 
     async fn restart_service(&self) -> CoreResult<()> {
         pools::restart_service().await
+    }
+
+    async fn disk_pools(&self) -> CoreResult<Vec<DiskPool>> {
+        care::pools().await
+    }
+
+    async fn support_files(&self) -> CoreResult<Vec<SupportFile>> {
+        support::collect().await
+    }
+
+    async fn uplink(&self) -> CoreResult<Uplink> {
+        Ok(uplink::current())
+    }
+
+    async fn set_uplink(&self, cards: &[String], mode: BondMode) -> CoreResult<()> {
+        uplink::change(cards, mode).await
+    }
+
+    async fn attach_pool_disk(
+        &self,
+        pool: &str,
+        beside: Option<&str>,
+        disk: &str,
+        erase: bool,
+    ) -> CoreResult<()> {
+        care::attach(pool, beside, disk, erase).await
+    }
+
+    async fn detach_pool_disk(&self, pool: &str, device: &str) -> CoreResult<()> {
+        care::detach(pool, device).await
+    }
+
+    async fn replace_pool_disk(
+        &self,
+        pool: &str,
+        device: &str,
+        disk: &str,
+        erase: bool,
+    ) -> CoreResult<()> {
+        care::replace(pool, device, disk, erase).await
+    }
+
+    async fn scrub_pool(&self, pool: &str, stop: bool) -> CoreResult<()> {
+        care::scrub(pool, stop).await
+    }
+
+    async fn check_pool_monthly(&self, pool: &str, on: bool) -> CoreResult<()> {
+        care::set_monthly_check(pool, on).await
     }
 
     #[cfg(unix)]

@@ -4,23 +4,22 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use whiter_core::{ContainerUsage, CoreError, CoreResult, Traffic};
+use whiter_core::{ContainerUsage, CoreError, CoreResult, CpuControl, Traffic};
 use whiter_storage::process::io_error;
 
 const MOUNT: &str = "/sys/fs/cgroup";
 const PARENT: &str = "whiter";
 const CONTROLLERS: &str = "+cpu +memory +pids";
-/// Microseconds. The kernel default.
-const CPU_PERIOD: u64 = 100_000;
 /// Enough for large services, while a fork bomb cannot use up the process ids of the host.
 const MAX_PROCESSES: u32 = 16_384;
 const REMOVE_ATTEMPTS: u32 = 50;
 const REMOVE_INTERVAL: Duration = Duration::from_millis(100);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
     pub vcpus: u16,
     pub memory_mib: u64,
+    pub cpu: CpuControl,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +61,8 @@ impl Cgroup {
             create_dir(dir)?;
             let file = dir.join("cgroup.subtree_control");
             std::fs::write(&file, CONTROLLERS).map_err(io_error("write", &file))?;
+            // Not every kernel has it, and only pinning needs it.
+            let _ = std::fs::write(&file, "+cpuset");
         }
         create_dir(&self.path())?;
         self.set(limits)?;
@@ -79,8 +80,16 @@ impl Cgroup {
                 in_use.div_ceil(1024 * 1024)
             )));
         }
-        let quota = u64::from(limits.vcpus) * CPU_PERIOD;
-        self.write("cpu.max", &format!("{quota} {CPU_PERIOD}"))?;
+        self.write("cpu.max", &limits.cpu.max(Some(limits.vcpus)))?;
+        self.write("cpu.weight", &limits.cpu.weight())?;
+        if self.path().join("cpuset.cpus").exists() {
+            let cores = limits.cpu.cpuset_line(&self.path());
+            self.write("cpuset.cpus", &cores)?;
+        } else if !limits.cpu.cores.is_empty() {
+            return Err(CoreError::Hypervisor(
+                "this host cannot keep workloads on chosen cores".to_owned(),
+            ));
+        }
         self.write("memory.max", &bytes.to_string())?;
         // Swapping would let a workload use more than its project has.
         if self.path().join("memory.swap.max").exists() {

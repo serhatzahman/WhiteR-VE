@@ -7,6 +7,7 @@ pub mod alerts;
 pub mod auth;
 pub mod cluster;
 pub mod container;
+mod cpu;
 mod forecast;
 pub mod history;
 pub mod hypervisor;
@@ -40,6 +41,7 @@ pub use container::{
     TerminalRequest, TerminalSession, WorkloadChange, validate_registry, validate_secret_name,
     validate_terminal_size, validate_variable_name,
 };
+pub use cpu::{CPU_PERIOD, CpuControl};
 pub use forecast::StorageForecast;
 pub use history::{
     HOST_SERIES, History, HistoryPoint, HistoryRange, HistoryView, Traffic, condense, pool_series,
@@ -82,9 +84,9 @@ pub use vm::{
     ByteRange, CpuModel, DiskBus, DiskMoveProgress, DiskMoveStart, DiskSource, DiskSpec,
     DynamicMemory, Firmware, GuestInterface, GuestOs, GuestProvisioning, HostPciDevice,
     ImageFormat, ImportedImage, NicModel, NicNetwork, NicSpec, PciPassthrough, PoolBenchmark,
-    StaticNetwork, StorageKind, StoragePoolStatus, TailscaleJoin, UsbPassthrough, VmConfig,
-    VmDevice, WindowsSetup, generate_mac, validate_image_name, validate_import_path,
-    validate_iso_name, validate_pool_name,
+    StaticNetwork, StorageKind, StoragePoolStatus, TailscaleJoin, UsbPassthrough, VgpuKind,
+    VmConfig, VmDevice, WindowsSetup, generate_mac, validate_image_name, validate_import_path,
+    validate_interface_name, validate_iso_name, validate_pool_name, validate_vgpu_kind,
 };
 pub use web::{WebAccess, WebSettings};
 
@@ -250,6 +252,9 @@ pub struct Workload {
     pub status: WorkloadStatus,
     pub node: String,
     pub vcpus: u16,
+    /// Limit, weight, and cores, where the virtual processors alone do not say enough.
+    #[serde(default, skip_serializing_if = "CpuControl::is_default")]
+    pub cpu_control: CpuControl,
     pub memory: MemorySpec,
     pub ip_address: Option<String>,
     pub tailscale_dns: Option<String>,
@@ -639,6 +644,15 @@ pub trait HypervisorBackend: Send + Sync {
         _memory_mib: u64,
     ) -> CoreResult<()> {
         Err(unsupported("changing limits"))
+    }
+    /// Changes the share of processor time, immediately if the workload is running.
+    async fn set_cpu_control(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _control: &CpuControl,
+    ) -> CoreResult<()> {
+        Err(unsupported("processor limits"))
     }
     async fn workload_usage(&self, _vmid: u32, _workload_id: Uuid) -> CoreResult<ContainerUsage> {
         Err(unsupported("container usage"))

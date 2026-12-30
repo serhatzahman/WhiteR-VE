@@ -5,6 +5,7 @@ use iced::{Alignment, Length, Padding};
 use serde_json::Value;
 use whiter_client::{ApiRequest, BackupPoint, BackupRef, Method, PlanSelection, StoredBackups};
 
+use super::upkeep;
 use crate::app::{App, Message};
 use crate::data::{Repository, Topic};
 use crate::dialogs::Dialog;
@@ -24,12 +25,16 @@ pub fn view(app: &App) -> View<'_> {
 }
 
 fn view_page(app: &App, width: f32) -> View<'_> {
-    let left = column![view_repositories(app), view_plans(app)].spacing(GAP);
+    let mut left = column![view_repositories(app), view_plans(app)].spacing(GAP);
+    left = left.push(upkeep::view_protection(app));
+    left = left.extend(upkeep::view_recovery_plans(app));
     let mut right = column![].spacing(GAP);
     if !app.data.recoveries.all().is_empty() {
         right = right.push(view_recoveries(app));
     }
     right = right.push(view_content(app));
+    right = right.extend(upkeep::view_bin(app));
+    right = right.push(upkeep::view_computers(app));
     let ui = app.ui();
     let content: View<'_> = if width < TWO_COLUMNS {
         column![left, right].spacing(GAP).into()

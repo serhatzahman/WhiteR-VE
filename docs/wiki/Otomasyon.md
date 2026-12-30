@@ -25,8 +25,26 @@ whiterctl update --install          # yeni sürüm
 whiterctl workloads stop --tag test # etiketi taşıyan her şey
 whiterctl storage                   # havuzlar ve ne zaman dolacakları
 whiterctl apps updates              # hangi uygulamaların yeni sürümü var
+whiterctl checkup                   # sunucuda neyin yanlış olduğu, en önemlisi başta
+whiterctl support-bundle s.tar.gz    # yardım edecek kişiye gereken bilgiler, parolasız
+whiterctl pools show rpool          # mirror, detach, replace, check, monthly de var: havuzun diskleri
+whiterctl bin list                  # restore, empty de var: geri getirilebilen silinmiş iş yükleri
+whiterctl workloads delete 120 --keep-days 7                # geri dönüşüm kutusuna
+whiterctl workloads policy 120 --autostart on --start-order 1 --start-delay 60   # sunucudan sonra ne zaman başlayacağı
+whiterctl workloads cpu 120 --limit 150 --weight 200 --cores 0,1    # ne kadar işlemci alacağı
+whiterctl devices                   # sanal makineye verilebilen kartlar ve paylaşılan ekran kartları
+whiterctl workloads attach 120 --usb 046d:c52b              # --pci ve detach de var
+whiterctl uplink                    # set de var: sunucunun ağ kartları, birleşik olarak da
+whiterctl backup protection         # her iş yükünün 3-2-1 puanı
+whiterctl pc backup ~/Belgeler      # list, files, restore de var: bu bilgisayarın dosyaları
+whiterctl syslog set kayit.example.org --protocol tcp       # show, test, remove de var
+whiterctl directory set ldaps://dc.example.org --base-dn dc=example,dc=org --role operator
+whiterctl update-all start          # status, stop da var: sunucular sırayla
+whiterctl recovery list             # copies, add, try, run, clean-up da var: felaket planları
 whiterctl api GET cluster/energy    # kendi komutu olmayan her şey
 ```
+
+Yeni komutlar [Sunucu bakımı](Sunucu-Bakimi.md) ve [Bilgisayarlarınızın yedeği](Bilgisayar-Yedekleri.md) sayfalarında örnekleriyle anlatılır.
 
 Birden çok adres verilirse ilk yanıt veren kullanılır. `whiterctl login ev --browser` [başka bir hesapla](Kullanicilar.md) giriş yapar. `-o json` programlar içindir. Betikler, `whiterctl tokens create` ile alınan anahtarı `WHITER_TOKEN` değişkeninde kullanır.
 

@@ -525,6 +525,7 @@ mod tests {
                 firewall,
                 traffic: None,
             },
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 1,

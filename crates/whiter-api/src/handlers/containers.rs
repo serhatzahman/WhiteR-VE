@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use tracing::error;
 use uuid::Uuid;
 use whiter_core::{
-    ContainerConfig, ContainerNic, ContainerUsage, MemorySpec, RegistryLogin, RootDisk, SecretKind,
-    ServiceStatus, StackConfig, StackSecrets, StaticNetwork, Workload, WorkloadChange,
+    ContainerConfig, ContainerNic, ContainerUsage, CpuControl, MemorySpec, RegistryLogin, RootDisk,
+    SecretKind, ServiceStatus, StackConfig, StackSecrets, StaticNetwork, Workload, WorkloadChange,
     WorkloadKind, WorkloadStatus, generate_mac, validate_workload,
 };
 
@@ -304,6 +304,55 @@ pub(crate) async fn set_limits(
             if let Err(err) = applied {
                 if let Err(err) = store(&stored, workload.vcpus, workload.memory) {
                     error!(vmid, error = %err, "failed to take back a change of limits");
+                }
+                return Err(err.into());
+            }
+            Ok(stored)
+        }
+        .await;
+        scope.finish(result).map(Json)
+    })
+    .await
+}
+
+/// Changes limit, weight, and cores, immediately if the workload is running.
+pub(crate) async fn set_cpu_control(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(vmid): Path<u32>,
+    Json(control): Json<CpuControl>,
+) -> Result<Json<Workload>, ApiError> {
+    const ACTION: &str = "workload.set_cpu_control";
+    detached(async move {
+        let (_guard, workload) = lock_operable(&state, &auth, vmid, ACTION).await?;
+        let target = audit_target(&workload);
+        let scope = AuditScope::begin(&state, &auth, &workload.project_id, ACTION, &target)?;
+        let result = async {
+            ensure_changeable(&workload)?;
+            let current = &workload.cpu_control;
+            // A limit only takes from the workload itself. Weight and cores take from the other
+            // projects of the host.
+            if control.weight != current.weight || control.cores != current.cores {
+                auth.require_admin()?;
+            }
+            control.validate(workload.vcpus)?;
+            let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+            control.ensure_fits(cores)?;
+            let store = |workload: &Workload, control: CpuControl| {
+                let change = WorkloadChange::CpuControl(control);
+                let revision = workload.revision;
+                state
+                    .store
+                    .update_workload(vmid, workload.id, revision, change)
+            };
+            let stored = store(&workload, control.clone())?;
+            let applied = state
+                .hypervisor
+                .set_cpu_control(vmid, workload.id, &control)
+                .await;
+            if let Err(err) = applied {
+                if let Err(err) = store(&stored, workload.cpu_control.clone()) {
+                    error!(vmid, error = %err, "failed to take back a change of processor limits");
                 }
                 return Err(err.into());
             }

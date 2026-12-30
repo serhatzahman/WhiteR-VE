@@ -83,13 +83,49 @@ function mail() {
   ];
 }
 
+/** Sends what happens to the log server of the company. */
+function setUpSyslog() {
+  const known = data.syslog?.settings;
+  ask({
+    title: t('syslog'),
+    note: t('syslog-note'),
+    submit: t('save'),
+    fields: [
+      { name: 'server', label: t('syslog-server'), value: known?.server, placeholder: 'logs.example.org', mono: true, check: (server) => (/^[A-Za-z0-9.:-]+$/.test(server) ? '' : t('syslog-server-hint')) },
+      { name: 'protocol', type: 'pills', label: t('syslog-protocol'), value: known?.protocol ?? 'udp', options: [['udp', 'UDP'], ['tcp', 'TCP']] },
+      { name: 'port', type: 'number', label: t('port'), value: known?.port ?? 514, min: 1, max: 65535 },
+      { name: 'audit', type: 'toggle', label: t('syslog-audit'), hint: t('syslog-audit-hint'), value: known?.audit ?? true },
+      { name: 'notices', type: 'toggle', label: t('syslog-notices'), hint: t('syslog-notices-hint'), value: known?.notices ?? true },
+    ],
+    run: (body, dialog) => operate(t('syslog'), () => call('PUT', ['syslog'], { body }), { dialog, topics: ['syslog'] }),
+  });
+}
+
+function syslog() {
+  const known = data.syslog?.settings;
+  const failed = data.syslog?.problem;
+  const test = () => operate(t('syslog-test'), () => call('POST', ['syslog', 'test']), { topics: ['syslog'] });
+  const sent = known && [known.audit && t('syslog-audit'), known.notices && t('syslog-notices')].filter(Boolean).join(', ');
+  return [
+    heading(t('syslog')),
+    h('div', { class: 'line-list' }, rowOf('database', titled(failed ? 'err' : known ? 'ok' : 'muted', known ? `${known.server}:${known.port}` : t('syslog-nowhere'), t(failed ? 'status-error' : known ? 'web-active' : 'web-inactive')),
+      [known ? `${known.protocol.toUpperCase()}, ${sent || t('none')}` : t('syslog-about'), problem(failed)],
+      button(t(known ? 'edit' : 'tailnet-join'), setUpSyslog),
+      known && menu(`${t('web-more')}: ${t('syslog')}`, () => [
+        { label: t('syslog-test'), symbol: 'bell', run: test },
+        { label: t('remove'), symbol: 'trash-2', danger: true, run: () => drop(t('syslog'), ['syslog'], ['syslog']) },
+      ]))),
+  ];
+}
+
 export default {
   label: 'web-notices',
-  topics: ['alerts', 'mail'],
+  topics: ['alerts', 'mail', 'syslog'],
   show: () => [
     heading(t('alert-rules'), session.canOperate && button(t('add'), addRule, { symbol: 'plus' })),
     h('p', { class: 'note' }, t('alert-rules-note')),
     list((data.alerts ?? []).filter((rule) => !scope.project || rule.project_id === scope.project).map(ruleRow), nothing('alerts', 'alert-rules-empty')),
     session.isAdmin && mail(),
+    session.isAdmin && syslog(),
   ],
 };

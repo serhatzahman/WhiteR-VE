@@ -298,3 +298,170 @@ fn due_copies_run_by_themselves() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn a_plan_starts_copies_in_order_and_can_be_tried_out() -> TestResult {
+    const PLANS: &str = "/api/v1/replication/plans";
+    run_async(async {
+        let dir = TempDir::new()?;
+        let home = host(&test_config(false), None).await?;
+        let site = host(&test_config(false), Some(&dir)).await?;
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let router = build_router(site.app.state.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let name = json_obj([("name", Value::from("home"))]);
+        let sources = "/api/v1/replication/sources";
+        let token = site.call(Method::POST, sources, Some(name)).await?;
+        let body = json_obj([
+            ("url", Value::from(url)),
+            ("token", Value::from(text(&token, "token"))),
+        ]);
+        home.call(Method::PUT, "/api/v1/replication/sites/far", Some(body))
+            .await?;
+
+        let mut ids = Vec::new();
+        for (vmid, name) in [(200, "web"), (201, "db")] {
+            let mut vm = vm_spec(vmid, "prod-core", name);
+            if let Some(fields) = vm.as_object_mut() {
+                let disk = json_obj([
+                    ("type", Value::from("disk")),
+                    ("size_gib", Value::from(1u64)),
+                    ("pool", Value::from("local")),
+                ]);
+                let network = json_obj([("mode", Value::from("user"))]);
+                let nic = json_obj([("type", Value::from("nic")), ("network", network)]);
+                let devices = Value::from(vec![disk, nic]);
+                fields.insert("vm".to_owned(), json_obj([("devices", devices)]));
+            }
+            home.call(Method::POST, "/api/v1/workloads", Some(vm))
+                .await?;
+            let id = home.app.workload(vmid)?.id;
+            home.write(id, "disk0", 0, name.as_bytes()).await?;
+            let replication = format!("/api/v1/workloads/{vmid}/replication");
+            home.call(Method::PUT, &replication, job("far", 2)).await?;
+            home.copy(vmid).await?;
+            ids.push(id);
+        }
+        let (web, db) = (ids[0], ids[1]);
+
+        let step = |id: uuid::Uuid, vmid: u32, order: u64| {
+            json_obj([
+                ("source", Value::from("home")),
+                ("workload", Value::from(id.to_string())),
+                ("vmid", Value::from(vmid)),
+                ("order", Value::from(order)),
+                ("pools", json_obj([("local", Value::from("tank"))])),
+            ])
+        };
+        let plan = |steps: Vec<Value>| {
+            Some(json_obj([
+                ("name", Value::from("Office")),
+                ("project_id", Value::from("prod-core")),
+                ("steps", Value::from(steps)),
+            ]))
+        };
+        // The database first, although the list names it last.
+        let wanted = plan(vec![step(web, 300, 2), step(db, 301, 1)]);
+        let operator = site.app.user("olga", "operator", "prod-core").await?;
+        let (status, _) = site
+            .app
+            .send(Method::POST, PLANS, &operator, wanted.clone())
+            .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        for wrong in [
+            plan(Vec::new()),
+            plan(vec![step(web, 300, 1), step(db, 300, 2)]),
+            plan(vec![step(web, 300, 1), step(web, 301, 2)]),
+            plan(vec![step(web, 5, 1)]),
+        ] {
+            let refused = site.call(Method::POST, PLANS, wrong).await;
+            assert!(refused.is_err_and(|err| err.contains("400")));
+        }
+        let made = site.call(Method::POST, PLANS, wanted.clone()).await?;
+        let id = text(&made, "id");
+        let run = format!("{PLANS}/{id}/run");
+        let clean_up = format!("{PLANS}/{id}/clean-up");
+        assert!(site.call(Method::POST, &clean_up, None).await.is_err());
+
+        // A test makes copies that reach nobody, under names of their own.
+        let test = Some(json_obj([("test", Value::from(true))]));
+        let task = site.call(Method::POST, &run, test.clone()).await?;
+        let result = site.finish(&task).await?;
+        let order: Vec<_> = result["made"].as_array().into_iter().flatten().collect();
+        let numbers: Vec<_> = order.iter().map(|made| made["vmid"].clone()).collect();
+        assert_eq!(numbers, [Value::from(301), Value::from(300)], "{result}");
+        for (vmid, name, original) in [(300, "web-test", web), (301, "db-test", db)] {
+            let tried = site.app.workload(vmid)?;
+            assert_eq!(tried.name, name);
+            assert_ne!(tried.id, original);
+            assert_eq!(tried.status, WorkloadStatus::Running);
+            let config = tried.vm_config();
+            assert!(!config.nics.is_empty());
+            let is_cut_off =
+                |nic: &whiter_core::NicSpec| nic.network == whiter_core::NicNetwork::Isolated;
+            assert!(config.nics.iter().all(is_cut_off), "{config:?}");
+            assert!(config.disks.iter().all(|disk| disk.pool == "tank"));
+        }
+        let tried = site.app.workload(300)?.id;
+        assert_eq!(&site.read(tried, "disk0", 0).await?[..3], b"web");
+        // Not a second time over the first.
+        let again = site.call(Method::POST, &run, test.clone()).await;
+        assert!(again.is_err_and(|err| err.contains("409")));
+        let real = Some(json_obj([("test", Value::from(false))]));
+        let again = site.call(Method::POST, &run, real.clone()).await;
+        assert!(again.is_err_and(|err| err.contains("409")));
+
+        let cleaned = site.call(Method::POST, &clean_up, None).await?;
+        assert_eq!(
+            cleaned["last_run"]["made"],
+            Value::from(Vec::<Value>::new())
+        );
+        assert!(site.app.workload(300).is_err());
+        assert!(site.app.workload(301).is_err());
+
+        // The real thing keeps who the workloads are.
+        let task = site.call(Method::POST, &run, real).await?;
+        site.finish(&task).await?;
+        for (vmid, name, original) in [(300, "web", web), (301, "db", db)] {
+            let recovered = site.app.workload(vmid)?;
+            assert_eq!((recovered.name.as_str(), recovered.id), (name, original));
+            assert_eq!(recovered.status, WorkloadStatus::Running);
+            let is_cut_off =
+                |nic: &whiter_core::NicSpec| nic.network == whiter_core::NicNetwork::Isolated;
+            assert!(!recovered.vm_config().nics.iter().any(is_cut_off));
+        }
+        // What is there already stops a plan, and the plan says so.
+        let task = site
+            .call(
+                Method::POST,
+                &run,
+                Some(json_obj([("test", Value::from(false))])),
+            )
+            .await?;
+        assert!(site.finish(&task).await.is_err());
+        let plans = site.call(Method::GET, PLANS, None).await?;
+        let problem = text(&plans[0]["last_run"], "problem");
+        assert!(problem.contains("workload 301"), "{plans}");
+
+        let changed = site
+            .call(
+                Method::PUT,
+                &format!("{PLANS}/{id}"),
+                plan(vec![step(web, 300, 1)]),
+            )
+            .await?;
+        assert_eq!(changed["steps"].as_array().map(Vec::len), Some(1));
+        assert!(!text(&changed["last_run"], "started_utc").is_empty());
+        site.call(Method::DELETE, &format!("{PLANS}/{id}"), None)
+            .await?;
+        let plans = site.call(Method::GET, PLANS, None).await?;
+        assert_eq!(plans.as_array().map(Vec::len), Some(0));
+        let trail = site.app.audit_trail().await?;
+        for action in ["recovery.plan", "recovery.test", "recovery.run"] {
+            assert!(has_event(&trail, action, "succeeded"), "{action}");
+        }
+        assert!(has_event(&trail, "recovery.run", "failed"));
+        Ok(())
+    })
+}

@@ -1,5 +1,7 @@
 //! Login, password change, TOTP enrollment, and user administration.
 
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -73,11 +75,23 @@ pub(crate) async fn login(
 
     let via_mcp = is_via_mcp(&headers);
     let audited_name = username.clone().unwrap_or(INVALID_USERNAME.to_owned());
-    let check_state = state.clone();
+    let (check_state, name, req) = (state.clone(), username.clone(), Arc::new(req));
+    let own = Arc::clone(&req);
     let verified = run_blocking(&state.runtime.login_permits, move || {
-        verify_login(&check_state, username.as_deref(), &req)
+        verify_login(&check_state, name.as_deref(), &own)
     })
     .await?;
+    let verified = match (verified, &username) {
+        (None, Some(name)) => {
+            // Somebody whose password a directory knows, if there is one.
+            let known = state.directory_login(name, &req.password, &request).await?;
+            match known {
+                Some(user) => second_factor(&state, user, req.totp_code.as_ref())?,
+                None => None,
+            }
+        }
+        (verified, _) => verified,
+    };
     let Some(user) = verified else {
         state.runtime.counters.auth_failure();
         state.audit_login(&audited_name, &request, via_mcp, false)?;
@@ -109,10 +123,19 @@ fn verify_login(
     let Some(user) = user.filter(|_| password_matches) else {
         return Ok(None);
     };
+    second_factor(state, user, req.totp_code.as_ref())
+}
+
+/// Checks the code of people who have a second factor. `None` if it is missing or wrong.
+fn second_factor(
+    state: &AppState,
+    user: UserAccount,
+    code: Option<&Zeroizing<String>>,
+) -> Result<Option<UserAccount>, ApiError> {
     let Some(secret) = state.store.decrypt_user_totp(&user)? else {
         return Ok(Some(user));
     };
-    let Some(code) = &req.totp_code else {
+    let Some(code) = code else {
         return Ok(None);
     };
     let Some(counter) = verify_totp_code_with_counter(&secret, code, unix_now())? else {

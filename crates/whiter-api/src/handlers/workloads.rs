@@ -27,6 +27,7 @@ use crate::handlers::containers::{
 use crate::handlers::hardware::DeviceRequest;
 use crate::handlers::jit::{ACTION_DELETE, ACTION_ISOLATE, ACTION_STOP, jit_target};
 use crate::handlers::provisioning::ProvisioningRequest;
+use crate::handlers::trash::validate_keep_days;
 use crate::runtime::detached;
 use crate::telemetry::TelemetryEvent;
 
@@ -228,6 +229,7 @@ pub(crate) async fn list(
 ) -> Result<Json<Vec<Workload>>, ApiError> {
     let mut items = state.store.list_workloads()?;
     items.retain(|w| auth.can_access_project(&w.project_id));
+    state.without_deleted(&mut items)?;
     Ok(Json(items))
 }
 
@@ -357,6 +359,7 @@ pub(crate) async fn create(
             firewall: req.firewall,
             traffic: None,
         },
+        cpu_control: Default::default(),
         migration: None,
         labels: req.labels.tidied(),
         revision: 0,
@@ -576,13 +579,25 @@ fn authorize_destructive(
     Ok(())
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct DeleteQuery {
+    #[serde(default)]
+    jit_approval_id: Option<Uuid>,
+    /// Keeps the workload in the recycle bin for so many days instead of removing it at once.
+    #[serde(default)]
+    keep_days: Option<u32>,
+}
+
 pub(crate) async fn delete(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    Query(query): Query<JitQuery>,
+    Query(query): Query<DeleteQuery>,
     Path(vmid): Path<u32>,
 ) -> Result<Json<Workload>, ApiError> {
+    if let Some(days) = query.keep_days {
+        validate_keep_days(days)?;
+    }
     detached(async move {
         let (_guard, workload) = interrupt_and_lock(&state, &auth, vmid, ACTION_DELETE).await?;
         let mut scope = AuditScope::begin(
@@ -603,10 +618,14 @@ pub(crate) async fn delete(
                 &workload,
                 None,
             )?;
-            stop_and_delete(&state, workload).await
+            match query.keep_days {
+                Some(days) => stop_and_keep(&state, workload, &auth.username, days).await,
+                None => stop_and_delete(&state, workload).await,
+            }
         }
         .await;
         let removed = scope.finish(result)?;
+        // To those who watch, it is gone in both cases.
         let _ = state.telemetry_tx.send(TelemetryEvent::WorkloadDeleted {
             vmid,
             project_id: removed.project_id.clone(),
@@ -637,6 +656,34 @@ fn ensure_no_linked_clones(state: &AppState, workload: &Workload) -> Result<(), 
     Ok(())
 }
 
+/// Stops a workload and puts it into the recycle bin, where it waits to be removed or restored.
+async fn stop_and_keep(
+    state: &AppState,
+    workload: Workload,
+    by: &str,
+    days: u32,
+) -> Result<Workload, ApiError> {
+    let (vmid, id) = (workload.vmid, workload.id);
+    if workload.vm.as_ref().is_some_and(|vm| vm.template) {
+        return Err(ApiError::Conflict(format!(
+            "workload {vmid} is a template, which can only be removed at once"
+        )));
+    }
+    state.ensure_not_deleted(&workload)?;
+    let workload = match workload.status {
+        WorkloadStatus::Stopped => workload,
+        _ => {
+            force_stop(state, vmid, id).await?;
+            store_status(state, workload, WorkloadStatus::Stopped)?
+        }
+    };
+    // Nothing shall start it again while it waits.
+    state.note_wanted(id, false)?;
+    state.put_into_bin(&workload, by, days)?;
+    state.refresh_firewall_or_log().await;
+    Ok(workload)
+}
+
 async fn stop_and_delete(state: &AppState, workload: Workload) -> Result<Workload, ApiError> {
     let (vmid, id) = (workload.vmid, workload.id);
     let workload = match workload.status {
@@ -651,6 +698,7 @@ async fn stop_and_delete(state: &AppState, workload: Workload) -> Result<Workloa
     state.runtime.disk_moves.forget_workload(id);
     state.forget_policy(id)?;
     state.forget_app_updates(&workload)?;
+    state.take_out_of_bin(id)?;
     let removed = state
         .store
         .delete_workload_if(vmid, id, &workload.project_id)?;
@@ -708,6 +756,7 @@ pub(crate) async fn start_defined(
 ) -> Result<Workload, ApiError> {
     let (vmid, id) = (workload.vmid, workload.id);
     ensure_changeable(&workload)?;
+    state.ensure_not_deleted(&workload)?;
     ensure_can_become(&workload, WorkloadStatus::Running)?;
     state.snapshots_of(id)?.ensure_not_restoring()?;
     state.guard_workload(&workload).await?;

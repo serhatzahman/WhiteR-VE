@@ -4,6 +4,8 @@
 
 mod apps;
 mod backup;
+mod care;
+mod computer;
 mod connect;
 mod describe;
 mod history;
@@ -123,6 +125,9 @@ enum Commands {
     /// Backups and restores.
     #[command(subcommand)]
     Backup(backup::BackupCommand),
+    /// Back the files of this computer up to the cluster, and get them back.
+    #[command(subcommand)]
+    Pc(computer::PcCommand),
     /// Show what a description in YAML would change.
     Plan(describe::DescriptionArgs),
     /// Make the cluster match a description in YAML.
@@ -158,6 +163,52 @@ enum Commands {
     /// Folders of hosts for applications and network drives.
     #[command(subcommand)]
     Shares(manage::SharesCommand),
+    /// Show what a health check of a host finds, worst first.
+    Checkup {
+        #[arg(long)]
+        node: Option<String>,
+    },
+    /// Write a file for whoever helps with a problem: versions, states, and logs of a host,
+    /// without passwords.
+    SupportBundle {
+        out: PathBuf,
+        #[arg(long)]
+        node: Option<String>,
+    },
+    /// Show the pools of a host as their disks see them, or look after their disks.
+    Pools {
+        #[arg(long, global = true)]
+        node: Option<String>,
+        #[command(subcommand)]
+        command: Option<care::PoolsCommand>,
+    },
+    /// Deleted workloads that can still come back.
+    #[command(subcommand)]
+    Bin(care::BinCommand),
+    /// Show the cards of a host that a VM can get for itself.
+    Devices {
+        #[arg(long)]
+        node: Option<String>,
+    },
+    /// Show the network cards that connect a host, or connect it through others.
+    Uplink {
+        #[arg(long, global = true)]
+        node: Option<String>,
+        #[command(subcommand)]
+        command: Option<care::UplinkCommand>,
+    },
+    /// Logs for a log server.
+    #[command(subcommand)]
+    Syslog(care::SyslogCommand),
+    /// People of an LDAP directory or of Active Directory.
+    #[command(subcommand)]
+    Directory(care::DirectoryCommand),
+    /// Update all hosts of the cluster, one after the other.
+    #[command(subcommand)]
+    UpdateAll(care::UpdateAllCommand),
+    /// Plans for the day a site is lost.
+    #[command(subcommand)]
+    Recovery(care::RecoveryCommand),
     /// The battery that a host relies on when the power fails.
     #[command(subcommand)]
     Ups(manage::UpsCommand),
@@ -195,7 +246,7 @@ enum Commands {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum Switch {
+pub enum Switch {
     On,
     Off,
 }
@@ -432,6 +483,7 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
         Commands::Web(command) => storage::web(session, command).await,
         Commands::Networks { addresses } => networks(session, addresses).await,
         Commands::Backup(command) => backup::run(session, command).await,
+        Commands::Pc(command) => computer::run(session, command).await,
         Commands::Plan(args) => describe::plan(session, &args).await,
         Commands::Apply(args) => describe::apply(session, &args).await,
         Commands::Export { vmids } => describe::export(session, &vmids).await,
@@ -451,6 +503,18 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
         Commands::Approvals(command) => approvals(session, command).await,
         Commands::Users(command) => manage::users(session, command).await,
         Commands::Shares(command) => manage::shares(session, command).await,
+        Commands::Checkup { node } => care::checkup(session, node.as_deref()).await,
+        Commands::SupportBundle { out, node } => {
+            care::support_bundle(session, &out, node.as_deref()).await
+        }
+        Commands::Pools { node, command } => care::pools(session, node.as_deref(), command).await,
+        Commands::Bin(command) => care::bin(session, command).await,
+        Commands::Devices { node } => care::devices(session, node.as_deref()).await,
+        Commands::Uplink { node, command } => care::uplink(session, node.as_deref(), command).await,
+        Commands::Syslog(command) => care::syslog(session, command).await,
+        Commands::Directory(command) => care::directory(session, command).await,
+        Commands::UpdateAll(command) => care::update_all(session, command).await,
+        Commands::Recovery(command) => care::recovery(session, command).await,
         Commands::Ups(command) => manage::ups(session, command).await,
         Commands::Mail(command) => manage::mail(session, command).await,
         Commands::Update(args) => manage::update(session, args).await,
@@ -731,6 +795,39 @@ mod tests {
             &["whiterctl", "workloads", "start"],
             &["whiterctl", "workloads", "stop", "100", "--tag", "home"],
             &["whiterctl", "history", "100", "--pool", "tank"],
+            &["whiterctl", "pc", "backup"],
+            &["whiterctl", "pc", "restore", "desk"],
+            &["whiterctl", "pools", "monthly", "tank", "sometimes"],
+            &["whiterctl", "workloads", "attach", "100"],
+            &[
+                "whiterctl",
+                "workloads",
+                "attach",
+                "100",
+                "--vgpu",
+                "nvidia-35",
+            ],
+            &[
+                "whiterctl",
+                "workloads",
+                "cpu",
+                "100",
+                "--clear",
+                "--limit",
+                "50",
+            ],
+            &["whiterctl", "uplink", "set", "--mode", "lacp"],
+            &[
+                "whiterctl",
+                "directory",
+                "set",
+                "ldaps://dc",
+                "--base-dn",
+                "dc=x",
+                "--project",
+                "web",
+            ],
+            &["whiterctl", "recovery", "add", "site"],
         ] {
             assert!(Cli::try_parse_from(wrong).is_err(), "{wrong:?}");
         }
@@ -755,6 +852,125 @@ mod tests {
             &["whiterctl", "vm", "start", "100", "101"][..],
             &["whiterctl", "vm", "stop", "--tag", "home", "--force"],
             &["whiterctl", "vm", "label", "100", "--add", "home"],
+            &[
+                "whiterctl",
+                "pc",
+                "backup",
+                "Documents",
+                "--exclude",
+                "*.tmp",
+            ],
+            &[
+                "whiterctl",
+                "pc",
+                "restore",
+                "desk",
+                "--to",
+                "back",
+                "--under",
+                "Documents",
+            ],
+            &["whiterctl", "checkup", "--node", "host-2"],
+            &["whiterctl", "pools"],
+            &[
+                "whiterctl",
+                "pools",
+                "mirror",
+                "rpool",
+                "ata-disk-1",
+                "--node",
+                "host-2",
+                "-y",
+            ],
+            &["whiterctl", "pools", "monthly", "tank", "on"],
+            &["whiterctl", "bin", "restore", "100"],
+            &["whiterctl", "backup", "protection"],
+            &[
+                "whiterctl",
+                "workloads",
+                "delete",
+                "100",
+                "--keep-days",
+                "7",
+            ],
+            &[
+                "whiterctl",
+                "workloads",
+                "policy",
+                "100",
+                "--autostart",
+                "on",
+                "--start-order",
+                "2",
+            ],
+            &[
+                "whiterctl",
+                "workloads",
+                "cpu",
+                "100",
+                "--limit",
+                "150",
+                "--cores",
+                "0,1",
+            ],
+            &[
+                "whiterctl",
+                "workloads",
+                "attach",
+                "100",
+                "--pci",
+                "0000:01:00.0",
+                "--vgpu",
+                "nvidia-35",
+            ],
+            &[
+                "whiterctl",
+                "workloads",
+                "attach",
+                "100",
+                "--usb",
+                "046d:c52b",
+            ],
+            &[
+                "whiterctl",
+                "uplink",
+                "set",
+                "eno1",
+                "eno2",
+                "--mode",
+                "lacp",
+            ],
+            &[
+                "whiterctl",
+                "syslog",
+                "set",
+                "logs.lan",
+                "--protocol",
+                "tcp",
+            ],
+            &[
+                "whiterctl",
+                "directory",
+                "set",
+                "ldaps://dc",
+                "--base-dn",
+                "dc=x",
+                "--role",
+                "operator",
+                "--project",
+                "web",
+            ],
+            &["whiterctl", "update-all", "start", "--no-empty"],
+            &[
+                "whiterctl",
+                "recovery",
+                "add",
+                "site",
+                "--copy",
+                "db",
+                "--copy",
+                "web=60",
+            ],
         ] {
             assert!(Cli::try_parse_from(right).is_ok(), "{right:?}");
         }

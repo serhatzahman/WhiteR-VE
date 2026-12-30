@@ -67,6 +67,10 @@ A file such as `/etc/whiter/webhooks.json`, which only root may read (`chmod 600
 
 Name it with `--webhooks /etc/whiter/webhooks.json` or `WHITER_WEBHOOKS` in `/etc/whiter/whiterd.env`, on every host of a cluster, and restart `whiterd`. The names and reasons in the notices then go to that service, in English. Only public `https` addresses are allowed.
 
+## To a log server (syslog)
+
+Companies often collect the logs of all their systems in one place. **Log server (syslog)** next to the alerts, or `whiterctl syslog set logs.example.org --protocol tcp`, sends who did what (the audit log) and what people are told about to such a server, in the format of RFC 5424. The cluster has one setting, and every host sends what it has seen itself. `whiterctl syslog test` sends a line to see whether it arrives.
+
 ## Alert rules
 
 Rules are made under **Settings > Alerts & energy** in the desktop app, or in the settings of the phone. A rule tells you once when the value has been above the limit for the chosen time, and once when it has been below it for as long.

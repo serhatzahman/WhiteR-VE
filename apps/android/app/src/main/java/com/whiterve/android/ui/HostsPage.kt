@@ -39,10 +39,12 @@ fun HostsPage(model: AppModel, session: Session, onBack: () -> Unit) = Refreshed
     item(key = "energy") { EnergyCard(session) }
     if (hosts.size > 1) item(key = "choice") { HostChoice(session) }
     if (session.isAdmin) {
+        item(key = "checkup") { CheckupCard(session) }
         item(key = "version") { VersionCard(model, session) }
         item(key = "battery") { BatteryCard(model, session) }
     }
     item(key = "disks") { DisksCard(session) }
+    if (session.isAdmin) item(key = "pool disks") { PoolDisksCard(model, session) }
 }
 
 @Composable

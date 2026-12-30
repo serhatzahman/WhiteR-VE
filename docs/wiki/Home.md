@@ -16,7 +16,9 @@ WhiteR VE runs virtual machines, containers, and Compose stacks on your own Linu
 | [Shared folders](Shared-Folders.md) | Network drives for Windows and others, and the same folders in applications |
 | [Networks](Networks.md) | Bridges, VLAN, VXLAN, DHCP and DNS, firewall, WireGuard, Tailscale, reverse proxy |
 | [Cluster](Cluster.md) | Several hosts, live migration, high availability, energy, updates, off-site copies |
-| [Backups](Backups.md) | Repositories, plans, instant and tested restores |
+| [Backups](Backups.md) | Repositories, plans, instant and tested restores, protection score |
+| [Backups of your computers](Computer-Backups.md) | The files of laptops and desktops on the host |
+| [Looking after a host](Looking-After-a-Host.md) | Checkup, mirroring and replacing disks, recycle bin, limits, bonded network cards |
 | [Snapshots and graphs](Snapshots-and-Graphs.md) | Going back to an earlier state, and what was used in the past |
 | [Notifications](Notifications.md) | Hearing about problems, on the phone too |
 | [Power failures](Power-Failures.md) | Shutting down cleanly before the battery of the UPS is empty |

@@ -304,6 +304,7 @@ fn clone_of(
         container: container.map(|config| req.container(config)),
         stack: stack.map(|config| req.stack(state, config)).transpose()?,
         network_policy: source.network_policy.for_clone(),
+        cpu_control: Default::default(),
         migration: None,
         labels: source.labels.clone(),
         revision: 0,

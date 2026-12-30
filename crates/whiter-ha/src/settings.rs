@@ -237,6 +237,28 @@ pub struct WorkloadPolicy {
     /// Whether it was last started rather than stopped by someone.
     #[serde(default)]
     pub wanted: bool,
+    /// Place in the row of workloads that start after the host has. Lower numbers start earlier,
+    /// and those without a number, which is 0, start last.
+    #[serde(default)]
+    pub start_order: u16,
+    /// How long the host waits after starting this one before it starts the next.
+    #[serde(default)]
+    pub start_delay_secs: u32,
+}
+
+impl WorkloadPolicy {
+    /// The longest wait that [`Self::start_delay_secs`] can ask for.
+    pub const MAX_START_DELAY_SECS: u32 = MAX_DELAY_SECS;
+
+    /// Sorts the workloads into the order in which a host starts them by itself.
+    pub fn start_key(&self) -> (std::cmp::Reverse<Priority>, bool, u16, u32) {
+        (
+            std::cmp::Reverse(self.priority),
+            self.start_order == 0,
+            self.start_order,
+            self.vmid,
+        )
+    }
 }
 
 impl Record for WorkloadPolicy {

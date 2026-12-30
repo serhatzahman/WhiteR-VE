@@ -5,7 +5,7 @@ use iced::{Alignment, Border, Length, Padding};
 use whiter_client::{ApiRequest, Method};
 use whiter_core::{AccentColor, SecretKind, ThemeMode};
 
-use super::{access, hosts};
+use super::{access, hosts, upkeep};
 use crate::app::{App, Message, Preference};
 use crate::data::{BootEnvironment, CatalogItem, LibraryItem, Topic};
 use crate::dialogs::Dialog;
@@ -571,20 +571,15 @@ fn view_hosts(app: &App) -> View<'_> {
     let backup = ui.secondary(Icon::Download, say!(ui, "download"), backup);
     let note = ui.body(say!(ui, "config-backup-about"));
     let config = ui.section(say!(ui, "config-backup"), backup, note);
+    let left = column![upkeep::view_checkup(app), disks, pools].spacing(GAP);
+    let mut right = column![upkeep::view_pool_disks(app), hosts::view_update(app)].spacing(GAP);
+    right = right.extend(upkeep::view_rolling(app));
+    right = right.extend([hosts::view_ups(app), environments.into(), config.into()]);
     column![
         view_host_choice(app),
         row![
-            column![disks, pools]
-                .spacing(GAP)
-                .width(Length::FillPortion(1)),
-            column![
-                hosts::view_update(app),
-                hosts::view_ups(app),
-                environments,
-                config
-            ]
-            .spacing(GAP)
-            .width(Length::FillPortion(1)),
+            left.width(Length::FillPortion(1)),
+            right.width(Length::FillPortion(1)),
         ]
         .spacing(GAP),
     ]

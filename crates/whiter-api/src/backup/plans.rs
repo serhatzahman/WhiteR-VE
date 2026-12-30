@@ -14,6 +14,8 @@ use whiter_backup::{Point, Shelf, copy_point, validate_name};
 use whiter_core::{CoreResult, NoticeKind, Progress, Record, Records, Workload};
 use whiter_ha::Calendar;
 
+use super::BackupRepository;
+use super::protection::{Copy, Known};
 use super::recovery::{TestResult, TestSettings};
 use crate::AppState;
 use crate::audit::AuditScope;
@@ -160,6 +162,54 @@ impl BackupPlan {
         let after = last.map_or(self.since, |last| last.max(self.since));
         Calendar::parse(&self.settings.calendar, &self.settings.timezone)
             .is_ok_and(|calendar| calendar.is_due(after, now))
+    }
+}
+
+impl AppState {
+    /// Whether anything is backed up on a schedule.
+    pub(crate) fn has_backup_plan(&self) -> CoreResult<bool> {
+        let plans: Vec<BackupPlan> = self.store.records()?;
+        Ok(plans.iter().any(|plan| plan.settings.enabled))
+    }
+
+    /// What the plans do for a workload: where its backups are, and whether they work.
+    pub(super) fn planned_backups(&self, workload: &Workload) -> CoreResult<Known> {
+        let plans: Vec<BackupPlan> = self.store.records()?;
+        let mut known = Known::default();
+        for plan in plans {
+            let settings = &plan.settings;
+            if !settings.enabled || !settings.select.has(workload) {
+                continue;
+            }
+            let key = state_key(&plan.name, &workload.id.to_string());
+            let Some(state) = self.store.record::<PlanState>(&key)? else {
+                continue;
+            };
+            known.has_failed |= state.last_error.is_some();
+            let is_tested = |test: &TestResult| test.failure().is_none();
+            known.is_tested |= state.last_test.as_ref().is_some_and(is_tested);
+            let Some(made_utc) = state.last_success else {
+                continue;
+            };
+            let copied = settings
+                .copy_to
+                .as_ref()
+                .filter(|_| state.copy_error.is_none());
+            for name in std::iter::once(&settings.repository).chain(copied) {
+                // Its plan is of no use any more, which the list of plans shows.
+                let Some(repository) = self.store.record::<BackupRepository>(name)? else {
+                    continue;
+                };
+                known.copies.push(Copy {
+                    at: repository.name.clone(),
+                    place: repository.place_from(&workload.node),
+                    plan: Some(plan.name.clone()),
+                    made_utc,
+                    locked: repository.is_locked(),
+                });
+            }
+        }
+        Ok(known)
     }
 }
 

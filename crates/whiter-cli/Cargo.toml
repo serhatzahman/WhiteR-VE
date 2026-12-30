@@ -16,9 +16,13 @@ whiter-iac = { path = "../whiter-iac" }
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
+futures-util.workspace = true
+hex.workspace = true
 rpassword.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
 

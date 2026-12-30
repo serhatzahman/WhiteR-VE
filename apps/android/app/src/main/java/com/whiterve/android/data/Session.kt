@@ -10,15 +10,19 @@ import com.whiterve.android.bridge.AccessToken
 import com.whiterve.android.bridge.AlertItem
 import com.whiterve.android.bridge.Approval
 import com.whiterve.android.bridge.BackupRepository
+import com.whiterve.android.bridge.BackupShield
 import com.whiterve.android.bridge.Battery
 import com.whiterve.android.bridge.BridgeException
 import com.whiterve.android.bridge.Change
 import com.whiterve.android.bridge.Cluster
 import com.whiterve.android.bridge.ClusterState
 import com.whiterve.android.bridge.ConnectedAccount
+import com.whiterve.android.bridge.DeletedItem
+import com.whiterve.android.bridge.DiskPool
 import com.whiterve.android.bridge.DriveAccount
 import com.whiterve.android.bridge.Health
 import com.whiterve.android.bridge.Host
+import com.whiterve.android.bridge.HostCheck
 import com.whiterve.android.bridge.Mail
 import com.whiterve.android.bridge.NetworkItem
 import com.whiterve.android.bridge.Pool
@@ -81,17 +85,18 @@ class Part<T : Any> {
 
 enum class Topic {
     STATE, WORKLOADS, APPROVALS, TASKS, POOLS, HEALTH, ENERGY, TAILNET, TUNNELS, NETWORKS, PUBLICATIONS, TOKENS, REPOSITORIES,
-    RECOVERIES, ALERTS, APPS, INSTALLED, APP_UPDATES, USERS, PROVIDER, CONNECTED, FOLDERS, DRIVE_ACCOUNTS, MAIL, BATTERY, VERSION;
+    RECOVERIES, ALERTS, APPS, INSTALLED, APP_UPDATES, USERS, PROVIDER, CONNECTED, FOLDERS, DRIVE_ACCOUNTS, MAIL, BATTERY, VERSION,
+    CHECKUP, DISK_POOLS, DELETED, SHIELD;
 
     companion object {
         val OVERVIEW = setOf(STATE, WORKLOADS, APPROVALS, TASKS, POOLS)
         val NETWORK = setOf(TAILNET, TUNNELS, NETWORKS)
         val MAP = NETWORK + setOf(STATE, WORKLOADS, PUBLICATIONS, HEALTH)
-        val BACKUPS = setOf(REPOSITORIES, RECOVERIES, WORKLOADS)
+        val BACKUPS = setOf(REPOSITORIES, RECOVERIES, WORKLOADS, DELETED, SHIELD)
         val HOSTS = setOf(STATE, WORKLOADS, HEALTH, ENERGY)
 
         /** What is different on every host. */
-        val HOST = setOf(HEALTH, BATTERY, VERSION)
+        val HOST = setOf(HEALTH, BATTERY, VERSION, CHECKUP, DISK_POOLS)
     }
 }
 
@@ -134,6 +139,10 @@ class Session(
     val mail = Part<Mail>()
     val battery = Part<Battery>()
     val version = Part<ServerVersion>()
+    val check = Part<HostCheck>()
+    val diskPools = Part<List<DiskPool>>()
+    val deleted = Part<List<DeletedItem>>()
+    val shield = Part<BackupShield>()
 
     /** The host that someone looks at, or `null` for the one that is connected. */
     var host by mutableStateOf<String?>(null)
@@ -142,7 +151,7 @@ class Session(
     suspend fun lookAt(other: String) {
         host = other
         // What was known is about another one.
-        listOf(health, battery, version).forEach(Part<*>::forget)
+        listOf(health, battery, version, check, diskPools).forEach(Part<*>::forget)
         refresh(Topic.HOST)
     }
 
@@ -234,6 +243,10 @@ class Session(
         Topic.MAIL -> mail.load { mail() }
         Topic.BATTERY -> battery.load { battery(host) }
         Topic.VERSION -> version.load { version(host) }
+        Topic.CHECKUP -> check.load { hostCheck(host) }
+        Topic.DISK_POOLS -> diskPools.load { diskPools(host) }
+        Topic.DELETED -> deleted.load { deleted() }
+        Topic.SHIELD -> shield.load { backupShield() }
     }
 
     private suspend fun <T : Any> Part<T>.load(ask: suspend Cluster.() -> T) {

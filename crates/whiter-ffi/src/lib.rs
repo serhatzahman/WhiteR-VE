@@ -5,6 +5,7 @@
 
 mod actions;
 mod browser;
+mod care;
 mod cluster;
 mod keys;
 mod live;
@@ -19,6 +20,10 @@ use whiter_console::ConsoleError;
 
 pub use crate::actions::{Action, ActionWatcher, NewWorkload, WorkloadSource};
 pub use crate::browser::{BrowserLogin, begin_browser_login};
+pub use crate::care::{
+    BackupShield, CheckFinding, DeletedItem, DiskPool, Exposed, HostCheck, PoolCheck, PoolMember,
+    Severity, Shield,
+};
 pub use crate::cluster::{
     Cluster, Login, Profile, TunnelAccess, check_tunnel, log_in, parse_addresses, resume,
 };

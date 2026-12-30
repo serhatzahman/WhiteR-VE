@@ -30,7 +30,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["WhiteR VE Team"]
@@ -79,6 +79,7 @@ ironrdp-session = "0.15"
 ironrdp-tokio = "0.14"
 jsonwebtoken = "9.3"
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "tokio", "windows-native"] }
+ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "ring", "smtp-transport", "tokio1-rustls", "webpki-roots"] }
 md-5 = "0.10"
 openraft = { version = "0.9.26", features = ["serde", "storage-v2"] }

@@ -114,6 +114,8 @@ pub struct AddArgs {
 pub enum BackupCommand {
     /// Show the repositories.
     Repositories,
+    /// Show how well each workload is protected by its backups.
+    Protection,
     /// Add a repository, or change the settings of a known one.
     Add(Box<AddArgs>),
     /// Show the backups in a repository.
@@ -342,6 +344,7 @@ async fn add(session: &Session, args: AddArgs) -> Result<()> {
 pub async fn run(session: &Session, command: BackupCommand) -> Result<()> {
     let format = session.format;
     match command {
+        BackupCommand::Protection => crate::care::protection(session).await,
         BackupCommand::Repositories => {
             let request = ApiRequest::get(&["backup", "repositories"]);
             let columns = [

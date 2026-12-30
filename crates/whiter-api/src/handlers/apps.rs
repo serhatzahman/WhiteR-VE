@@ -354,6 +354,7 @@ pub(crate) async fn install(
             },
         }),
         network_policy: NetworkPolicy::default(),
+        cpu_control: Default::default(),
         migration: None,
         labels: Default::default(),
         revision: 0,

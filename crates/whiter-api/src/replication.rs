@@ -119,7 +119,7 @@ impl ReplicationJob {
 }
 
 impl AppState {
-    fn require_replicas(&self) -> Result<Arc<PointStore>, ApiError> {
+    pub(crate) fn require_replicas(&self) -> Result<Arc<PointStore>, ApiError> {
         self.replicas.clone().ok_or_else(|| {
             ApiError::Unsupported("this host does not keep copies of other sites".to_owned())
         })
@@ -128,6 +128,20 @@ impl AppState {
     pub(crate) fn forget_replication(&self, workload: Uuid) -> CoreResult<()> {
         let key = workload.to_string();
         self.store.delete_record::<ReplicationJob>(&key).map(|_| ())
+    }
+
+    /// The site that gets copies of a workload, and when the last one arrived there.
+    pub(crate) fn replicated_to(
+        &self,
+        workload: Uuid,
+    ) -> CoreResult<Option<(String, DateTime<Utc>)>> {
+        let job: Option<ReplicationJob> = self.store.record(&workload.to_string())?;
+        let Some(job) = job.filter(|job| job.enabled) else {
+            return Ok(None);
+        };
+        let last = job.last_success_utc.as_deref();
+        let last = last.and_then(|last| DateTime::parse_from_rfc3339(last).ok());
+        Ok(last.map(|last| (job.site, last.with_timezone(&Utc))))
     }
 }
 

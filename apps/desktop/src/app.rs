@@ -71,7 +71,15 @@ impl Page {
             Self::Workload => &[Topic::Networks],
             Self::Topology => &[Topic::Networks, Topic::Routes, Topic::Health],
             Self::Consoles => &[],
-            Self::Backup => &[Topic::Repositories, Topic::Plans, Topic::Recoveries],
+            Self::Backup => &[
+                Topic::Repositories,
+                Topic::Plans,
+                Topic::Recoveries,
+                Topic::Protection,
+                Topic::Computers,
+                Topic::Deleted,
+                Topic::RecoveryPlans,
+            ],
             Self::Network => &[
                 Topic::Networks,
                 Topic::Routes,
@@ -98,6 +106,11 @@ impl Page {
                 Topic::Mail,
                 Topic::Update,
                 Topic::Ups,
+                Topic::Checkup,
+                Topic::HostPools,
+                Topic::WebAccess,
+                Topic::Syslog,
+                Topic::Rolling,
             ],
         }
     }
@@ -590,6 +603,8 @@ impl App {
                     Topic::Tailnet,
                     Topic::Update,
                     Topic::Ups,
+                    Topic::Checkup,
+                    Topic::HostPools,
                 ];
                 return self.load(&of_host);
             }

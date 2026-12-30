@@ -208,6 +208,40 @@ pub struct PciPassthrough {
     pub id: String,
     /// `0000:01:00.0`
     pub address: String,
+    /// Kind of slice, such as `nvidia-63`: the guest gets a part of the device at `address`,
+    /// which stays with the host and can serve other guests too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vgpu: Option<String>,
+}
+
+impl PciPassthrough {
+    /// Name of the slice on the host, which is the same at every start of the workload.
+    pub fn slice_id(&self, workload: Uuid) -> Option<Uuid> {
+        let number = u128::from(disk_number(&self.id)) + 1;
+        self.vgpu
+            .as_ref()
+            .map(|_| Uuid::from_u128(workload.as_u128() ^ number))
+    }
+}
+
+/// Kinds of slices are directory names of the host.
+pub fn validate_vgpu_kind(kind: &str) -> CoreResult<()> {
+    let is_plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
+    ensure(
+        (1..=64).contains(&kind.len()) && kind.bytes().all(is_plain) && !kind.starts_with('.'),
+        "the kind of a shared device has letters, digits, '-', '_', and '.'",
+    )
+}
+
+/// Kind of slice a host device can be shared in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VgpuKind {
+    /// `nvidia-63`
+    pub id: String,
+    /// What the driver calls it, such as `GRID T4-2Q`.
+    pub name: String,
+    /// How many more guests can get one.
+    pub available: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -513,6 +547,9 @@ fn validate_device(device: &VmDevice) -> CoreResult<()> {
         }
         VmDevice::Pci(pci) => {
             validate_pci_address(&pci.address)?;
+            if let Some(kind) = &pci.vgpu {
+                validate_vgpu_kind(kind)?;
+            }
             "pci"
         }
         VmDevice::Usb(_) => "usb",
@@ -919,6 +956,9 @@ pub struct HostPciDevice {
     /// Virtual functions the device supports, `0` without SR-IOV.
     pub sriov_total_vfs: u16,
     pub sriov_active_vfs: u16,
+    /// Slices the device can be shared in. Empty for most devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vgpu_kinds: Vec<VgpuKind>,
 }
 
 #[cfg(test)]
@@ -947,6 +987,7 @@ mod tests {
             container: None,
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 0,
@@ -994,6 +1035,7 @@ mod tests {
             pci_devices: vec![PciPassthrough {
                 id: "pci0".to_owned(),
                 address: "0000:01:00.0".to_owned(),
+                vgpu: None,
             }],
             usb_devices: vec![UsbPassthrough {
                 id: "usb0".to_owned(),
@@ -1021,7 +1063,7 @@ mod tests {
 
     #[test]
     fn untrusted_hardware_fields_are_rejected() {
-        let mutations: [fn(&mut VmConfig); 17] = [
+        let mutations: [fn(&mut VmConfig); 18] = [
             |vm| vm.disks.iter_mut().for_each(|d| d.id = "disk0".to_owned()),
             |vm| {
                 vm.disks
@@ -1071,7 +1113,13 @@ mod tests {
                 vm.pci_devices.push(PciPassthrough {
                     id: "pci1".to_owned(),
                     address: "0000:01:00.0".to_owned(),
+                    vgpu: None,
                 })
+            },
+            |vm| {
+                vm.pci_devices
+                    .iter_mut()
+                    .for_each(|p| p.vgpu = Some("../nvidia".to_owned()))
             },
             |vm| vm.install_iso = Some("/etc/passwd".to_owned()),
             |vm| vm.driver_iso = Some("..iso".to_owned()),

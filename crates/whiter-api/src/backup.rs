@@ -8,6 +8,7 @@ pub(crate) mod config;
 pub(crate) mod place;
 pub(crate) mod plans;
 pub(crate) mod points;
+pub(crate) mod protection;
 pub(crate) mod recovery;
 
 use std::path::{Path as FsPath, PathBuf};

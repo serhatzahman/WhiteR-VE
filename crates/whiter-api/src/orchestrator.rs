@@ -106,7 +106,7 @@ impl Orchestrator {
         lock(&self.moving).iter().copied().collect()
     }
 
-    fn report(&self, about: &str, problem: Option<String>) {
+    pub(crate) fn report(&self, about: &str, problem: Option<String>) {
         let mut problems = lock(&self.problems);
         match problem {
             Some(problem) => {
@@ -198,7 +198,7 @@ fn encode<T: Serialize>(value: &T) -> Result<Value, ApiError> {
 
 /// Carrying things out.
 impl AppState {
-    fn orchestrator(&self) -> &Orchestrator {
+    pub(crate) fn orchestrator(&self) -> &Orchestrator {
         &self.runtime.orchestrator
     }
 
@@ -484,6 +484,7 @@ impl AppState {
         log("failover", self.fail_over(&views).await);
         log("hosts", self.look_after_hosts(&views).await);
         log("calendar", self.run_calendar());
+        log("update", self.roll_update(&views).await);
         let is_due = {
             let mut last = lock(&self.orchestrator().last_balance);
             let is_due = last.is_none_or(|last| last.elapsed() > BALANCE_INTERVAL);
@@ -701,7 +702,7 @@ impl AppState {
     }
 
     /// Goes on with moving workloads away. Returns whether nothing has to be moved any more.
-    fn empty_host(&self, node: &str, reason: MoveReason) -> Result<bool, ApiError> {
+    pub(crate) fn empty_host(&self, node: &str, reason: MoveReason) -> Result<bool, ApiError> {
         let mut placement = self.placement()?;
         let is_running = |vmid: u32, placement: &whiter_ha::Placement| {
             placement.guest(vmid).is_some_and(|guest| guest.running)
@@ -1065,7 +1066,7 @@ impl AppState {
         }
         let mut policies: Vec<WorkloadPolicy> = self.store.records()?;
         policies.retain(|policy| policy.autostart && policy.wanted && !policy.high_availability);
-        policies.sort_by_key(|policy| (std::cmp::Reverse(policy.priority), policy.vmid));
+        policies.sort_by_key(WorkloadPolicy::start_key);
         for policy in policies {
             let workload = self.store.get_workload(policy.vmid)?;
             let is_down = workload.is_some_and(|workload| {
@@ -1075,6 +1076,11 @@ impl AppState {
             });
             if is_down {
                 self.start_by_itself(policy.vmid, "autostart").await;
+                // What starts next may need this one, a database for example.
+                let wait = policy
+                    .start_delay_secs
+                    .min(WorkloadPolicy::MAX_START_DELAY_SECS);
+                tokio::time::sleep(Duration::from_secs(u64::from(wait))).await;
             }
         }
         Ok(())
@@ -1088,6 +1094,12 @@ impl AppState {
             let (vmid, id) = line.split_once(' ')?;
             Some((vmid.parse::<u32>().ok()?, id.parse::<Uuid>().ok()?))
         });
+        let policies: Vec<WorkloadPolicy> = self.store.records()?;
+        let policy_of = |id: Uuid| policies.iter().find(|policy| policy.workload == id);
+        let mut stopped: Vec<(u32, Uuid)> = stopped.collect();
+        // Those that nobody has given a place start last.
+        stopped.sort_by_key(|(vmid, id)| (policy_of(*id).map(WorkloadPolicy::start_key), *vmid));
+        stopped.sort_by_key(|(_, id)| policy_of(*id).is_none());
         for (vmid, id) in stopped {
             let workload = self.store.get_workload(vmid)?;
             let is_down = workload.is_some_and(|workload| {
@@ -1098,6 +1110,9 @@ impl AppState {
             if is_down {
                 self.start_by_itself(vmid, "ran before the host was shut down")
                     .await;
+                let wait = policy_of(id).map_or(0, |policy| policy.start_delay_secs);
+                let wait = wait.min(WorkloadPolicy::MAX_START_DELAY_SECS);
+                tokio::time::sleep(Duration::from_secs(u64::from(wait))).await;
             }
         }
         Ok(())

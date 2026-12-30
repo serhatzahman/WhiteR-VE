@@ -6,6 +6,7 @@ use whiter_client::SsoLink;
 use whiter_core::UserPublicView;
 
 use super::settings::{add, list, nothing, trash};
+use super::upkeep;
 use crate::app::{App, Message};
 use crate::dialogs::{Dialog, people};
 use crate::icons::Icon;
@@ -15,8 +16,9 @@ use crate::ui::{GAP, Kind, Tone, Ui, View};
 pub fn view(app: &App) -> View<'_> {
     let (own, projects) = (view_own(app), view_projects(app));
     let (left, right) = if app.is_admin() {
-        let left = vec![view_users(app), projects];
-        (half(left), half(vec![own, view_sso(app)]))
+        let left = vec![view_users(app), projects, upkeep::view_syslog(app)];
+        let right = vec![own, view_sso(app), upkeep::view_web_access(app)];
+        (half(left), half(right))
     } else {
         (half(vec![projects]), half(vec![own]))
     };

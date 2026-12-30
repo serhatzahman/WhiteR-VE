@@ -54,6 +54,18 @@ Birlikte çalışan makineler, belirlenen sırayla açılıp ters sırayla kapan
 
 ZFS ve `systemd-boot` kullanan sunucularda güncelleme, sistemin bir kopyasına kurulur ve bir kez denenir. Her şey çalışıyorsa kalıcı olur, çalışmıyorsa sunucu on dakika sonra eski sisteme döner. Sunucu profilleri, sunucuların nasıl ayarlanması gerektiğini saklar ve farkları gösterir.
 
+## Bütün sunucuları güncelleme
+
+Web arayüzünde **Ayarlar > Sunucu > Tüm sunucuları güncelle** veya `whiterctl update-all start`, yeni sürümü sunuculara birer birer kurar. Sıradaki sunucu, önceki yeni sürümle yeniden çalışmaya başladıktan sonra başlar; küme adına karar veren sunucu en sona kalır. Sunucu güncellenirken iş yükleri çalışmaya devam eder. **Önce konukları başka sunucuya taşı** seçilirse her sunucu önce bakıma alınıp boşaltılır; bu daha yavaştır ve öbür sunucularda yer gerektirir.
+
+```bash
+whiterctl update-all status            # hangi sunucuda hangi sürüm var, güncelleme nerede
+whiterctl update-all start --no-empty  # en yeni sürüm, iş yükleri taşınmadan
+whiterctl update-all stop              # sıradaki sunucuya geçme
+```
+
+Bir sunucu güncellenemezse öbürlerine dokunulmaz; plan, bir yönetici yeniden başlatana veya kaldırana kadar bekler.
+
 ## Başka yerdeki kopyalar
 
 Bir sunucu veya küme, aynı kümede olmayan başka bir yere düzenli kopya gönderebilir.
@@ -64,6 +76,20 @@ Bir sunucu veya küme, aynı kümede olmayan başka bir yere düzenli kopya gön
 4. İlk yer kaybolursa kopya, alan tarafta durdurulmuş bir makineye dönüştürülür.
 
 Yalnızca yeni bloklar gönderilir ve alan tarafta şifrelenir. `protect_days`, gönderen taraf ele geçirilse bile kopyaların silinmesini engeller. API çağrıları [İngilizce sayfada](Cluster.md#copies-at-another-site) yazılıdır.
+
+## Felaket planları
+
+Kopya alan sunucuda plan şunu söyler: Öbür yer kaybolursa hangi kopyalar iş yüküne dönüşecek, hangi sırayla başlayacak ve her birinden sonra ne kadar beklenecek. Web arayüzünde **Yedekleme > Felaket planları** altındadır.
+
+```bash
+whiterctl recovery copies                                      # buradaki kopyalar
+whiterctl recovery add ofis --copy db=60 --copy web --copy mail
+whiterctl recovery try ofis                                    # istediğiniz zaman deneyin
+whiterctl recovery clean-up ofis                               # denemenin oluşturduklarını sil
+whiterctl recovery run ofis                                    # gerçek kurtarma
+```
+
+Deneme, kendi adı ve kimliği olan kopyalar oluşturur ve bunlar kimseye ulaşamaz: Sanal makinelerin ağ kartları hiçbir yere bağlı değildir, konteynerlerin ağ kartı yoktur, stack'ler kapalı kalır. `--test-bridge` verilirse denemenin iş yükleri yalnızca o köprü üzerinden birbirine ulaşır; köprünün dışarıya çıkışı olmamalıdır.
 
 ## Bilinmesi gereken sınırlar
 

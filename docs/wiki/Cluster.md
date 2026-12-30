@@ -83,6 +83,18 @@ enabled = ["chrony.service"]
 "vm.swappiness" = "10"
 ```
 
+## Updating all hosts
+
+**Settings > Server > Update all hosts** in the web interface, or `whiterctl update-all start`, installs a new version on one host after the other. The next host starts only after the one before runs the new version again, and the host that decides for the cluster comes last. Workloads keep running while a host is updated. With **Move the guests away first** each host is put into maintenance and emptied before, which is slower and needs room on the other hosts.
+
+```bash
+whiterctl update-all status            # which host runs which version, and how far it is
+whiterctl update-all start --no-empty  # the newest version, without moving workloads
+whiterctl update-all stop              # do not go on to the next host
+```
+
+If a host fails, the others are left alone, and the plan waits until an administrator starts it again or removes it.
+
 ## Copies at another site
 
 A host or cluster can send copies of its workloads to another one without being in the same cluster.
@@ -95,6 +107,20 @@ A host or cluster can send copies of its workloads to another one without being 
 - All disks are copied as they were at one moment. The guest agent freezes the file systems for it.
 - Only blocks that are new to the site are sent. They are encrypted there with a key of the receiving host. Without its data directory and its vault passphrase, the copies cannot be read.
 - `protect_days` keeps copies even if the sending side is taken over by an attacker, because it cannot delete them.
+
+## Plans for a disaster
+
+On a host that receives copies, a plan says which copies become workloads when the other site is lost, in which order they start, and how long each one gets before the next one follows. The web interface has them under **Backup > Disaster plans**.
+
+```bash
+whiterctl recovery copies                                      # the copies that are here
+whiterctl recovery add office --copy db=60 --copy web --copy mail
+whiterctl recovery try office                                  # try it out, at any time
+whiterctl recovery clean-up office                             # remove what the test has made
+whiterctl recovery run office                                  # the real thing
+```
+
+A test makes copies with a name and an identity of their own, which reach nobody: network cards of VMs lead nowhere, containers have none, and stacks stay stopped. With `--test-bridge`, the workloads of a test reach each other through that bridge and nothing else, if the bridge has no way out.
 
 ## Limits to know
 

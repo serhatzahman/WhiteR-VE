@@ -124,6 +124,11 @@ impl AppState {
         self.store.record(&self.node)
     }
 
+    /// Whether this host watches a battery.
+    pub(crate) fn has_ups(&self) -> CoreResult<bool> {
+        Ok(self.ups_settings()?.is_some())
+    }
+
     /// Looks at the battery of this host, and ends everything if it does not last much longer.
     /// Call this regularly.
     pub async fn watch_power(&self, now: Instant) -> CoreResult<()> {

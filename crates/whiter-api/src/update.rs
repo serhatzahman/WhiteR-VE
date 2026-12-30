@@ -40,7 +40,7 @@ const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
 
 type Version = (u32, u32, u32);
 
-fn parse_version(text: &str) -> Option<Version> {
+pub(crate) fn parse_version(text: &str) -> Option<Version> {
     let mut parts = text.trim_start_matches('v').split('.');
     let mut next = || {
         let part = parts.next()?;
@@ -156,6 +156,12 @@ impl Updates {
         })
     }
 
+    /// The newer version that was found when this host last looked.
+    pub(crate) fn newer(&self) -> Option<String> {
+        let found = self.found();
+        found.latest.as_ref().map(|release| release.version.clone())
+    }
+
     fn found(&self) -> MutexGuard<'_, Found> {
         // No critical section leaves the data half-updated, so poisoning carries no meaning.
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
@@ -174,6 +180,11 @@ impl Updates {
             }
         }
         Ok(content)
+    }
+
+    /// Asks for the version of the newest release, like [`Self::check`].
+    pub(crate) async fn newest_version(&self) -> CoreResult<Option<String>> {
+        Ok(self.check().await?.map(|release| release.version))
     }
 
     /// Asks for the newest release, which is `None` if there is nothing newer than this one.

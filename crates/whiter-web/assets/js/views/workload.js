@@ -9,7 +9,7 @@ import { t } from '../i18n.js';
 import { editLabels, tagsOf } from '../many.js';
 import { data, liveOf, need, usage, workload } from '../store.js';
 import { askGuarded } from '../work.js';
-import { addressesOf, canStart, clone, cpuShare, disksOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, snapshot, start, stop } from '../workload.js';
+import { addressesOf, canStart, clone, cpuShare, describeCpu, devicesOf, disksOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, snapshot, start, stop } from '../workload.js';
 import { restore } from './backup.js';
 import { buildConsole } from './console.js';
 import firewall from './firewall.js';
@@ -125,9 +125,12 @@ function buildSummary() {
           policy && [t('autostart'), yes(policy.autostart)],
           policy && [t('high-availability'), yes(policy.high_availability)],
           policy && [t('priority'), t(`priority-${policy.priority}`)],
+          policy?.autostart && (policy.start_order > 0 || policy.start_delay_secs > 0) && [t('start-order'), t('start-order-value', { order: policy.start_order, wait: policy.start_delay_secs })],
+          one.cpu_control && describeCpu(one.cpu_control) && [t('cpu-control'), describeCpu(one.cpu_control)],
           one.vm && [t('vtpm'), yes(one.shielded_vtpm)],
           [t('web-last-backup'), backups ? (backup ? `${time(backup.point.taken_utc)}, ${backup.repository}` : t('none')) : t('loading')],
         ]),
+        devicesOf(one).length > 0 && group(t('devices'), devicesOf(one).map(([id, about]) => [id, about, 'mono'])),
         h('h3', null, t('labels')),
         tagsOf(one).length > 0 && h('div', { class: 'tags' }, tagsOf(one).map((name) => h('span', { class: 'tag' }, name))),
         one.labels?.notes && h('p', { class: 'notes' }, one.labels.notes),

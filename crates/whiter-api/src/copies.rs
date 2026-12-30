@@ -8,7 +8,7 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use tracing::{debug, warn};
 use uuid::Uuid;
-use whiter_backup::{ChunkSink, Earlier, Point, Shelf, fill_disk, send_disk};
+use whiter_backup::{ChunkSink, Earlier, Point, Reading, Shelf, fill_disk, send_disk};
 use whiter_core::vm::generate_mac;
 use whiter_core::{
     CoreError, CoreResult, ExportMarks, HostFile, MigrationDisk, MigrationOffer, NicNetwork,
@@ -260,7 +260,7 @@ impl AppState {
         let guard = (workload.status != WorkloadStatus::Running).then_some(guard);
         let copied = async {
             let mut images = Vec::new();
-            let (mut read, mut is_complete) = (0, true);
+            let (mut read, mut is_complete) = (Reading::default(), true);
             for disk in &offer.disks {
                 let image = before.iter().flat_map(|point| &point.disks);
                 let image = image.into_iter().find(|image| image.id == disk.id);
@@ -279,9 +279,9 @@ impl AppState {
                     known.map(|(image, changed)| Earlier { image, changed }),
                     progress,
                 );
-                let (image, bytes) = sent.await?;
+                let (image, reading) = sent.await?;
                 images.push(image);
-                read += bytes;
+                read.add(reading);
             }
             Ok::<_, ApiError>((images, read, is_complete))
         };
@@ -302,7 +302,7 @@ impl AppState {
             held?;
             Ok((copied, key?))
         });
-        let ((disks, read_bytes, is_complete), key) = match copied {
+        let ((disks, read, is_complete), key) = match copied {
             Ok(copied) => copied,
             Err(err) => {
                 self.settle_capture((vmid, id), &marks, false).await;
@@ -325,10 +325,15 @@ impl AppState {
             files: offer.files,
             key,
             disks,
+            unusual: read.unusual(),
         };
+        // Without a copy before there was nothing to compare with.
+        if point.unusual.is_some() || read.known > 0 {
+            self.note_copy(&point.workload, point.unusual);
+        }
         Ok(Captured {
             point,
-            read_bytes,
+            read_bytes: read.bytes,
             marks,
         })
     }

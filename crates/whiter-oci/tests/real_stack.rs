@@ -130,6 +130,7 @@ impl Host {
                 },
             }),
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 1,

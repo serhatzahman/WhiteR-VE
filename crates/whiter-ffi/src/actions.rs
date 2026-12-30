@@ -94,7 +94,14 @@ pub enum Action {
     Release {
         vmid: u32,
     },
+    /// Into the recycle bin, from where it can come back for some days.
     Delete {
+        vmid: u32,
+        /// From 1 to 90. Without them, it is gone at once.
+        keep_days: Option<u8>,
+    },
+    /// Removes a workload of the recycle bin for good.
+    Purge {
         vmid: u32,
     },
     BackUp {
@@ -377,9 +384,14 @@ impl Cluster {
                 Call::Guarded(Guarded::isolate(&self.client().workload(vmid).await?))
             }
             Action::Release { vmid } => Call::Plain(on_workload(vmid, Method::POST, "unisolate")),
-            Action::Delete { vmid } => {
-                Call::Guarded(Guarded::delete(&self.client().workload(vmid).await?))
+            Action::Delete { vmid, keep_days } => {
+                let mut guarded = Guarded::delete(&self.client().workload(vmid).await?);
+                if let Some(days) = keep_days {
+                    guarded.request = guarded.request.query("keep_days", days.to_string());
+                }
+                Call::Guarded(guarded)
             }
+            Action::Purge { vmid } => Call::Guarded(self.purge(vmid).await?),
             Action::BackUp {
                 vmid,
                 repository,

@@ -23,7 +23,7 @@ use crate::cluster::done;
 use crate::error::ApiError;
 use crate::handlers::cluster::administer;
 
-const KEY: &str = "mail";
+pub(crate) const KEY: &str = "mail";
 const SECRET: &str = "mail";
 const MAX_RECIPIENTS: usize = 20;
 const MAX_PASSWORD_BYTES: usize = 500;

@@ -15,10 +15,10 @@ The app in `apps/android` manages a cluster from a phone or tablet with Android 
 - Tap a [tag](Containers-and-Stacks.md#tags-and-notes) to see only the workloads that have it. The menu beside it starts, stops, or backs up all of them.
 - A workload has a page of its own with its tags and notes, graphs, [snapshots](Snapshots-and-Graphs.md), backups, and the audit log. New machines and containers are created with **+** at the top.
 - **Apps**: the [app store](Apps.md), and the pages of what is installed.
-- **Backup**: repositories, restore points, and instant recovery.
+- **Backup**: repositories, restore points, and instant recovery, how well the backups protect every workload (the 3-2-1 score), and the recycle bin, from where a deleted workload is brought back or removed for good.
 - **Topology**: one panel for each network, with the hosts below it and their workloads on a line. Tap a workload, a network, or a host to see its path.
 - **Menu > Network**: networks with the addresses they have given out, WireGuard, Tailscale and Headscale, and published services.
-- **Menu > Hosts**: maintenance, disks, energy, the [UPS](Power-Failures.md), and [updates](Installation.md#updates). **Menu > Shared folders**: [network drives](Shared-Folders.md). **Menu > Users**: [who can log in](Users.md). **Menu > MCP and tokens**: access and approvals of AI assistants.
+- **Menu > Hosts**: maintenance, disks, energy, the [UPS](Power-Failures.md), and [updates](Installation.md#updates), the [checkup](Looking-After-a-Host.md) with its score and what is not in order, and the disks of every pool with the check that reads a pool through, now or every month. **Menu > Shared folders**: [network drives](Shared-Folders.md). **Menu > Users**: [who can log in](Users.md). **Menu > MCP and tokens**: access and approvals of AI assistants.
 - **Menu > Settings**: account, clusters, [notifications](Notifications.md#on-the-phone), alert rules, an encrypted copy of the host settings, themes, accent colors, Turkish, and English.
 - A widget for the home screen shows the workloads, the load, and the open approvals.
 - Logins and tunnels are encrypted with a key of the Android Keystore. With **Lock with fingerprint or face** nobody can read the login before that check. Whatever could do harm asks for the fingerprint, face, or screen lock again.
@@ -64,6 +64,8 @@ scripts/package-android.sh                                       # target/packag
 ## Limits to know
 
 - Stacks from a Compose file of your own are created on the desktop or with `whiterctl`. The app operates the ones that exist.
+- A workload that is deleted in the app waits seven days in the recycle bin, unless that is switched off in the question. Another number of days is chosen on the desktop, in the web interface, or with `whiterctl`.
+- A second disk for a pool, a new disk in place of a failed one, the support bundle, start order, processor limits, the log server, disaster plans, backups of computers, and the update of all hosts are on the desktop, in the web interface, or in `whiterctl`.
 - Backup repositories and backup plans are set up on the desktop. So are the vault, the firewall of a workload, changes to the hardware, and the provider for the sign-in with another account.
 - Air-gapped mode is an option of `whiterd` (`--air-gapped`) and cannot be switched from a client.
 - Remote desktop connects from the phone itself, so the phone has to reach the guest, directly or through the tunnel.

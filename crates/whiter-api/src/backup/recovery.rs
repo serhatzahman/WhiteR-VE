@@ -734,6 +734,7 @@ pub(super) mod tests {
             container: None,
             stack: None,
             network_policy: NetworkPolicy::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 0,

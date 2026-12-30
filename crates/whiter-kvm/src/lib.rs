@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod command;
+pub mod cpu;
 pub mod iso;
 pub mod provision;
 pub mod qmp;

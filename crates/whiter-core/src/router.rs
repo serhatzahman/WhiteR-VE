@@ -8,12 +8,12 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::{
-    BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, DiskMoveProgress,
-    DiskMoveStart, ExportMarks, GuestInterface, GuestProvisioning, HostFile, HostPciDevice,
-    HypervisorBackend, HypervisorCapabilities, ImageUpdate, MigrationOffer, PoolBenchmark,
-    Progress, RescueBootSpec, ServiceStatus, SharedLink, StackConfig, StackSecrets, StopMode,
-    StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, VmDevice, Workload,
-    WorkloadKind, WorkloadStatus,
+    BoxedDisk, BoxedStream, CloneSource, ContainerUsage, CoreError, CoreResult, CpuControl,
+    DiskMoveProgress, DiskMoveStart, ExportMarks, GuestInterface, GuestProvisioning, HostFile,
+    HostPciDevice, HypervisorBackend, HypervisorCapabilities, ImageUpdate, MigrationOffer,
+    PoolBenchmark, Progress, RescueBootSpec, ServiceStatus, SharedLink, StackConfig, StackSecrets,
+    StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, VmDevice,
+    Workload, WorkloadKind, WorkloadStatus,
 };
 
 /// Runs virtual machines, system containers, and Compose stacks on one host.
@@ -240,6 +240,7 @@ route! {
     open_terminal(vmid, id: Uuid, request: &TerminalRequest) -> TerminalSession;
     open_display(vmid, id: Uuid) -> TerminalSession;
     set_limits(vmid, id: Uuid, vcpus: u16, memory_mib: u64) -> ();
+    set_cpu_control(vmid, id: Uuid, control: &CpuControl) -> ();
     workload_usage(vmid, id: Uuid) -> ContainerUsage;
     host_files(vmid, id: Uuid) -> Vec<HostFile>;
     offer_migration(vmid, id: Uuid) -> MigrationOffer;
@@ -347,6 +348,8 @@ impl HypervisorBackend for UnavailableBackend {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::{MemorySpec, MemoryUnit, StubHypervisorBackend};
 
@@ -370,6 +373,7 @@ mod tests {
             container: None,
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 0,
@@ -417,5 +421,44 @@ mod tests {
                 .await?;
             Ok(())
         })
+    }
+
+    /// The names of the functions in a piece of source. With `calls`, the lines of `route!`
+    /// count as well.
+    fn names(source: &str, calls: bool) -> BTreeSet<&str> {
+        let found = source.lines().filter_map(|line| {
+            let line = line.trim_start();
+            let line = line.strip_prefix("async ").unwrap_or(line);
+            let rest = match line.strip_prefix("fn ") {
+                Some(rest) => rest,
+                None if calls => line,
+                None => return None,
+            };
+            let (name, _) = rest.split_once('(')?;
+            let is_name = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
+            (!name.is_empty() && name.bytes().all(is_name)).then_some(name)
+        });
+        found.collect()
+    }
+
+    /// A call that is forgotten here answers that the hypervisor cannot do it, and only on real
+    /// hosts, which no test of the API runs on.
+    #[test]
+    fn every_call_of_a_backend_is_passed_on() -> TestResult {
+        let all = include_str!("lib.rs");
+        let (_, backend) = all
+            .split_once("pub trait HypervisorBackend")
+            .ok_or("the trait")?;
+        let (backend, _) = backend.split_once("\n}\n").ok_or("the end of the trait")?;
+        let own = include_str!("router.rs");
+        let (router, _) = own
+            .split_once("pub struct UnavailableBackend")
+            .ok_or("the router")?;
+        let passed_on = names(router, true);
+        let known = names(backend, false);
+        assert!(known.len() > 60, "the trait was not read");
+        let forgotten: Vec<&str> = known.difference(&passed_on).copied().collect();
+        assert_eq!(forgotten, Vec::<&str>::new());
+        Ok(())
     }
 }

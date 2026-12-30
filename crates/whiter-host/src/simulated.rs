@@ -11,11 +11,14 @@ use whiter_ha::{Bmc, WakeOnLan};
 
 use crate::benchmark::NetworkBenchmark;
 use crate::boot::{BootEnvironment, validate_boot_environment_name};
+use crate::care::{DiskPool, PoolDisk, PoolGroup, PoolScan, ScanKind};
 use crate::control::{HostControl, HostHealth, PowerAction, PowerState};
 use crate::media::validate_disk_id;
 use crate::pools::SpareDisk;
 use crate::profile::{Deviation, HostProfile};
+use crate::support::SupportFile;
 use crate::update::Installation;
+use crate::uplink::{BondMode, NetworkCard, Uplink, choose as choose_cards};
 
 struct Inner {
     environments: Vec<BootEnvironment>,
@@ -27,6 +30,8 @@ struct Inner {
     ups: Option<UpsStatus>,
     /// Disks that have become storage pools.
     pooled: HashSet<String>,
+    pools: Vec<DiskPool>,
+    uplink: Uplink,
 }
 
 pub struct SimulatedHost(Mutex<Inner>);
@@ -49,7 +54,24 @@ impl Default for SimulatedHost {
             connected: HashMap::new(),
             ups: None,
             pooled: HashSet::new(),
+            pools: vec![system_pool()],
+            uplink: two_cards(),
         }))
+    }
+}
+
+/// A host with two network cards, of which the first connects the bridge.
+fn two_cards() -> Uplink {
+    let card = |number: u8| NetworkCard {
+        name: format!("enp{number}s0"),
+        mac: format!("52:54:00:00:00:0{number}"),
+        speed_mbps: Some(1000),
+        connected: true,
+        uplink: number == 1,
+    };
+    Uplink {
+        cards: vec![card(1), card(2)],
+        mode: None,
     }
 }
 
@@ -76,6 +98,60 @@ impl SimulatedHost {
     pub fn take_actions(&self) -> Vec<String> {
         std::mem::take(&mut self.inner().actions)
     }
+}
+
+fn pool_disk(device: &str, model: &str, gib: u64) -> PoolDisk {
+    PoolDisk {
+        device: device.to_owned(),
+        state: "ONLINE".to_owned(),
+        read_errors: 0,
+        write_errors: 0,
+        checksum_errors: 0,
+        note: String::new(),
+        model: model.to_owned(),
+        size_bytes: gib << 30,
+    }
+}
+
+fn single_pool(name: &str, disk: PoolDisk, system: bool) -> DiskPool {
+    DiskPool {
+        name: name.to_owned(),
+        state: "ONLINE".to_owned(),
+        problem: String::new(),
+        size_bytes: disk.size_bytes,
+        used_bytes: disk.size_bytes / 8,
+        groups: vec![PoolGroup {
+            name: disk.device.clone(),
+            layout: "disk".to_owned(),
+            role: "data".to_owned(),
+            state: "ONLINE".to_owned(),
+            disks: vec![disk],
+        }],
+        scan: Some(PoolScan {
+            kind: ScanKind::Scrub,
+            running: false,
+            percent: None,
+            errors: Some(0),
+            finished: Some(1_798_000_000),
+        }),
+        data_errors: false,
+        system,
+        monthly_check: true,
+    }
+}
+
+/// The pool that a simulated host starts from: one disk, as after an installation on one.
+fn system_pool() -> DiskPool {
+    let disk = pool_disk(
+        "/dev/disk/by-id/simulated-sda-part2",
+        "Simulated NVMe",
+        1000,
+    );
+    single_pool("rpool", disk, true)
+}
+
+fn no_pool(name: &str) -> CoreError {
+    CoreError::NotFound(format!("this host has no ZFS pool called '{name}'"))
 }
 
 fn missing(name: &str) -> CoreError {
@@ -250,9 +326,149 @@ impl HostControl for SimulatedHost {
                 found.content
             )));
         }
-        self.inner().pooled.insert(found.id);
+        let member = pool_disk(&found.id, &found.model, found.size_bytes >> 30);
+        let mut inner = self.inner();
+        inner.pooled.insert(found.id);
+        inner.pools.push(single_pool(name, member, false));
+        drop(inner);
         self.note(format!("create_disk_pool {name} {disk}"));
         Ok(format!("zfs:{name}/disks"))
+    }
+
+    async fn disk_pools(&self) -> CoreResult<Vec<DiskPool>> {
+        Ok(self.inner().pools.clone())
+    }
+
+    async fn support_files(&self) -> CoreResult<Vec<SupportFile>> {
+        Ok(vec![SupportFile {
+            name: "logs/whiterd.txt".to_owned(),
+            text: "a simulated host has no logs\n".to_owned(),
+        }])
+    }
+
+    async fn uplink(&self) -> CoreResult<Uplink> {
+        Ok(self.inner().uplink.clone())
+    }
+
+    async fn set_uplink(&self, cards: &[String], mode: BondMode) -> CoreResult<()> {
+        let mut inner = self.inner();
+        let macs = choose_cards(&inner.uplink.cards, cards)?;
+        for card in &mut inner.uplink.cards {
+            card.uplink = macs.contains(&card.mac);
+        }
+        inner.uplink.mode = (macs.len() > 1).then_some(mode);
+        inner
+            .actions
+            .push(format!("set_uplink {}", cards.join(" ")));
+        Ok(())
+    }
+
+    async fn attach_pool_disk(
+        &self,
+        pool: &str,
+        beside: Option<&str>,
+        disk: &str,
+        erase: bool,
+    ) -> CoreResult<()> {
+        let spare = self.spare_disks().await?;
+        let found = spare.into_iter().find(|spare| spare.id == disk);
+        let found = found.ok_or_else(|| {
+            CoreError::Validation(format!("{disk} is not a disk that is free on this host"))
+        })?;
+        if !found.content.is_empty() && !erase {
+            return Err(CoreError::Conflict(format!(
+                "the disk is not empty ({}), and using it erases it",
+                found.content
+            )));
+        }
+        let mut inner = self.inner();
+        let known = inner.pools.iter_mut().find(|known| known.name == pool);
+        let known = known.ok_or_else(|| no_pool(pool))?;
+        let group = match beside {
+            Some(device) => known
+                .groups
+                .iter_mut()
+                .find(|group| group.disks.iter().any(|disk| disk.device == device)),
+            None => known.groups.first_mut(),
+        };
+        let group = group.ok_or_else(|| no_pool(pool))?;
+        group
+            .disks
+            .push(pool_disk(&found.id, &found.model, found.size_bytes >> 30));
+        if group.layout == "disk" {
+            group.layout = "mirror".to_owned();
+            group.name = "mirror-0".to_owned();
+        }
+        inner.pooled.insert(found.id);
+        drop(inner);
+        self.note(format!("attach_pool_disk {pool} {disk}"));
+        Ok(())
+    }
+
+    async fn detach_pool_disk(&self, pool: &str, device: &str) -> CoreResult<()> {
+        let mut inner = self.inner();
+        let known = inner.pools.iter_mut().find(|known| known.name == pool);
+        let known = known.ok_or_else(|| no_pool(pool))?;
+        let group = known
+            .groups
+            .iter_mut()
+            .find(|group| group.disks.iter().any(|disk| disk.device == device));
+        let group = group.filter(|group| group.disks.len() > 1).ok_or_else(|| {
+            CoreError::Conflict(format!(
+                "{device} cannot be taken out: only a mirror can lose a disk"
+            ))
+        })?;
+        group.disks.retain(|disk| disk.device != device);
+        if let [only] = group.disks.as_slice() {
+            group.layout = "disk".to_owned();
+            group.name = only.device.clone();
+        }
+        inner.pooled.remove(device);
+        drop(inner);
+        self.note(format!("detach_pool_disk {pool} {device}"));
+        Ok(())
+    }
+
+    async fn replace_pool_disk(
+        &self,
+        pool: &str,
+        device: &str,
+        disk: &str,
+        erase: bool,
+    ) -> CoreResult<()> {
+        self.attach_pool_disk(pool, Some(device), disk, erase)
+            .await?;
+        self.detach_pool_disk(pool, device).await?;
+        self.note(format!("replace_pool_disk {pool} {device} {disk}"));
+        Ok(())
+    }
+
+    async fn scrub_pool(&self, pool: &str, stop: bool) -> CoreResult<()> {
+        let mut inner = self.inner();
+        let known = inner.pools.iter_mut().find(|known| known.name == pool);
+        let known = known.ok_or_else(|| no_pool(pool))?;
+        known.scan = Some(PoolScan {
+            kind: ScanKind::Scrub,
+            running: !stop,
+            percent: (!stop).then_some(12.5),
+            errors: None,
+            finished: None,
+        });
+        drop(inner);
+        self.note(format!(
+            "scrub_pool {pool} {}",
+            if stop { "stop" } else { "start" }
+        ));
+        Ok(())
+    }
+
+    async fn check_pool_monthly(&self, pool: &str, on: bool) -> CoreResult<()> {
+        let mut inner = self.inner();
+        let known = inner.pools.iter_mut().find(|known| known.name == pool);
+        known.ok_or_else(|| no_pool(pool))?.monthly_check = on;
+        drop(inner);
+        self.note(format!("check_pool_monthly {pool} {on}"));
+        Ok(())
     }
 
     async fn restart_service(&self) -> CoreResult<()> {

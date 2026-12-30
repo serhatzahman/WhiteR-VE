@@ -301,6 +301,7 @@ fn workload(vmid: u32, vm: VmConfig) -> Workload {
         container: None,
         stack: None,
         network_policy: Default::default(),
+        cpu_control: Default::default(),
         migration: None,
         labels: Default::default(),
         revision: 1,

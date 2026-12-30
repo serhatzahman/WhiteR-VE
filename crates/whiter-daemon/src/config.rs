@@ -61,7 +61,7 @@ impl FromStr for StoragePool {
 /// Every secret can come from the environment or, preferably, from a file named by the matching
 /// `*_FILE` variable.
 #[derive(Parser)]
-#[command(name = "whiterd")]
+#[command(name = "whiterd", version)]
 pub struct DaemonArgs {
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -209,6 +209,10 @@ pub struct DaemonArgs {
     /// not accept any.
     #[arg(long, env = "WHITER_REPLICA_DIR")]
     pub replica_dir: Option<PathBuf>,
+    /// Backups of the computers of people go to this directory, unless the settings name another
+    /// one. Defaults to <data-dir>/computers.
+    #[arg(long, env = "WHITER_COMPUTER_DIR")]
+    pub computer_dir: Option<PathBuf>,
     /// JSON file with own catalog entries, which are added to the built-in ones.
     #[arg(long, env = "WHITER_CATALOG")]
     pub catalog: Option<PathBuf>,

@@ -435,6 +435,12 @@ pub struct Policy {
     pub autostart: bool,
     pub priority: String,
     pub pinned: bool,
+    /// Lower numbers start first after the host.
+    #[serde(default)]
+    pub start_order: u16,
+    /// How long the next ones wait after this one.
+    #[serde(default)]
+    pub start_delay_secs: u32,
 }
 
 impl Details {

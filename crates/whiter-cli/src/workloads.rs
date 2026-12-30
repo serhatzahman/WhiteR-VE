@@ -52,6 +52,25 @@ pub enum WorkloadsCommand {
     /// Delete a workload with all its disks.
     Delete {
         vmid: u32,
+        /// Keep it in the recycle bin for so many days, from where `whiterctl bin restore`
+        /// brings it back. Without this, it is gone at once.
+        #[arg(long, value_name = "DAYS")]
+        keep_days: Option<u8>,
+        /// Do not ask.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Show or change when a workload starts after its host.
+    Policy(crate::care::PolicyArgs),
+    /// Show or change how much of the processors a workload may use.
+    Cpu(crate::care::CpuArgs),
+    /// Give a card or a USB device of the host to a VM.
+    Attach(crate::care::AttachArgs),
+    /// Take a device away from a workload. A disk loses its content.
+    Detach {
+        vmid: u32,
+        /// Id of the device, as `workloads show` names it.
+        device: String,
         /// Do not ask.
         #[arg(long)]
         yes: bool,
@@ -271,15 +290,46 @@ pub async fn run(session: &Session, command: WorkloadsCommand) -> Result<()> {
             let answer = session.run_guarded(&Guarded::isolate(&workload)).await?;
             format.done(&format!("Workload {vmid} is isolated."), &answer)
         }
-        WorkloadsCommand::Delete { vmid, yes } => {
+        WorkloadsCommand::Delete {
+            vmid,
+            keep_days,
+            yes,
+        } => {
             let workload = session.client.workload(vmid).await?;
             let name = &workload.name;
+            let (question, done) = match keep_days {
+                Some(days) => (
+                    format!("Move workload {vmid} ({name}) to the recycle bin for {days} days?"),
+                    format!("Workload {vmid} ({name}) is in the recycle bin."),
+                ),
+                None => (
+                    format!("Delete workload {vmid} ({name}) with all its data?"),
+                    format!("Workload {vmid} ({name}) is deleted."),
+                ),
+            };
+            confirm(&question, yes)?;
+            let mut guarded = Guarded::delete(&workload);
+            if let Some(days) = keep_days {
+                guarded.request = guarded.request.query("keep_days", days.to_string());
+            }
+            let answer = session.run_guarded(&guarded).await?;
+            format.done(&done, &answer)
+        }
+        WorkloadsCommand::Policy(args) => crate::care::policy(session, &args).await,
+        WorkloadsCommand::Cpu(args) => crate::care::cpu(session, &args).await,
+        WorkloadsCommand::Attach(args) => crate::care::attach(session, args).await,
+        WorkloadsCommand::Detach { vmid, device, yes } => {
+            let workload = session.client.workload(vmid).await?;
             confirm(
-                &format!("Delete workload {vmid} ({name}) with all its data?"),
+                &format!("Take {device} away from workload {vmid}? A disk loses its content."),
                 yes,
             )?;
-            let answer = session.run_guarded(&Guarded::delete(&workload)).await?;
-            format.done(&format!("Workload {vmid} ({name}) is deleted."), &answer)
+            let guarded = Guarded::detach_disk(&workload, &device);
+            let answer = session.run_guarded(&guarded).await?;
+            format.done(
+                &format!("Workload {vmid} has no {device} any more."),
+                &answer,
+            )
         }
         WorkloadsCommand::Migrate {
             vmid,

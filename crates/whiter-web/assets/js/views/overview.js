@@ -1,14 +1,15 @@
 // How the cluster is doing: what it uses, what waits for someone, every host, and every workload.
 
 import { address, go } from '../app.js';
-import { get, session } from '../api.js';
+import { call, get, guardOf, session } from '../api.js';
 import { bars, chart, columns, spark } from '../chart.js';
-import { button, fill, h, icon, menu, meter, options, segments, square, state, sync, tile, tileNote } from '../dom.js';
-import { KINDS, KIND_SYMBOLS, SOON, clock, kindOf, mebibytes, mib, number, ofBytes, percent, status, weekday } from '../format.js';
+import { button, fill, h, icon, menu, meter, options, rowOf, segments, square, state, sync, tile, tileNote } from '../dom.js';
+import { KINDS, KIND_SYMBOLS, SOON, clock, kindOf, mebibytes, mib, number, ofBytes, percent, status, time, weekday } from '../format.js';
 import { t } from '../i18n.js';
 import { editLabels, knownTags, manyActions, tagsOf } from '../many.js';
 import { changed, data, inScope, link, liveOf, need, nodes, scope, usage } from '../store.js';
 import { waiting } from '../waiting.js';
+import { askGuarded, operate } from '../work.js';
 import { addressesOf, canStart, clone, cpuShare, furtherActions, isRunning, isTemplate, memoryShare, start, stop } from '../workload.js';
 
 /** The search is the field at the top of every page. */
@@ -138,6 +139,35 @@ function backupTile() {
     const count = taken.filter((one) => one >= from && one < from + DAY).length;
     return { name: at === NIGHTS - 1 ? t('web-today') : weekday(from), value: count, words: count ? t('web-points', { count }) : t('web-backups-missed'), isShown: at === NIGHTS - 1 || count !== taken.filter((one) => one >= from - DAY && one < from).length };
   })));
+}
+
+/** How well the hosts are set up and kept, which leads to what can be done about it. */
+function checkupLink() {
+  const hosts = (data.checkups ?? []).filter((host) => host.findings);
+  if (!hosts.length) return null;
+  const score = Math.min(...hosts.map((host) => host.score));
+  return h('a', { key: 'checkup', href: address('settings', 'checkup') }, t('checkup-short', { score }));
+}
+
+/** A workload that was deleted and is kept for some days, in case that was a mistake. */
+function binRow(one) {
+  const label = `${one.name} (${KINDS[one.kind]} ${one.vmid})`;
+  const topics = ['deleted', 'workloads', 'pools'];
+  const restore = () => operate(t('bin-restore-of', { name: one.name }), () => call('POST', ['workloads', one.vmid, 'restore-deleted']), { topics });
+  const forGood = () => askGuarded({
+    label: t('job-delete', { name: one.name }),
+    note: t('bin-remove-note'),
+    submit: t('delete'),
+    guard: guardOf({ id: one.workload, project_id: one.project_id }, 'delete'),
+    method: 'DELETE',
+    path: ['workloads', one.vmid],
+    topics,
+  });
+  const element = rowOf(KIND_SYMBOLS[one.kind], label, t('bin-about', { by: one.deleted_by, deleted: time(one.deleted_utc), purge: time(one.purge_utc) }),
+    session.canOperate && button(t('bin-restore'), restore, { symbol: 'archive-restore' }),
+    session.canOperate && button(t('bin-remove'), forGood, { kind: 'btn btn-ghost' }));
+  element.key = String(one.vmid);
+  return element;
 }
 
 // Workloads
@@ -301,6 +331,8 @@ function build() {
   const choice = h('div', { class: 'choice-bar', hidden: true });
   const table = h('div', { class: 'line-list' });
   const empty = h('div', { class: 'empty', hidden: true });
+  const bin = h('div', { class: 'line-list' });
+  const binPart = h('section', { 'aria-label': t('bin'), hidden: true }, h('div', { class: 'section-head' }, h('h2', null, t('bin'))), h('p', { class: 'note' }, t('bin-note')), bin);
   const creation = session.canOperate && h('span', { class: 'only-wide' }, button(t('web-new-workload'), () => go(['create']), { kind: 'btn btn-main', symbol: 'plus' }));
 
   view = {
@@ -309,15 +341,16 @@ function build() {
       tiles, waitPart, hostPart,
       h('section', { class: 'loads-panel', 'aria-label': t('workloads') },
         h('div', { class: 'tools' }, h('h2', null, t('workloads'), count), states, kinds, search, session.canOperate && choose),
-        tags, choice, table, empty)),
+        tags, choice, table, empty),
+      binPart),
     shown() {
       day.at = 0;
       if (!isAsking) hoursAsked.clear();
       kept.of = null;
     },
     update() {
-      need('networks', 'appUpdates', 'approvals', 'repositories');
-      if (session.isAdmin) need('energy');
+      need('networks', 'appUpdates', 'approvals', 'repositories', 'deleted');
+      if (session.isAdmin) need('energy', 'checkups');
       const names = nodes().map((node) => node.name).join();
       if (data.cluster && (day.of !== names || Date.now() - day.at > 5 * MINUTE)) loadDay();
       if (data.repositories && kept.of !== data.repositories.map((one) => one.name).slice(0, 4).join()) loadKept();
@@ -334,7 +367,7 @@ function build() {
         Number.isFinite(watts) && `${t('power')} ${number(watts)} W`,
         link.state === 'connecting' && !data.workloads && t('console-connecting'),
         scope.project && `${t('project')}: ${scope.project}`,
-      ].filter(Boolean).map((words) => h('span', { key: words }, words)));
+      ].filter(Boolean).map((words) => h('span', { key: words }, words)), checkupLink());
 
       // The figures: the last day of the cluster, and where it stands now.
       const online = nodes().filter((node) => node.online !== false);
@@ -353,6 +386,10 @@ function build() {
       hostPart.hidden = !nodes().length;
       hosts.classList.toggle('single', nodes().length === 1);
       sync(hosts, nodes().map((node) => hostCard(node, inScope().filter((one) => one.node === node.name))));
+
+      const inBin = (data.deleted ?? []).filter((one) => !scope.project || one.project_id === scope.project);
+      binPart.hidden = !inBin.length;
+      sync(bin, inBin.map(binRow));
 
       count.textContent = data.workloads ? t('web-workloads-count', { count: inScope().length }) : '';
       if (kinds.value !== filter.kind) kinds.value = filter.kind;

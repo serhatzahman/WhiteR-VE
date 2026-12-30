@@ -8,7 +8,10 @@ mod audit;
 pub mod auth;
 mod backup;
 pub mod cluster;
+mod computers;
 mod copies;
+pub mod directory;
+mod disaster;
 mod duties;
 pub mod error;
 mod handlers;
@@ -20,8 +23,10 @@ mod notices;
 mod orchestrator;
 mod replication;
 pub mod request;
+mod rolling;
 mod runtime;
 mod sso;
+mod syslog;
 mod tasks;
 pub mod telemetry;
 mod terminal;
@@ -58,13 +63,13 @@ use whiter_proxy::Proxy;
 use zeroize::Zeroizing;
 
 use crate::auth::JwtConfig;
-use crate::backup::{config as host_config, place, plans, points, recovery};
+use crate::backup::{config as host_config, place, plans, points, protection, recovery};
 pub use crate::duties::Pace;
 use crate::error::ApiError;
 use crate::handlers::{
-    accounts, apps, automation, cluster as cluster_handlers, containers, guest, hardware, history,
-    host, imports, jit, library, network as network_handlers, proxy, resources, shares, snapshots,
-    tasks as task_handlers, templates, workloads,
+    accounts, apps, automation, checkup, cluster as cluster_handlers, containers, disks, guest,
+    hardware, history, host, imports, jit, library, network as network_handlers, proxy, resources,
+    shares, snapshots, support, tasks as task_handlers, templates, trash, uplink, workloads,
 };
 use crate::metrics::prometheus_metrics;
 pub use crate::network::Flow;
@@ -144,6 +149,11 @@ pub struct AppState {
     /// Set after [`AppState::new`] on hosts that can turn disks into storage pools: the file
     /// that the pools are added to, one `name=location` per line.
     pub added_pools: Option<std::path::PathBuf>,
+    /// Set after [`AppState::new`] on hosts that keep backups of the computers of people: where
+    /// they go unless the settings name another directory.
+    pub computer_dir: Option<PathBuf>,
+    /// Set after [`AppState::new`] by tests. Without it, the directory is asked over LDAP.
+    pub directory: Option<Arc<dyn directory::Directory>>,
     /// Name of this host in the shared state.
     pub node: String,
     /// Set after [`AppState::new`] on members of a cluster, together with `node`.
@@ -208,6 +218,8 @@ impl AppState {
             web_access: None,
             bridges: Vec::new(),
             added_pools: None,
+            directory: None,
+            computer_dir: None,
             node,
             cluster: None,
             metrics_bearer_token: config.metrics_bearer_token.clone(),
@@ -432,6 +444,7 @@ pub fn seed_dev_sample_workload(store: &dyn StateStore) -> Result<(), ApiError> 
         container: None,
         stack: None,
         network_policy: Default::default(),
+        cpu_control: Default::default(),
         migration: None,
         labels: Default::default(),
         revision: 0,
@@ -506,6 +519,11 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/workloads/{vmid}",
             get(workloads::get).delete(workloads::delete),
         )
+        .route("/api/v1/workloads/deleted", get(trash::list))
+        .route(
+            "/api/v1/workloads/{vmid}/restore-deleted",
+            post(trash::restore),
+        )
         .route("/api/v1/workloads/{vmid}/start", post(workloads::start))
         .route("/api/v1/workloads/{vmid}/stop", post(workloads::stop))
         .route("/api/v1/workloads/{vmid}/isolate", post(workloads::isolate))
@@ -576,6 +594,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/workloads/{vmid}/limits",
             put(containers::set_limits),
+        )
+        .route(
+            "/api/v1/workloads/{vmid}/cpu",
+            put(containers::set_cpu_control),
         )
         .route(
             "/api/v1/workloads/{vmid}/services",
@@ -682,6 +704,22 @@ pub fn build_router(state: AppState) -> Router {
             get(mail::get).put(mail::put).delete(mail::delete),
         )
         .route("/api/v1/notices/mail/test", post(mail::test))
+        .route(
+            "/api/v1/cluster/update",
+            get(rolling::get).post(rolling::start).delete(rolling::stop),
+        )
+        .route(
+            "/api/v1/auth/directory",
+            get(directory::get)
+                .put(directory::put)
+                .delete(directory::delete),
+        )
+        .route("/api/v1/auth/directory/test", post(directory::test))
+        .route(
+            "/api/v1/syslog",
+            get(syslog::get).put(syslog::put).delete(syslog::delete),
+        )
+        .route("/api/v1/syslog/test", post(syslog::test))
         .route("/api/v1/web/access", get(web::get).put(web::put))
         .route("/api/v1/jit/requests", get(jit::list).post(jit::create))
         .route("/api/v1/jit/requests/{id}/approve", post(jit::approve))
@@ -692,6 +730,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/ws/ticket", post(create_ws_ticket))
         .route("/metrics", get(prometheus_metrics))
         .merge(replication_routes())
+        .merge(computer_routes())
         .merge(backup_routes())
         .merge(cluster_routes())
         .merge(host_routes())
@@ -787,6 +826,34 @@ fn cluster_routes() -> Router<AppState> {
 }
 
 /// Copies at other sites. Every host answers for the copies it keeps itself.
+/// Backups of the computers of people.
+fn computer_routes() -> Router<AppState> {
+    let chunk = "/api/v1/computers/{name}/chunks/{digest}";
+    let snapshots = "/api/v1/computers/{name}/snapshots";
+    Router::new()
+        .route("/api/v1/computers", get(computers::list))
+        .route(
+            "/api/v1/computers/settings",
+            get(computers::get_settings).put(computers::put_settings),
+        )
+        .route("/api/v1/computers/{name}", delete(computers::delete))
+        .route("/api/v1/computers/{name}/missing", post(computers::missing))
+        .route(
+            chunk,
+            get(computers::chunk)
+                .put(computers::put_chunk)
+                .layer(DefaultBodyLimit::max(CHUNK_BYTES)),
+        )
+        .route(
+            snapshots,
+            post(computers::add_snapshot).layer(DefaultBodyLimit::max(computers::MAX_LIST_BODY)),
+        )
+        .route(
+            "/api/v1/computers/{name}/snapshots/{id}",
+            get(computers::snapshot).delete(computers::delete_snapshot),
+        )
+}
+
 fn replication_routes() -> Router<AppState> {
     /// Enough to list the chunks of 12 TiB.
     const MAX_POINT_BYTES: usize = 256 * 1024 * 1024;
@@ -800,6 +867,19 @@ fn replication_routes() -> Router<AppState> {
         .route(
             "/api/v1/replication/sources/{name}",
             delete(replication::delete_source),
+        )
+        .route(
+            "/api/v1/replication/plans",
+            get(disaster::list).post(disaster::create),
+        )
+        .route(
+            "/api/v1/replication/plans/{id}",
+            put(disaster::put).delete(disaster::delete),
+        )
+        .route("/api/v1/replication/plans/{id}/run", post(disaster::run))
+        .route(
+            "/api/v1/replication/plans/{id}/clean-up",
+            post(disaster::clean_up),
         )
         .route("/api/v1/replication/sites", get(replication::list_sites))
         .route(
@@ -873,6 +953,7 @@ fn backup_routes() -> Router<AppState> {
         .route(&format!("{plan}/run"), post(plans::run_plan))
         .route(&format!("{plan}/status"), get(plans::plan_status))
         .route("/api/v1/backup/recoveries", get(recovery::list))
+        .route("/api/v1/backup/protection", get(protection::get))
         .route("/api/v1/workloads/{vmid}/backup", post(plans::back_up))
         .route("/api/v1/workloads/{vmid}/settle", post(recovery::settle))
         .route("/api/v1/host/config-backup", post(host_config::export))
@@ -883,6 +964,9 @@ fn host_routes() -> Router<AppState> {
     let environment = "/api/v1/host/boot-environments/{name}";
     Router::new()
         .route("/api/v1/host/health", get(host::health))
+        .route("/api/v1/host/checkup", get(checkup::get))
+        .route("/api/v1/host/support-bundle", post(support::create))
+        .route("/api/v1/host/uplink", get(uplink::get).put(uplink::put))
         .route("/api/v1/host/history", get(history::of_host))
         .route("/api/v1/host/folders", get(shares::folders))
         .route(
@@ -908,7 +992,17 @@ fn host_routes() -> Router<AppState> {
         .route("/api/v1/host/benchmarks/disk", post(host::measure_disk))
         .route("/api/v1/host/bridges", get(host::bridges))
         .route("/api/v1/host/disks", get(host::spare_disks))
-        .route("/api/v1/host/pools", post(host::create_pool))
+        .route(
+            "/api/v1/host/pools",
+            get(disks::list).post(host::create_pool),
+        )
+        .route(
+            "/api/v1/host/pools/{name}/disks",
+            post(disks::attach).delete(disks::detach),
+        )
+        .route("/api/v1/host/pools/{name}/replace", post(disks::replace))
+        .route("/api/v1/host/pools/{name}/scrub", post(disks::scrub))
+        .route("/api/v1/host/pools/{name}/check", put(disks::set_check))
         .route(
             "/api/v1/host/benchmarks/network",
             post(host::measure_network),

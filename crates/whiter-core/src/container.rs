@@ -228,6 +228,7 @@ pub enum WorkloadChange {
         vcpus: u16,
         memory: crate::MemorySpec,
     },
+    CpuControl(crate::CpuControl),
     /// A disk has grown.
     DiskSize {
         disk: String,
@@ -314,6 +315,7 @@ impl Workload {
                 self.vcpus = vcpus;
                 self.memory = memory;
             }
+            WorkloadChange::CpuControl(control) => self.cpu_control = control,
             WorkloadChange::DiskSize { disk, size_gib } => {
                 if let Some(size) = self.disk_size_mut(&disk) {
                     *size = size_gib;
@@ -574,6 +576,7 @@ mod tests {
             }),
             stack: None,
             network_policy: Default::default(),
+            cpu_control: Default::default(),
             migration: None,
             labels: Default::default(),
             revision: 0,

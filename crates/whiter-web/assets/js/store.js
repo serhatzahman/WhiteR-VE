@@ -11,6 +11,15 @@ async function ofHosts(path) {
   return Promise.all(names.map((node) => ask(node).catch((error) => ({ node, problem: error.message }))));
 }
 
+/** The same for answers that are lists. Every entry says which host it is from. */
+async function listsOfHosts(path) {
+  await running.get('cluster');
+  const names = nodes().filter((node) => node.online !== false).map((node) => node.name);
+  // Before the cluster is known, the host that serves this page answers for itself.
+  const found = await Promise.all((names.length ? names : [undefined]).map((node) => get(path, {}, node).then((entries) => entries.map((entry) => ({ ...entry, node })))));
+  return found.flat();
+}
+
 const LOADERS = {
   health: () => get(['health']),
   cluster: () => get(['cluster']),
@@ -56,6 +65,18 @@ const LOADERS = {
   repositories: () => get(['backup', 'repositories']),
   plans: () => get(['backup', 'plans']),
   recoveries: () => get(['backup', 'recoveries']),
+  protection: () => get(['backup', 'protection']),
+  directory: () => get(['auth', 'directory']),
+  syslog: () => get(['syslog']),
+  rolling: () => get(['cluster', 'update']),
+  checkups: () => ofHosts(['host', 'checkup']),
+  hostPools: () => listsOfHosts(['host', 'pools']),
+  uplinks: () => ofHosts(['host', 'uplink']),
+  deleted: () => get(['workloads', 'deleted']),
+  recoveryPlans: () => get(['replication', 'plans']),
+  replicas: () => get(['replication', 'replicas']),
+  computers: () => get(['computers']),
+  computerSettings: () => get(['computers', 'settings']),
 };
 
 const POLL = 15000;
@@ -237,6 +258,9 @@ export function begin() {
   load('health', 'cluster', 'workloads', 'quotas', 'pools', 'approvals', 'notices', 'tasks', 'addresses');
   loops.push(setInterval(() => {
     if (!document.hidden) load('approvals', 'tasks', 'addresses');
+    // What takes hours and has no task: hosts that are updated in turn, and disks that are read through.
+    if (data.rolling?.plan && !data.rolling.plan.finished_utc) load('rolling', 'updates');
+    if ((data.hostPools ?? []).some((pool) => pool.scan?.running)) load('hostPools');
   }, POLL));
   loops.push(setInterval(() => {
     if ((data.tasks ?? []).some((task) => task.state === 'running')) load('tasks');
