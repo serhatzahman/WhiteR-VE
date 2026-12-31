@@ -36,8 +36,9 @@ pub fn missing_kvm() -> Option<String> {
 }
 
 /// Looks at the storage pools that were added after the host was set up, and returns those that
-/// cannot be used with the reason. Such a pool is one disk, which can die or be taken out, and
-/// the host has to start without it then.
+/// cannot be used with the reason. Such a pool is one disk, which can die or be taken out, or a
+/// folder of another computer, which can be switched off, and the host has to start without it
+/// then.
 pub async fn unusable_added_pools(args: &DaemonArgs) -> std::collections::BTreeMap<String, String> {
     let mut unusable = std::collections::BTreeMap::new();
     for pool in args.added_pools() {
@@ -45,6 +46,20 @@ pub async fn unusable_added_pools(args: &DaemonArgs) -> std::collections::BTreeM
             && let Err(err) = whiter_host::import_pool(dataset).await
         {
             warn!(pool = %pool.name, error = %err, "a storage pool could not be imported");
+        }
+        // A pool in a folder of another computer must not be opened while that folder is away:
+        // the directory below it is empty and belongs to the system disk.
+        let folder = match &pool.location {
+            whiter_storage::PoolSpec::Directory(path)
+            | whiter_storage::PoolSpec::SharedDirectory(path) => {
+                whiter_host::connect_folder_of(path).await
+            }
+            _ => Ok(()),
+        };
+        if let Err(err) = folder {
+            warn!(pool = %pool.name, error = %err, "leaving out a storage pool");
+            unusable.insert(pool.name, err.to_string());
+            continue;
         }
         let opened = whiter_storage::Pool::open(&pool.name, &pool.location, &args.qemu_img).await;
         if let Err(err) = opened {

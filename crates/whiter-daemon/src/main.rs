@@ -300,6 +300,7 @@ async fn open_state(args: &DaemonArgs) -> anyhow::Result<AppState> {
     state.updates = args.updates()?.map(Arc::new);
     state.web_access = Some(args.web_access);
     state.added_pools = Some(args.added_pools_file());
+    state.witness = args.hypervisor_kind() == HypervisorKind::Witness;
     let computers = args.computer_dir.clone();
     state.computer_dir = Some(computers.unwrap_or_else(|| args.data_dir.join("computers")));
     state.bridges = args.bridges.clone();
@@ -448,7 +449,8 @@ fn host_problems(args: &DaemonArgs) -> std::collections::BTreeMap<String, String
     for (pool, reason) in &args.unusable_pools {
         let problem = format!(
             "storage pool '{pool}' is not available, so workloads with disks in it cannot be \
-             used. Connect its disk again and restart the host. ({reason})"
+             used. Connect its disk again, or switch on the computer that holds it, and \
+             restart the host. ({reason})"
         );
         problems.insert(format!("pool-{pool}"), problem);
     }
@@ -471,6 +473,10 @@ async fn open_backends(args: &DaemonArgs, store: &Arc<dyn StateStore>) -> anyhow
                 Arc::new(StubHypervisorBackend::new()),
                 Some(Arc::new(StubNetworkBackend::default())),
             ))
+        }
+        HypervisorKind::Witness => {
+            info!("witness: this host runs nothing, and only counts for the majority");
+            Ok((Arc::new(whiter_core::UnavailableBackend::witness()), None))
         }
         #[cfg(target_os = "linux")]
         HypervisorKind::Kvm | HypervisorKind::Containers => {

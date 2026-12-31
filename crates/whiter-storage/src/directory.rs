@@ -1,8 +1,10 @@
 //! qcow2 images in a directory, which can also be a mounted NFS or CephFS export.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_trait::async_trait;
+use tokio::sync::Mutex;
 use whiter_core::{CoreError, CoreResult, StorageKind};
 
 use crate::path_text;
@@ -18,6 +20,8 @@ pub(crate) struct Directory {
     dir: PathBuf,
     qemu_img: PathBuf,
     shared: bool,
+    /// Held by the one question about the size that is under way.
+    asking: Arc<Mutex<()>>,
 }
 
 impl Directory {
@@ -26,6 +30,7 @@ impl Directory {
             dir,
             qemu_img,
             shared,
+            asking: Arc::default(),
         }
     }
 
@@ -163,7 +168,19 @@ impl StorageBackend for Directory {
     }
 
     async fn usage(&self) -> CoreResult<(u64, u64)> {
-        file_system_usage(&self.dir)
+        // A directory on a server that is away keeps the question waiting for minutes. It is
+        // asked on a thread of its own, one question at a time, so that whoever asks can give
+        // up and such a directory holds only one thread.
+        let asking = Arc::clone(&self.asking).lock_owned().await;
+        let dir = self.dir.clone();
+        let asked = tokio::task::spawn_blocking(move || {
+            let usage = file_system_usage(&dir);
+            drop(asking);
+            usage
+        });
+        asked
+            .await
+            .map_err(|err| CoreError::Storage(format!("blocking task failed: {err}")))?
     }
 }
 

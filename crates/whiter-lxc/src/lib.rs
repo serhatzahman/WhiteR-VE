@@ -7,6 +7,7 @@
 
 pub mod config;
 pub mod guest;
+pub mod usb;
 
 #[cfg(target_os = "linux")]
 mod backend;

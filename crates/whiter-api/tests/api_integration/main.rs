@@ -17,6 +17,7 @@ mod isolation;
 mod jit;
 mod network;
 mod notices;
+mod passkeys;
 mod replication;
 mod shares;
 mod snapshots;

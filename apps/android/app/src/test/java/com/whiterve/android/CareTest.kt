@@ -22,7 +22,7 @@ class CareTest {
     @Test
     fun `every finding of the server has its texts`() {
         val names = findings
-        assertEquals(names.toString(), 19, names.size)
+        assertEquals(names.toString(), 20, names.size)
         names.forEach { name ->
             val texts = findingTexts(name)
             assertNotNull(name, texts)

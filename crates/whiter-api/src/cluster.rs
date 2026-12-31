@@ -18,8 +18,8 @@ use tracing::warn;
 use uuid::Uuid;
 use whiter_cluster::{Cluster, Peer};
 use whiter_core::{
-    ClusterNode, CoreResult, CpuModel, Network, NodeStatus, NodeView, ProxyRoute, Records,
-    SelfFencing, StoragePoolStatus, Tunnel, Workload, WorkloadKind, WorkloadSnapshots,
+    ClusterNode, ContainerConfig, CoreResult, CpuModel, Network, NodeStatus, NodeView, ProxyRoute,
+    Records, SelfFencing, StoragePoolStatus, Tunnel, Workload, WorkloadKind, WorkloadSnapshots,
     WorkloadStatus, WorkloadUsage, validate_node_name,
 };
 use whiter_ha::{
@@ -84,6 +84,8 @@ pub(crate) struct NodeInfo {
     pub(crate) online: bool,
     /// Switched off by the cluster to save energy.
     pub(crate) standby: bool,
+    /// Runs nothing, and only counts for the majority of the cluster.
+    pub(crate) witness: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) watts: Option<f32>,
     pub(crate) workloads: usize,
@@ -156,6 +158,7 @@ impl AppState {
             infos.push(NodeInfo {
                 online: self.cluster.is_none() || view.is_some_and(|view| view.online),
                 standby: settings.standby.is_some(),
+                witness: status.is_some_and(|status| status.witness),
                 watts: status.and_then(|status| status.watts),
                 workloads: hosted.count(),
                 node,
@@ -182,6 +185,7 @@ impl AppState {
             self_fencing,
             runs_vms: capabilities.runs_vms,
             runs_containers: capabilities.runs_containers,
+            witness: self.witness,
             pools,
             usage: self.workload_usage().await?,
             watts: self.host_os.watts(),
@@ -222,6 +226,10 @@ impl AppState {
         let mut hosts = Vec::new();
         for view in &views {
             let Some(status) = &view.status else { continue };
+            // A witness takes nothing, and is not switched off to save energy either.
+            if status.witness {
+                continue;
+            }
             let settings = self.node_settings(&view.name)?;
             let pools = status.pools.iter().filter(|pool| pool.online);
             hosts.push(Host {
@@ -664,7 +672,10 @@ fn why_stuck(workload: &Workload, all: &[Workload]) -> Option<String> {
         _ => return Some("has to be running or stopped first".to_owned()),
     }
     let config = workload.vm_config();
-    if config.devices().any(|device| device.is_host_device()) {
+    let has_usb = |container: &ContainerConfig| !container.usb_devices.is_empty();
+    if config.devices().any(|device| device.is_host_device())
+        || workload.container.as_ref().is_some_and(has_usb)
+    {
         return Some("uses a device of its host".to_owned());
     }
     if let Some(folder) = folders_of(workload).first() {

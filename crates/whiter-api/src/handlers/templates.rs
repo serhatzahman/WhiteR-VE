@@ -197,6 +197,7 @@ impl CloneRequest {
         // Host devices belong to one workload, and media were for the installation.
         hardware.pci_devices.clear();
         hardware.usb_devices.clear();
+        hardware.folders.clear();
         hardware.install_iso = None;
         hardware.driver_iso = None;
         hardware.template = false;
@@ -207,6 +208,8 @@ impl CloneRequest {
     fn container(&self, original: &ContainerConfig) -> ContainerConfig {
         let mut config = original.clone();
         config.disk = self.root_disk(&original.disk);
+        // Devices of the host belong to one workload.
+        config.usb_devices.clear();
         match &self.nics {
             Some(nics) => config.nics = new_nics(nics),
             None => {

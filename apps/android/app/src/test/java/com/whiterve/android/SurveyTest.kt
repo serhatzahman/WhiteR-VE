@@ -39,7 +39,7 @@ class SurveyTest {
         compose = null,
     )
 
-    private fun host(name: String) = Host(name, true, false, false, 0f, 0u, 0u, 0f, 100u, null)
+    private fun host(name: String) = Host(name, true, false, false, false, 0f, 0u, 0u, 0f, 100u, null)
 
     private fun network(name: String, link: NetworkLink) =
         NetworkItem(name, "", null, link, "10.10.0.1/24", false, false, false, emptyList(), true, null)

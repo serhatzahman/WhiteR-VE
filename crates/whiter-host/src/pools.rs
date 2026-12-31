@@ -171,17 +171,22 @@ fn stable_path(path: &str) -> String {
     found.into_iter().next().unwrap_or_else(|| path.to_owned())
 }
 
+/// The devices that the ZFS pools of this host are on. None without ZFS, because there are no
+/// pools then that could own a disk.
+pub(crate) async fn devices_in_use() -> BTreeSet<String> {
+    let mut pools = Command::new("zpool");
+    pools.args(["list", "-H", "-v", "-P", "-L"]);
+    match output(&mut pools, QUICK).await {
+        Ok(pools) if pools.succeeded => pooled_devices(&pools.stdout),
+        _ => BTreeSet::new(),
+    }
+}
+
 async fn list() -> CoreResult<Vec<Listed>> {
     let columns = "NAME,PATH,TYPE,SIZE,MODEL,ROTA,RO,RM,FSTYPE,MOUNTPOINTS";
     let args = ["--json", "--bytes", "--output", columns];
     let listed = run("lsblk", &args, QUICK).await?;
-    // Without ZFS there are no pools that could own a disk.
-    let mut pools = Command::new("zpool");
-    pools.args(["list", "-H", "-v", "-P", "-L"]);
-    let pooled = match output(&mut pools, QUICK).await {
-        Ok(pools) if pools.succeeded => pooled_devices(&pools.stdout),
-        _ => BTreeSet::new(),
-    };
+    let pooled = devices_in_use().await;
     let mut spare = understand(&listed, &pooled)?;
     for listed in &mut spare {
         listed.disk.id = stable_path(&listed.disk.id);

@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::net::IpAddr;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -18,6 +19,7 @@ use crate::{CoreError, CoreResult, Workload, WorkloadKind};
 pub const PCI_SLOTS: usize = 12;
 const MAX_DISKS: usize = 16;
 const MAX_USB_DEVICES: usize = 8;
+const MAX_FOLDERS: usize = 4;
 /// Ports of the SATA controller that disks can use.
 pub const SATA_PORTS: u16 = 6;
 pub(crate) const MAX_DISK_GIB: u32 = 65_536;
@@ -252,6 +254,21 @@ pub struct UsbPassthrough {
     pub product_id: u16,
 }
 
+/// Shared folder of the host that the guest mounts with virtiofs under the name of the share.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderDevice {
+    /// `fs0`, `fs1`, ...
+    pub id: String,
+    /// Name of a shared folder of the project on the host of the VM.
+    pub share: String,
+    /// Where the share is on the host. The server fills this in.
+    #[serde(default)]
+    pub path: PathBuf,
+    /// The guest cannot change anything in it.
+    #[serde(default)]
+    pub read_only: bool,
+}
+
 /// A device that can be attached to and detached from a VM.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -260,6 +277,7 @@ pub enum VmDevice {
     Nic(NicSpec),
     Pci(PciPassthrough),
     Usb(UsbPassthrough),
+    Folder(FolderDevice),
 }
 
 impl VmDevice {
@@ -269,6 +287,7 @@ impl VmDevice {
             Self::Nic(nic) => &nic.id,
             Self::Pci(pci) => &pci.id,
             Self::Usb(usb) => &usb.id,
+            Self::Folder(folder) => &folder.id,
         }
     }
 
@@ -301,6 +320,9 @@ pub struct VmConfig {
     pub pci_devices: Vec<PciPassthrough>,
     #[serde(default)]
     pub usb_devices: Vec<UsbPassthrough>,
+    /// Shared folders of the host. They can only be changed while the VM is stopped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<FolderDevice>,
     /// Installation medium, booted while no disk is bootable.
     #[serde(default)]
     pub install_iso: Option<String>,
@@ -322,7 +344,8 @@ impl VmConfig {
         let nics = self.nics.iter().cloned().map(VmDevice::Nic);
         let pci = self.pci_devices.iter().cloned().map(VmDevice::Pci);
         let usb = self.usb_devices.iter().cloned().map(VmDevice::Usb);
-        disks.chain(nics).chain(pci).chain(usb)
+        let folders = self.folders.iter().cloned().map(VmDevice::Folder);
+        disks.chain(nics).chain(pci).chain(usb).chain(folders)
     }
 
     pub fn add_device(&mut self, device: VmDevice) {
@@ -331,6 +354,7 @@ impl VmConfig {
             VmDevice::Nic(nic) => self.nics.push(nic),
             VmDevice::Pci(pci) => self.pci_devices.push(pci),
             VmDevice::Usb(usb) => self.usb_devices.push(usb),
+            VmDevice::Folder(folder) => self.folders.push(folder),
         }
     }
 
@@ -346,6 +370,7 @@ impl VmConfig {
             VmDevice::Nic(new) => replace(&mut self.nics, new, |old| old.id == new.id),
             VmDevice::Pci(new) => replace(&mut self.pci_devices, new, |old| old.id == new.id),
             VmDevice::Usb(new) => replace(&mut self.usb_devices, new, |old| old.id == new.id),
+            VmDevice::Folder(new) => replace(&mut self.folders, new, |old| old.id == new.id),
         }
     }
 
@@ -354,6 +379,7 @@ impl VmConfig {
         self.nics.retain(|nic| nic.id != id);
         self.pci_devices.retain(|pci| pci.id != id);
         self.usb_devices.retain(|usb| usb.id != id);
+        self.folders.retain(|folder| folder.id != id);
     }
 
     /// First unused id of the form `<prefix><number>`.
@@ -463,6 +489,21 @@ pub fn validate_vm(workload: &Workload) -> CoreResult<()> {
         vm.usb_devices.len() <= MAX_USB_DEVICES,
         format!("a VM can have at most {MAX_USB_DEVICES} USB devices"),
     )?;
+    ensure(
+        vm.folders.len() <= MAX_FOLDERS,
+        format!("a VM can have at most {MAX_FOLDERS} shared folders"),
+    )?;
+    // The file server of a folder reads the memory of the guest, which it cannot follow while
+    // that grows and shrinks.
+    ensure(
+        vm.folders.is_empty() || vm.dynamic_memory.is_none(),
+        "a VM with dynamic memory cannot use shared folders",
+    )?;
+    let shares: HashSet<&str> = vm.folders.iter().map(|f| f.share.as_str()).collect();
+    ensure(
+        shares.len() == vm.folders.len(),
+        "a shared folder can only be given to a VM once",
+    )?;
 
     let mut ids = HashSet::new();
     for device in vm.devices() {
@@ -553,6 +594,13 @@ fn validate_device(device: &VmDevice) -> CoreResult<()> {
             "pci"
         }
         VmDevice::Usb(_) => "usb",
+        VmDevice::Folder(folder) => {
+            crate::validate_share_name(&folder.share)?;
+            if !folder.path.as_os_str().is_empty() {
+                crate::share::validate_folder(&folder.path)?;
+            }
+            "fs"
+        }
     };
     let number = device.id().strip_prefix(prefix).unwrap_or_default();
     ensure(

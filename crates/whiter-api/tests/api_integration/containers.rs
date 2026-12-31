@@ -16,8 +16,8 @@ use whiter_api::{AppCatalog, AppState};
 use whiter_core::{
     CloneSource, ContainerUsage, CoreError, CoreResult, GuestProvisioning, HypervisorBackend,
     HypervisorCapabilities, ServiceStatus, StackConfig, StackSecrets, StopMode,
-    StubHypervisorBackend, TakenSnapshot, TerminalRequest, TerminalSession, Workload,
-    WorkloadStatus,
+    StubHypervisorBackend, TakenSnapshot, TerminalRequest, TerminalSession, UsbPassthrough,
+    Workload, WorkloadStatus,
 };
 use whiter_host::SimulatedHost;
 
@@ -217,6 +217,19 @@ impl HypervisorBackend for Containers {
             return Err(CoreError::Hypervisor("refused".to_owned()));
         }
         self.record(format!("limits {vcpus} {memory_mib}"));
+        Ok(())
+    }
+
+    async fn set_usb_devices(
+        &self,
+        _vmid: u32,
+        _id: Uuid,
+        devices: &[UsbPassthrough],
+    ) -> CoreResult<()> {
+        let ids = devices
+            .iter()
+            .map(|usb| format!("{:04x}:{:04x}", usb.vendor_id, usb.product_id));
+        self.record(format!("usb {}", ids.collect::<Vec<_>>().join(" ")));
         Ok(())
     }
 
@@ -485,6 +498,55 @@ fn containers_and_stacks_are_cloned() -> TestResult {
         let body = r#"{"vmid": 302, "name": "e", "project_id": "team-a"}"#;
         assert_eq!(clone(300, body).await?.0, "400");
         assert!(lab.app.state.store.get_workload(302)?.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn administrators_give_usb_devices_of_the_host_to_containers() -> TestResult {
+    run_async(async {
+        let lab = Lab::new(false).await?;
+        let operator = lab.app.user("op", "operator", "prod-core").await?;
+        let stick = r#"{"vendor_id": 6790, "product_id": 29987}"#;
+
+        // Giving a device away at the creation is for administrators as well.
+        let with_stick = format!(r#""usb_devices": [{stick}], "nics":"#);
+        let with_stick = CONTAINER.replace(r#""nics":"#, &with_stick);
+        let created = lab.call_as(&operator, Method::POST, "/workloads", &with_stick);
+        let (status, body) = created.await?;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        let (status, _) = lab.call(Method::POST, "/workloads", CONTAINER).await?;
+        assert_eq!(status, StatusCode::CREATED);
+
+        let path = "/workloads/200/usb-devices";
+        let one = format!(r#"{{"devices": [{stick}]}}"#);
+        let (status, body) = lab.call_as(&operator, Method::PUT, path, &one).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        let twice = format!(r#"{{"devices": [{stick}, {stick}]}}"#);
+        let (status, body) = lab.call(Method::PUT, path, &twice).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let (status, body) = lab.call(Method::PUT, path, &one).await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let given = body
+            .pointer("/container/usb_devices/0")
+            .ok_or("no device")?;
+        assert_eq!(text(given, "id"), "usb0");
+        assert_eq!(given.get("vendor_id"), Some(&Value::from(0x1a86)));
+        assert_eq!(lab.backend.seen(), ["usb 1a86:7523"]);
+        let trail = lab.app.audit_trail().await?;
+        assert!(has_event(&trail, "workload.set_usb_devices", "denied"));
+        assert!(has_event(&trail, "workload.set_usb_devices", "succeeded"));
+
+        // Taking all of them away again.
+        let (status, body) = lab.call(Method::PUT, path, r#"{"devices": []}"#).await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.pointer("/container/usb_devices").is_none(), "{body}");
+        // A virtual machine gets them as devices.
+        let (status, body) = lab
+            .call(Method::PUT, "/workloads/100/usb-devices", &one)
+            .await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
         Ok(())
     })
 }

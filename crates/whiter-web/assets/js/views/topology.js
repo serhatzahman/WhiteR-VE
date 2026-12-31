@@ -121,7 +121,7 @@ function matching(map) {
 }
 
 const nameOfLane = (name) => (name === HOST ? t('web-map-through-host') : name === NONE ? t('network-isolated') : name);
-const conditionOf = (node) => (node.online === false ? ['err', t('node-offline')] : node.maintenance_mode ? ['warn', t('node-maintenance')] : node.standby ? ['muted', t('node-standby')] : ['ok', t('node-online')]);
+const conditionOf = (node) => (node.online === false ? ['err', t('node-offline')] : node.maintenance_mode ? ['warn', t('node-maintenance')] : node.standby ? ['muted', t('node-standby')] : node.witness ? ['ok', t('node-witness')] : ['ok', t('node-online')]);
 
 function segmentOf(about) {
   const { segment } = about ?? {};

@@ -10,6 +10,7 @@ mod care;
 mod command;
 mod control;
 mod media;
+mod netstore;
 mod pools;
 mod power;
 mod profile;
@@ -19,6 +20,7 @@ mod shares;
 mod simulated;
 mod support;
 mod systemdisk;
+mod sysupdate;
 mod update;
 mod uplink;
 mod ups;
@@ -32,11 +34,18 @@ pub use control::{
     HostControl, HostHealth, LinuxHost, LinuxHostConfig, PowerAction, PowerState, ShareConfig,
 };
 pub use media::validate_disk_id;
+#[cfg(unix)]
+pub use netstore::system::connect_folder_of;
+pub use netstore::{
+    FolderKind, FolderSource, Iscsi, IscsiSession, IscsiTarget, MOUNT_ROOT, NetworkFolder,
+    NewFolder, folder_of, portal_with_port, validate_chap, validate_portal, validate_target,
+};
 pub use pools::{SpareDisk, import_pool};
 pub use profile::{Deviation, HostProfile};
 pub use sensors::{DiskHealth, Temperature};
 pub use simulated::SimulatedHost;
 pub use support::{SupportFile, pack as pack_support, without_secrets};
+pub use sysupdate::{PendingPackage, SystemUpdates};
 pub use update::Installation;
 pub use uplink::{BondMode, NetworkCard, Uplink};
 pub use ups::{LocalUps, ask_server};

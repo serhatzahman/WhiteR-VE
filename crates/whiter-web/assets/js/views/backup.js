@@ -11,6 +11,7 @@ import { knownTags } from '../many.js';
 import { data, errors, inScope, need, scope, workload } from '../store.js';
 import { ask, askGuarded, operate, request, reveal } from '../work.js';
 import { freeNumber } from '../workload.js';
+import { sites } from './sites.js';
 import { counted, drop, problem, titled } from './tabbed.js';
 
 const CALENDARS = [['0 2 * * *', 'calendar-nightly'], ['0 3 * * 0', 'calendar-weekly'], ['0 * * * *', 'calendar-hourly']];
@@ -547,7 +548,7 @@ function build() {
   const about = h('p', { class: 'page-about', hidden: true });
   const actions = h('div', { class: 'actions' });
   const tiles = h('div', { class: 'tiles' });
-  const parts = Object.fromEntries(['recoveries', 'protection', 'plans', 'points', 'computers', 'repositories', 'disaster'].map((part) => [part, h('section', { class: 'part' })]));
+  const parts = Object.fromEntries(['recoveries', 'protection', 'plans', 'points', 'computers', 'repositories', 'disaster', 'sites'].map((part) => [part, h('section', { class: 'part' })]));
   const element = h('div', { class: 'view' }, h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, name, about), actions), tiles, h('div', { class: 'parts' }, Object.values(parts)));
   let seen = '';
   let asked = '';
@@ -556,14 +557,14 @@ function build() {
     shown: lookAll,
     update() {
       need('protection', 'computers');
-      if (session.isAdmin) need('replicas', 'recoveryPlans', 'computerSettings');
+      if (session.isAdmin) need('replicas', 'recoveryPlans', 'computerSettings', 'replicationSites', 'replicationSources');
       const known = data.repositories ?? [];
       const names = known.map((one) => one.name).join(' ');
       if (names !== asked) {
         asked = names;
         lookAll();
       }
-      const now = JSON.stringify([known, data.plans, data.recoveries, data.protection, data.replicas, data.recoveryPlans, data.computers, data.computerSettings, stores, scope.project, Object.keys(errors), data.repositories === undefined, inScope().map((one) => [one.vmid, one.name, one.kind])]);
+      const now = JSON.stringify([known, data.plans, data.recoveries, data.protection, data.replicas, data.recoveryPlans, data.replicationSites, data.replicationSources, data.computers, data.computerSettings, stores, scope.project, Object.keys(errors), data.repositories === undefined, inScope().map((one) => [one.vmid, one.name, one.kind])]);
       if (now === seen) return;
       seen = now;
       const own = kept();
@@ -586,6 +587,9 @@ function build() {
       const disaster = recoveryPlans();
       parts.disaster.hidden = !disaster;
       fill(parts.disaster, disaster);
+      const elsewhere = sites();
+      parts.sites.hidden = !elsewhere;
+      fill(parts.sites, elsewhere);
       const plans = data.plans ?? [];
       fill(parts.plans, heading(counted(t('plans'), plans.length > 0 && t('web-plans-count', { count: plans.length })), session.isAdmin && button(t('plan-add'), addPlan, { symbol: 'plus' })),
         list(plans.map(planRow), nothing('plans', 'plans-empty')));

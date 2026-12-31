@@ -40,6 +40,8 @@ fn state(host: &NodeOverview) -> &'static str {
         (_, true, _) => "standby",
         (false, false, _) => "offline",
         (true, false, true) => "maintenance",
+        // Runs nothing, and only counts for the majority.
+        (true, false, false) if host.witness => "witness",
         (true, false, false) => "online",
     }
 }
@@ -64,6 +66,7 @@ mod tests {
             },
             online: name != "c",
             standby: false,
+            witness: name == "d",
             watts: None,
             workloads: 3,
         };
@@ -71,19 +74,20 @@ mod tests {
             name: "lab".to_owned(),
             leader: Some("a".to_owned()),
             tolerated_failures: 1,
-            nodes: ["a", "b", "c"].map(node).into(),
+            nodes: ["a", "b", "c", "d"].map(node).into(),
             moving: vec![100, 101],
             problems: vec!["c does not answer".to_owned()],
         });
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 7, "{text}");
+        assert_eq!(lines.len(), 8, "{text}");
         for (line, words) in [
             (0, ["lab", "led by a"]),
             (2, ["online", "1024/4096"]),
             (3, ["maintenance", "12%"]),
             (4, ["offline", " 3 "]),
-            (5, ["Moving", "100, 101"]),
-            (6, ["Problem", "c does not answer"]),
+            (5, ["witness", "d "]),
+            (6, ["Moving", "100, 101"]),
+            (7, ["Problem", "c does not answer"]),
         ] {
             let line = lines.get(line).copied().unwrap_or_default();
             assert!(words.iter().all(|word| line.contains(word)), "{line}");

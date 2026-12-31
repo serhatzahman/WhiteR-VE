@@ -230,6 +230,7 @@
     <string name="host_online">Online</string>
     <string name="host_offline">Offline</string>
     <string name="host_standby">Asleep</string>
+    <string name="host_witness">Witness</string>
     <string name="host_maintenance">Maintenance</string>
     <string name="maintenance_note">All workloads move to other hosts, and none is started on %1$s until the maintenance ends</string>
     <string name="backups">Backups</string>
@@ -744,6 +745,8 @@
     <string name="checkup_storage_online_advice">The storage pool cannot be reached</string>
     <string name="checkup_storage_space">Free space</string>
     <string name="checkup_storage_space_advice">The pool is nearly full. A full pool stops the guests that write to it</string>
+    <string name="checkup_system_updates">Updates of the operating system</string>
+    <string name="checkup_system_updates_advice">Updates of Debian wait to be installed. As a warning, some of them close security holes</string>
     <string name="checkup_update">Version of the server</string>
     <string name="checkup_update_advice">A newer version is there</string>
     <string name="checkup_ups">Uninterruptible power supply</string>
@@ -751,6 +754,7 @@
     <string name="checkup_value_days">%1$s days ago</string>
     <string name="checkup_value_full">%1$s percent full</string>
     <string name="checkup_value_points">%1$s of 100 points</string>
+    <string name="checkup_value_updates">%1$s updates</string>
     <string name="checkup_value_workloads">%1$s workloads</string>
     <string name="checkup_virtualization">Virtual machines</string>
     <string name="checkup_virtualization_advice">This host cannot run virtual machines. Switch on virtualization (VT-x or AMD-V) in its BIOS</string>

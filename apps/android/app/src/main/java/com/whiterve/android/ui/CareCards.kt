@@ -50,6 +50,7 @@ fun findingTexts(name: String): Pair<Int, Int>? = when (name) {
     "mail" -> R.string.checkup_mail to R.string.checkup_mail_advice
     "storage_online" -> R.string.checkup_storage_online to R.string.checkup_storage_online_advice
     "storage_space" -> R.string.checkup_storage_space to R.string.checkup_storage_space_advice
+    "system_updates" -> R.string.checkup_system_updates to R.string.checkup_system_updates_advice
     "update" -> R.string.checkup_update to R.string.checkup_update_advice
     "ups" -> R.string.checkup_ups to R.string.checkup_ups_advice
     "virtualization" -> R.string.checkup_virtualization to R.string.checkup_virtualization_advice
@@ -64,6 +65,7 @@ fun findingUnit(name: String): Int? = when (name) {
     "disk_health" -> R.string.checkup_value_points
     "backup_coverage", "backup_elsewhere", "backup_recent" -> R.string.checkup_value_workloads
     "storage_space" -> R.string.checkup_value_full
+    "system_updates" -> R.string.checkup_value_updates
     else -> null
 }
 

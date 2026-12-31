@@ -721,7 +721,7 @@ dialog.sheet::backdrop { background: var(--shade); }
 .login-wrap h1 { justify-self: center; padding-block: 0.25rem 0.75rem; }
 .login-wrap :is(.btn, .field) { min-block-size: 2.75rem; }
 /* It is there from the beginning, so that nothing moves once the server has answered. */
-.login-other { display: grid; min-block-size: 2.75rem; }
+.login-other { display: grid; gap: .5rem; min-block-size: 2.75rem; }
 .login-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line-soft); font-size: 0.84375rem; color: var(--muted); overflow-wrap: anywhere; }
 
 /* Without room for everything in one bar, the pages get a row of their own below it. */

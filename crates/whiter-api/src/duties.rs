@@ -70,6 +70,8 @@ impl AppState {
                 loop {
                     log("energy", self.note_power());
                     log("updates", self.look_for_updates().await);
+                    let fetch = crate::handlers::sysupdate::Fetch::WhenDue;
+                    log("system updates", self.look_for_system_updates(fetch).await);
                     if self.has_contact() {
                         log("files", self.save_host_state().await);
                         log("app updates", self.look_for_app_updates().await);

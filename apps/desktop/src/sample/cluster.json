@@ -2129,6 +2129,51 @@
   "access": "vpn",
   "fixed": false
  },
+ "system_updates": {
+  "pending": 7,
+  "security": 2,
+  "packages": [
+   {
+    "name": "libssl3t64",
+    "version": "3.5.4-1~deb13u1",
+    "security": true
+   },
+   {
+    "name": "openssl",
+    "version": "3.5.4-1~deb13u1",
+    "security": true
+   },
+   {
+    "name": "base-files",
+    "version": "13.8+deb13u2",
+    "security": false
+   }
+  ],
+  "lists_from": 1798675200
+ },
+ "network_folders": [
+  {
+   "name": "nas-disks",
+   "kind": "nfs",
+   "server": "nas.example.org",
+   "path": "/volume1/machines",
+   "directory": "/mnt/whiter/nas-disks",
+   "connected": true,
+   "total_bytes": 7999999737856,
+   "free_bytes": 5120000000000
+  },
+  {
+   "name": "media",
+   "kind": "smb",
+   "server": "192.0.2.20",
+   "path": "media",
+   "username": "whiter",
+   "directory": "/mnt/whiter/media",
+   "connected": false,
+   "total_bytes": 0,
+   "free_bytes": 0
+  }
+ ],
  "syslog": {
   "settings": {
    "server": "logs.example.org",
@@ -2140,7 +2185,7 @@
  },
  "rolling": {
   "plan": {
-   "version": "0.9.0",
+   "version": "0.10.0",
    "empty_first": false,
    "started_by": "admin",
    "started_utc": "2026-12-30T09:00:00Z",
@@ -2166,9 +2211,9 @@
    {
     "node": "pve-02",
     "online": true,
-    "version": "0.9.0"
+    "version": "0.10.0"
    }
   ],
-  "latest": "0.9.0"
+  "latest": "0.10.0"
  }
 }

@@ -71,11 +71,11 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 - **Console**: shell of containers and stacks, serial console and screen of virtual machines, [with sound and a shared clipboard](Desktop-App.md#sound-and-clipboard).
 - **Topology**: a drawing from left to right with the outside, the firewall, the networks, and every host with its workloads in it, the traffic of the networks and the load of the workloads, the same as a list below it, and moving a workload to another host.
 - **Applications**: installing and updating from the [app store](Apps.md).
-- **Storage**: pools, how full they were and [when they will be](Storage-and-Imports.md#when-will-it-be-full), the [disks of a pool](Looking-After-a-Host.md#disks-of-a-pool) with mirroring, replacing, and the monthly check, uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
-- **Backup**: repositories, plans, checking, testing, and restoring, [how well everything is protected](Backups.md#how-well-is-everything-protected), [plans for a disaster](Cluster.md#plans-for-a-disaster), and the [backups of your computers](Computer-Backups.md).
+- **Storage**: pools, how full they were and [when they will be](Storage-and-Imports.md#when-will-it-be-full), the [disks of a pool](Looking-After-a-Host.md#disks-of-a-pool) with mirroring, replacing, and the monthly check, [storage of a NAS or another server](Storage-and-Imports.md#storage-of-a-nas-or-another-server), uploading images and ISOs, the catalog, and [shared folders](Shared-Folders.md).
+- **Backup**: repositories, plans, checking, testing, and restoring, [how well everything is protected](Backups.md#how-well-is-everything-protected), [copies at another site](Cluster.md#copies-at-another-site), [plans for a disaster](Cluster.md#plans-for-a-disaster), and the [backups of your computers](Computer-Backups.md).
 - **Network**: bridges, WireGuard, Tailscale, published services, access tokens, and the [network cards of the host](Looking-After-a-Host.md#two-network-cards-as-one).
 - **Firewall** of a workload, in its own tab.
-- **Settings**: look, language, password, second factor, projects, [users and sign-in](Users.md), notices, [e-mail](Notifications.md#by-e-mail), alert rules, the vault, the [UPS](Power-Failures.md), [updates](Installation.md#updates) of one host or of [all hosts](Cluster.md#updating-all-hosts), the [checkup](Looking-After-a-Host.md#checkup) with the support bundle, and the [log server](Notifications.md).
+- **Settings**: look, language, password, second factor, [passkeys](Users.md#passkeys), projects, [users and sign-in](Users.md), notices, [e-mail](Notifications.md#by-e-mail), alert rules, the vault, the [UPS](Power-Failures.md), [updates of the operating system](Looking-After-a-Host.md#updates-of-the-operating-system), [updates](Installation.md#updates) of one host or of [all hosts](Cluster.md#updating-all-hosts), the [checkup](Looking-After-a-Host.md#checkup) with the support bundle, and the [log server](Notifications.md).
 
 ![Topology in the browser](images/en/web-topology.webp)
 
@@ -99,7 +99,7 @@ The warning goes away with a certificate that the browser knows, set with `WHITE
 - Most changes to the hardware and the remote desktop of Windows (RDP) are in the desktop app only.
 - [Copies at another site](Cluster.md#copies-at-another-site) are set up through the API. The page shows the plans that use them.
 - Browsers ask before a page may read the clipboard. Firefox and Safari do not allow it all the time, so a small window for the text opens there.
-- Security keys (FIDO2) cannot be used in the browser yet. Password and second factor work.
+- [Passkeys](Users.md#passkeys) and security keys (FIDO2) only work when the interface is opened under a name with a certificate that the browser trusts, not under an IP address. Password and second factor work everywhere.
 - Tailscale and WireGuard are set up for the host that you are connected to.
 - Removing the tunnel that you are using ends your connection.
 - A reverse proxy in front of `whiterd` on the same host counts as the host itself, and opens the page for everyone who can reach the proxy.

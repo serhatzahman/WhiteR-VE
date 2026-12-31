@@ -10,9 +10,9 @@ use tokio::sync::oneshot;
 use tracing::error;
 use whiter_core::vm::validate_pool_name;
 use whiter_core::{
-    CoreError, DiskBus, DiskMoveStart, DiskSource, DiskSpec, NicModel, NicNetwork, NicSpec,
-    PciPassthrough, UsbPassthrough, VmConfig, VmDevice, Workload, WorkloadChange, WorkloadStatus,
-    generate_mac, validate_workload,
+    CoreError, DiskBus, DiskMoveStart, DiskSource, DiskSpec, FolderDevice, NicModel, NicNetwork,
+    NicSpec, PciPassthrough, UsbPassthrough, VmConfig, VmDevice, Workload, WorkloadChange,
+    WorkloadStatus, generate_mac, validate_workload,
 };
 
 use crate::AppState;
@@ -59,6 +59,12 @@ pub(crate) enum DeviceRequest {
         vendor_id: u16,
         product_id: u16,
     },
+    /// A shared folder of the project on the host of the VM.
+    Folder {
+        share: String,
+        #[serde(default)]
+        read_only: bool,
+    },
 }
 
 impl DeviceRequest {
@@ -95,6 +101,13 @@ impl DeviceRequest {
                 id: hardware.free_device_id("usb"),
                 vendor_id,
                 product_id,
+            }),
+            // The place of the share is looked up before anything is stored.
+            Self::Folder { share, read_only } => VmDevice::Folder(FolderDevice {
+                id: hardware.free_device_id("fs"),
+                share,
+                path: Default::default(),
+                read_only,
             }),
         }
     }
@@ -162,6 +175,7 @@ pub(crate) async fn attach_device(
         let scope = AuditScope::begin(&state, &auth, &workload.project_id, ACTION_ATTACH, &target)?;
         let result = async {
             ensure_changeable(&workload)?;
+            let device = state.placed_device(&workload.project_id, device)?;
             hardware.add_device(device.clone());
             let attach = state.hypervisor.attach_device(vmid, workload.id, &device);
             apply_hardware(&state, &workload, hardware, attach).await

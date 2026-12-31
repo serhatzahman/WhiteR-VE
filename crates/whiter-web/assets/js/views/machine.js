@@ -7,6 +7,7 @@ import { number, percent, time } from '../format.js';
 import { t } from '../i18n.js';
 import { data, load } from '../store.js';
 import { announce, ask, operate } from '../work.js';
+import { TOPICS as SYSTEM, system } from './system.js';
 import { drop, nothing, problem, titled } from './tabbed.js';
 
 const RESTART_POLL = 3000;
@@ -149,14 +150,15 @@ const rows = (topic, show) => (data[topic]?.length ? data[topic].map(show) : h('
 
 export default {
   label: 'server',
-  topics: ['updates', 'ups', 'rolling'],
+  topics: ['updates', 'ups', 'rolling', ...SYSTEM],
   isFor: ({ isAdmin }) => isAdmin,
-  enter: () => load('ups', 'rolling'),
+  enter: () => load('ups', 'rolling', ...SYSTEM),
   show: () => [
     heading(t('update'), button(t('update-check'), check, { symbol: 'refresh-cw' })),
     h('p', { class: 'note' }, t('update-privacy')),
     h('div', { class: 'line-list' }, rows('updates', updateRow)),
     rolling(),
+    system(),
     heading(t('ups')),
     h('p', { class: 'note' }, t('ups-long')),
     h('div', { class: 'line-list' }, rows('ups', upsRow)),

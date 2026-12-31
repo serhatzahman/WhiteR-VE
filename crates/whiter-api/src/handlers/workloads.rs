@@ -337,7 +337,7 @@ pub(crate) async fn create(
         .provisioning
         .as_ref()
         .is_some_and(ProvisioningRequest::joins_tailnet);
-    let workload = Workload {
+    let mut workload = Workload {
         id: Uuid::new_v4(),
         vmid: req.vmid,
         project_id: req.project_id,
@@ -366,6 +366,7 @@ pub(crate) async fn create(
     };
     // Validate first so that no unchecked input reaches the audit log.
     validate_workload(&workload)?;
+    state.place_folders(&mut workload)?;
     let target = audit_target(&workload);
     state.audit_denial(
         &auth,
@@ -375,7 +376,10 @@ pub(crate) async fn create(
         auth.require_operator_for_project(&workload.project_id)
             .and_then(|()| {
                 let hardware = workload.vm_config();
-                if hardware.devices().any(|device| device.is_host_device()) {
+                let container = workload.container.as_ref();
+                if hardware.devices().any(|device| device.is_host_device())
+                    || container.is_some_and(|container| !container.usb_devices.is_empty())
+                {
                     auth.require_admin()?;
                 }
                 Ok(())

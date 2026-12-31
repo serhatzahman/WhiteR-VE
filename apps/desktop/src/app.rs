@@ -111,6 +111,8 @@ impl Page {
                 Topic::WebAccess,
                 Topic::Syslog,
                 Topic::Rolling,
+                Topic::SystemUpdates,
+                Topic::NetworkFolders,
             ],
         }
     }
@@ -605,6 +607,8 @@ impl App {
                     Topic::Ups,
                     Topic::Checkup,
                     Topic::HostPools,
+                    Topic::SystemUpdates,
+                    Topic::NetworkFolders,
                 ];
                 return self.load(&of_host);
             }

@@ -274,7 +274,7 @@ function tableRow(one, isMixed) {
 
 // Hosts
 
-const conditionOf = (node) => (node.online === false ? ['err', 'node-offline'] : node.maintenance_mode ? ['warn', 'node-maintenance'] : node.standby ? ['muted', 'node-standby'] : ['ok', 'node-online']);
+const conditionOf = (node) => (node.online === false ? ['err', 'node-offline'] : node.maintenance_mode ? ['warn', 'node-maintenance'] : node.standby ? ['muted', 'node-standby'] : node.witness ? ['ok', 'node-witness'] : ['ok', 'node-online']);
 
 function hostCard(node, here) {
   const isOnline = node.online !== false;
@@ -299,7 +299,7 @@ function build() {
   const title = h('h1', { tabindex: '-1' }, t('web-tab-overview'));
   const about = h('p', { class: 'page-about' });
   const cpu = chart({ label: t('web-processor'), about: t('web-last-day'), show: (value) => percent(value), most: 100, isTile: true });
-  const wholeMemory = () => sum(nodes().filter((node) => node.online !== false).map((node) => node.memory_total_mib));
+  const wholeMemory = () => sum(nodes().filter((node) => node.online !== false && !node.witness).map((node) => node.memory_total_mib));
   const memory = chart({ label: t('memory'), about: t('web-last-day'), show: (value) => ofBytes(value * MIB, wholeMemory() * MIB), most: () => wholeMemory() || undefined, isTile: true });
   // What is built again when it changes, beside the two charts that stay.
   const further = h('div', { class: 'tiles-more' });

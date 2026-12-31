@@ -71,11 +71,11 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 - **Konsol**: konteyner ve stack'lerin kabuğu, sanal makinelerin seri konsolu ve ekranı, [ses ve ortak panoyla](Masaustu-Uygulamasi.md#ses-ve-pano).
 - **Topoloji**: soldan sağa bir çizim: dışarısı, güvenlik duvarı, ağlar ve içindeki iş yükleriyle her sunucu; ağlardan geçen trafik ve iş yüklerinin yükü; altında aynısı liste olarak; iş yükünü başka sunucuya taşıma.
 - **Uygulamalar**: [uygulama mağazasından](Uygulamalar.md) kurma ve güncelleme.
-- **Depolama**: havuzlar, doluluk geçmişi ve [tahmini](Depolama-ve-Aktarma.md#ne-zaman-dolacak), [havuzun diskleri](Sunucu-Bakimi.md#havuzun-diskleri) (aynalama, disk değiştirme, aylık denetim), imaj ve ISO yükleme, katalog, [paylaşılan klasörler](Paylasilan-Klasorler.md).
-- **Yedekleme**: depolar, planlar, denetleme, deneme ve geri yükleme, [her şeyin ne kadar korunduğu](Yedekleme.md#her-şey-ne-kadar-korunuyor), [felaket planları](Kume.md#felaket-planları) ve [bilgisayarlarınızın yedeği](Bilgisayar-Yedekleri.md).
+- **Depolama**: havuzlar, doluluk geçmişi ve [tahmini](Depolama-ve-Aktarma.md#ne-zaman-dolacak), [havuzun diskleri](Sunucu-Bakimi.md#havuzun-diskleri) (aynalama, disk değiştirme, aylık denetim), [NAS ya da başka bir sunucunun depolaması](Depolama-ve-Aktarma.md#nas-ya-da-başka-bir-sunucunun-depolaması), imaj ve ISO yükleme, katalog, [paylaşılan klasörler](Paylasilan-Klasorler.md).
+- **Yedekleme**: depolar, planlar, denetleme, deneme ve geri yükleme, [her şeyin ne kadar korunduğu](Yedekleme.md#her-şey-ne-kadar-korunuyor), [başka yerdeki kopyalar](Kume.md#başka-yerdeki-kopyalar), [felaket planları](Kume.md#felaket-planları) ve [bilgisayarlarınızın yedeği](Bilgisayar-Yedekleri.md).
 - **Ağ**: köprüler, WireGuard, Tailscale, yayınlanan servisler, erişim anahtarları ve [sunucunun ağ kartları](Sunucu-Bakimi.md).
 - **Güvenlik duvarı**: iş yükünün kendi sekmesinde.
-- **Ayarlar**: görünüm, dil, parola, ikinci adım, projeler, [kullanıcılar ve giriş](Kullanicilar.md), bildirimler, [e-posta](Bildirimler.md#e-postayla), uyarı kuralları, kasa, [UPS](Elektrik-Kesintisi.md), tek sunucunun veya [bütün sunucuların](Kume.md#bütün-sunucuları-güncelleme) [güncellenmesi](Kurulum.md#güncelleme), destek paketiyle birlikte [sağlık denetimi](Sunucu-Bakimi.md#sağlık-denetimi) ve [kayıt sunucusu](Bildirimler.md).
+- **Ayarlar**: görünüm, dil, parola, ikinci adım, [geçiş anahtarları](Kullanicilar.md#geçiş-anahtarları), projeler, [kullanıcılar ve giriş](Kullanicilar.md), bildirimler, [e-posta](Bildirimler.md#e-postayla), uyarı kuralları, kasa, [UPS](Elektrik-Kesintisi.md), [işletim sistemi güncellemeleri](Sunucu-Bakimi.md#i̇şletim-sistemi-güncellemeleri), tek sunucunun veya [bütün sunucuların](Kume.md#bütün-sunucuları-güncelleme) [güncellenmesi](Kurulum.md#güncelleme), destek paketiyle birlikte [sağlık denetimi](Sunucu-Bakimi.md#sağlık-denetimi) ve [kayıt sunucusu](Bildirimler.md).
 
 ![Tarayıcıda topoloji](images/tr/web-topology.webp)
 
@@ -99,7 +99,7 @@ Tarayıcının tanıdığı bir sertifika `WHITER_TLS_CERT` ve `WHITER_TLS_KEY` 
 - Donanım değişikliklerinin çoğu ve Windows uzak masaüstü (RDP) yalnızca masaüstü uygulamasındadır.
 - [Başka yerdeki kopyalar](Kume.md#başka-yerdeki-kopyalar) API üzerinden kurulur. Sayfa, onları kullanan planları gösterir.
 - Tarayıcılar, sayfanın panoyu okumasından önce sorar. Firefox ve Safari buna sürekli izin vermez; orada metin için küçük bir pencere açılır.
-- Güvenlik anahtarı (FIDO2) tarayıcıda henüz kullanılamaz. Parola ve ikinci adım çalışır.
+- [Geçiş anahtarları](Kullanicilar.md#geçiş-anahtarları) ve güvenlik anahtarları (FIDO2) yalnızca arayüz, tarayıcının güvendiği bir sertifikası olan bir adla açıldığında çalışır; IP adresiyle açıldığında çalışmaz. Parola ve ikinci adım her yerde çalışır.
 - Tailscale ve WireGuard, o anda bağlı olduğunuz sunucuda kurulur.
 - Bağlı olduğunuz tüneli kaldırırsanız bağlantınız kesilir.
 - Aynı sunucuda `whiterd` önünde çalışan bir ters proxy, sunucunun kendisi sayılır ve sayfayı kendisine ulaşabilen herkese açar.

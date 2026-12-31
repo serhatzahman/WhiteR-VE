@@ -27,7 +27,37 @@ A whole disk that nothing uses becomes a ZFS pool without any work on the host:
 
 Only disks that are not mounted, belong to no pool, and have at least 8 GB are offered. The service of the host starts again afterwards to use the pool, which takes a few seconds. Workloads keep running, and the apps reconnect by themselves. Nothing is started while a backup or another long task runs.
 
-If such a disk is missing when the host starts, the host starts without that pool and says so in a notice. The desktop and Android apps cannot add disks yet.
+If such a disk is missing when the host starts, the host starts without that pool and says so in a notice and in the [checkup](Looking-After-a-Host.md#checkup). The desktop and Android apps cannot add disks yet.
+
+### Storage of a NAS or another server
+
+A host mounts a folder that another computer offers over **NFS** or **SMB**, now and after every restart, and can keep the disks of workloads in it:
+
+- In the web interface: **Storage > Network storage > Add folder**. The desktop app lists the folders of a host and whether their server answers, under **Settings > Hosts**.
+- On the command line:
+
+```bash
+whiterctl folders                                             # what is mounted, and whether the server answers
+whiterctl folders add nas --kind nfs --address 10.0.0.9 --path /volume1/machines --pool
+whiterctl folders add media --kind smb --address 10.0.0.9 --path media --username whiter
+whiterctl folders remove nas
+```
+
+The folder is mounted at `/mnt/whiter/NAME`. With `--pool` it also becomes a storage pool of that name, and with `--shared` a pool that all hosts of a cluster use, so that workloads move between them without their disks being copied. Add the same folder on every host for that. The password of an SMB account is kept in a file that only root can read.
+
+A disk that a server offers over **iSCSI** joins the free disks of the host and becomes a pool like a disk inside it:
+
+- In the web interface: **Storage > Network storage > Connect to a server**.
+- On the command line:
+
+```bash
+whiterctl iscsi                                               # the name of this host, and where it is logged in
+whiterctl iscsi discover 10.0.0.9
+whiterctl iscsi login 10.0.0.9 iqn.2004-04.com.nas:machines   # --username for a server that asks (CHAP)
+whiterctl disks use sdc --name san
+```
+
+Hosts from the ISO of version 0.10.0 or later have what this needs. On others: `apt install nfs-common cifs-utils open-iscsi`. If the server is away when the host starts, the host starts without that pool and the checkup reports it. Once the server answers again, restart the service of the host (`systemctl restart whiterd`, workloads keep running) to get the pool back. If the server goes away while the host runs, its folder is shown as away and its pool as offline, and both come back by themselves when the server answers again. The desktop and Android apps cannot add them yet.
 
 ### When will it be full?
 

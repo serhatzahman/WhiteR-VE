@@ -40,6 +40,7 @@ async fn host(lost: u32) -> Result<Host, Box<dyn std::error::Error + Send + Sync
     let (private, public) = generate_tunnel_keys();
     let (device_private, device_public) = generate_tunnel_keys();
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    super::peer::roomy(&socket);
     let configuration = format!(
         "[Interface]\nPrivateKey = {}\nAddress = 10.8.0.2/24\n[Peer]\nPublicKey = {public}\n\
          AllowedIPs = {HOST}/24\nEndpoint = {}\n",

@@ -10,6 +10,7 @@ import { changed, data, inScope, load, nodes, scope, workload } from '../store.j
 import { announce, ask, explain, operate } from '../work.js';
 import { projectOptions } from './create.js';
 import { disksOf } from '../workload.js';
+import netstore from './netstore.js';
 import disks, { describeDisk } from './pooldisks.js';
 import { counted, drop, nothing, removal, tabbed, titled } from './tabbed.js';
 
@@ -289,6 +290,7 @@ const PARTS = {
     show: pools,
   },
   disks,
+  network: netstore,
   files: { label: 'web-files', topics: ['library', 'catalog'], show: files },
   shares: {
     label: 'shares',

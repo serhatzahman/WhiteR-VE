@@ -14,9 +14,14 @@ use crate::boot::{BootEnvironment, validate_boot_environment_name};
 use crate::care::{DiskPool, PoolDisk, PoolGroup, PoolScan, ScanKind};
 use crate::control::{HostControl, HostHealth, PowerAction, PowerState};
 use crate::media::validate_disk_id;
+use crate::netstore::{
+    Iscsi, IscsiSession, IscsiTarget, NetworkFolder, NewFolder, validate_chap, validate_portal,
+    validate_target,
+};
 use crate::pools::SpareDisk;
 use crate::profile::{Deviation, HostProfile};
 use crate::support::SupportFile;
+use crate::sysupdate::{PendingPackage, SystemUpdates};
 use crate::update::Installation;
 use crate::uplink::{BondMode, NetworkCard, Uplink, choose as choose_cards};
 
@@ -32,6 +37,8 @@ struct Inner {
     pooled: HashSet<String>,
     pools: Vec<DiskPool>,
     uplink: Uplink,
+    folders: Vec<NetworkFolder>,
+    sessions: Vec<IscsiSession>,
 }
 
 pub struct SimulatedHost(Mutex<Inner>);
@@ -56,6 +63,8 @@ impl Default for SimulatedHost {
             pooled: HashSet::new(),
             pools: vec![system_pool()],
             uplink: two_cards(),
+            folders: Vec::new(),
+            sessions: Vec::new(),
         }))
     }
 }
@@ -300,6 +309,7 @@ impl HostControl for SimulatedHost {
             content: content.to_owned(),
         };
         let used = self.inner().pooled.clone();
+        let has_session = !self.inner().sessions.is_empty();
         let mut spare = vec![
             disk("simulated-sdb", "Simulated SSD", 500, false, ""),
             disk(
@@ -310,6 +320,16 @@ impl HostControl for SimulatedHost {
                 "2 partitions (ntfs, vfat)",
             ),
         ];
+        if has_session {
+            // What a server offers over iSCSI looks like a disk of the host.
+            spare.push(disk(
+                "simulated-sdd",
+                "Simulated iSCSI disk",
+                1000,
+                false,
+                "",
+            ));
+        }
         spare.retain(|disk| !used.contains(&disk.id));
         Ok(spare)
     }
@@ -476,6 +496,124 @@ impl HostControl for SimulatedHost {
         Ok(())
     }
 
+    async fn network_folders(&self) -> CoreResult<Vec<NetworkFolder>> {
+        Ok(self.inner().folders.clone())
+    }
+
+    async fn add_network_folder(&self, folder: NewFolder) -> CoreResult<NetworkFolder> {
+        folder.validate()?;
+        let source = folder.source;
+        let mut inner = self.inner();
+        if inner
+            .folders
+            .iter()
+            .any(|one| one.source.name == source.name)
+        {
+            return Err(CoreError::Conflict(format!(
+                "there is a folder called '{}' already",
+                source.name
+            )));
+        }
+        // A server with this name is away.
+        if source.server == "gone.example" {
+            return Err(CoreError::Unavailable(format!(
+                "{} could not be mounted: the server does not answer",
+                source.server
+            )));
+        }
+        let folder = NetworkFolder {
+            directory: source.directory(),
+            source,
+            connected: true,
+            total_bytes: 4000 << 30,
+            free_bytes: 2500 << 30,
+        };
+        inner.folders.push(folder.clone());
+        drop(inner);
+        self.note(format!("add_network_folder {}", folder.source.name));
+        Ok(folder)
+    }
+
+    async fn remove_network_folder(&self, name: &str) -> CoreResult<()> {
+        let mut inner = self.inner();
+        let before = inner.folders.len();
+        inner.folders.retain(|one| one.source.name != name);
+        if inner.folders.len() == before {
+            return Err(CoreError::NotFound(format!(
+                "there is no folder called '{name}'"
+            )));
+        }
+        drop(inner);
+        self.note(format!("remove_network_folder {name}"));
+        Ok(())
+    }
+
+    async fn iscsi(&self) -> CoreResult<Iscsi> {
+        Ok(Iscsi {
+            initiator: "iqn.1993-08.org.debian:01:simulated".to_owned(),
+            sessions: self.inner().sessions.clone(),
+        })
+    }
+
+    async fn discover_iscsi(&self, portal: &str) -> CoreResult<Vec<IscsiTarget>> {
+        validate_portal(portal)?;
+        let target = |name: &str| IscsiTarget {
+            target: format!("iqn.2004-04.com.example:{name}"),
+            portal: portal.to_owned(),
+        };
+        Ok(vec![target("disks"), target("archive")])
+    }
+
+    async fn log_in_iscsi(
+        &self,
+        target: &IscsiTarget,
+        account: Option<(&str, &str)>,
+    ) -> CoreResult<IscsiSession> {
+        validate_portal(&target.portal)?;
+        validate_target(&target.target)?;
+        if let Some((username, password)) = account {
+            validate_chap(username, password)?;
+        }
+        // The second target asks for an account.
+        if target.target.ends_with(":archive") && account.is_none() {
+            return Err(CoreError::Unavailable(
+                "the server did not let this host in: it asks for an account".to_owned(),
+            ));
+        }
+        let mut inner = self.inner();
+        if inner.sessions.iter().any(|one| one.target == *target) {
+            return Err(CoreError::Conflict(
+                "this host is logged in to that target already".to_owned(),
+            ));
+        }
+        let disk = format!(
+            "/dev/disk/by-path/ip-{}-iscsi-{}-lun-0",
+            target.portal, target.target
+        );
+        let session = IscsiSession {
+            target: target.clone(),
+            disks: vec![disk],
+        };
+        inner.sessions.push(session.clone());
+        drop(inner);
+        self.note(format!("log_in_iscsi {}", target.target));
+        Ok(session)
+    }
+
+    async fn log_out_iscsi(&self, target: &IscsiTarget) -> CoreResult<()> {
+        let mut inner = self.inner();
+        let before = inner.sessions.len();
+        inner.sessions.retain(|one| one.target != *target);
+        if inner.sessions.len() == before {
+            return Err(CoreError::NotFound(
+                "this host is not logged in to that target".to_owned(),
+            ));
+        }
+        drop(inner);
+        self.note(format!("log_out_iscsi {}", target.target));
+        Ok(())
+    }
+
     async fn folders(&self, path: Option<&Path>) -> CoreResult<Vec<PathBuf>> {
         let names: &[&str] = match path.map(Path::to_str) {
             None => &["/mnt", "/srv"],
@@ -543,6 +681,29 @@ impl HostControl for SimulatedHost {
 
     async fn installation(&self) -> CoreResult<Installation> {
         Ok(Installation::Idle)
+    }
+
+    async fn system_updates(&self) -> CoreResult<SystemUpdates> {
+        let package = |name: &str, security| PendingPackage {
+            name: name.to_owned(),
+            version: "3.5.4-1~deb13u1".to_owned(),
+            security,
+        };
+        Ok(SystemUpdates {
+            pending: 3,
+            security: 1,
+            packages: vec![
+                package("openssl", true),
+                package("base-files", false),
+                package("tzdata", false),
+            ],
+            lists_from: Some(1_798_700_000),
+        })
+    }
+
+    async fn refresh_system_updates(&self) -> CoreResult<()> {
+        self.note("refresh_system_updates".to_owned());
+        Ok(())
     }
 
     async fn ups_status(&self, _source: &UpsSource) -> CoreResult<UpsStatus> {

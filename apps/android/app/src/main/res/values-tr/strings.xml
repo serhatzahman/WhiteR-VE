@@ -220,6 +220,7 @@
     <string name="host_online">Çevrimiçi</string>
     <string name="host_offline">Çevrimdışı</string>
     <string name="host_standby">Uykuda</string>
+    <string name="host_witness">Tanık</string>
     <string name="host_maintenance">Bakımda</string>
     <string name="maintenance_note">Tüm iş yükleri başka sunuculara taşınır, bakım bitene kadar %1$s üzerinde hiçbiri başlatılmaz</string>
     <string name="backups">Yedekler</string>
@@ -734,6 +735,8 @@
     <string name="checkup_storage_online_advice">Depolama havuzuna ulaşılamıyor</string>
     <string name="checkup_storage_space">Boş alan</string>
     <string name="checkup_storage_space_advice">Havuz dolmak üzere. Dolan havuz, ona yazan konukları durdurur</string>
+    <string name="checkup_system_updates">İşletim sistemi güncellemeleri</string>
+    <string name="checkup_system_updates_advice">Debian güncellemeleri kurulmayı bekliyor. Uyarı olarak göründüğünde bazıları güvenlik açıklarını kapatır</string>
     <string name="checkup_update">Sunucunun sürümü</string>
     <string name="checkup_update_advice">Daha yeni bir sürüm var</string>
     <string name="checkup_ups">Kesintisiz güç kaynağı</string>
@@ -741,6 +744,7 @@
     <string name="checkup_value_days">%1$s gün önce</string>
     <string name="checkup_value_full">yüzde %1$s dolu</string>
     <string name="checkup_value_points">100 üzerinden %1$s puan</string>
+    <string name="checkup_value_updates">%1$s güncelleme</string>
     <string name="checkup_value_workloads">%1$s iş yükü</string>
     <string name="checkup_virtualization">Sanal makineler</string>
     <string name="checkup_virtualization_advice">Bu sunucu sanal makine çalıştıramıyor. BIOS\'tan sanallaştırmayı (VT-x veya AMD-V) açın</string>

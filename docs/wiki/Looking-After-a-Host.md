@@ -12,7 +12,11 @@ What keeps a host healthy after it has been set up: a checkup that says what is 
 whiterctl checkup                     # --node host-2 for another host
 ```
 
-It looks at virtualization in the firmware, the state and redundancy of the pools, when they were last checked, health and temperature of the disks, the first password, the second factor, backup plans and whether every workload has one, a repository somewhere else, the age of the newest backups, storage that is offline or nearly full, e-mail, the UPS, who may open the web interface, and new versions.
+It looks at virtualization in the firmware, the state and redundancy of the pools, when they were last checked, health and temperature of the disks, the first password, the second factor, backup plans and whether every workload has one, a repository somewhere else, the age of the newest backups, storage that is offline or nearly full, a storage pool that is missing as a whole, updates of the operating system, e-mail, the UPS, who may open the web interface, and new versions.
+
+## Updates of the operating system
+
+**Settings > Server** shows for every host how many updates of Debian wait and how many of them close security holes, and the checkup counts them. **Install** copies the running system, installs the updates into the copy, and the host uses the copy at its next restart. If the host does not come up properly within two minutes, it goes back to the system of before by itself. A host whose system is not on ZFS has no such copies and shows only the count: install with `apt full-upgrade` there. The host asks Debian once a day, so it needs a way to the package servers. The desktop app shows the same count under **Settings > Hosts**, and installs the updates through a new boot environment on that page.
 
 ## A file for whoever helps
 

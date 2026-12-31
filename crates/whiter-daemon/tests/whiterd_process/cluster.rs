@@ -11,6 +11,8 @@ struct Host {
     data_dir: PathBuf,
     port: u16,
     cluster_port: u16,
+    /// It runs nothing, and only counts for the majority.
+    is_witness: bool,
     daemon: Option<Daemon>,
 }
 
@@ -21,8 +23,14 @@ impl Host {
             data_dir: dir.join(name),
             port: free_port(Ipv4Addr::LOCALHOST.into())?,
             cluster_port: free_port(Ipv4Addr::LOCALHOST.into())?,
+            is_witness: false,
             daemon: None,
         })
+    }
+
+    fn into_witness(mut self) -> Self {
+        self.is_witness = true;
+        self
     }
 
     fn command(&self) -> Command {
@@ -35,6 +43,10 @@ impl Host {
             .args(["--cluster-bind", &self.address()])
             .env("WHITER_VAULT_PASSPHRASE", PASSPHRASE)
             .env("WHITER_ADMIN_PASSWORD", ADMIN_PASSWORD);
+        if self.is_witness {
+            // The way an installed host is told, through its environment file.
+            command.env("WHITER_HYPERVISOR", "witness");
+        }
         command
     }
 
@@ -260,6 +272,113 @@ async fn life_of_a_cluster(dir: &Path) -> TestResult {
         .expect(&gamma, Method::POST, "/workloads", Some(&vm(302)))
         .await?;
     Ok(())
+}
+
+/// Two hosts cannot lose one of them, unless a third machine counts with them.
+async fn two_hosts_and_a_witness(dir: &Path) -> TestResult {
+    use reqwest::Method;
+
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let mut alpha = Host::new(dir, "alpha")?;
+    alpha.cluster(&["init"], &[])?;
+    alpha.start(&http).await?;
+    let token = login(&http, &alpha.base(), ADMIN_PASSWORD).await?;
+    let client = Client { http, token };
+    let mut others = [
+        Host::new(dir, "beta")?,
+        Host::new(dir, "judge")?.into_witness(),
+    ];
+    for host in &mut others {
+        let invitation = client
+            .expect(&alpha, Method::POST, "/cluster/invitations", None)
+            .await?;
+        let token = invitation.get("token").and_then(Value::as_str);
+        let token = token.ok_or("missing token")?;
+        host.cluster(&["join"], &[("WHITER_JOIN_TOKEN", token)])?;
+        host.start(&client.http).await?;
+    }
+    let [mut beta, judge] = others;
+    let view = client
+        .wait_for(&alpha, "/cluster", "three hosts", |view| {
+            online(view) == 3 && view.get("voters") == Some(&Value::from(3))
+        })
+        .await?;
+    let nodes = view.get("nodes").and_then(Value::as_array);
+    let is_witness = |node: &&Value| node.get("witness") == Some(&Value::from(true));
+    let witnesses = nodes.into_iter().flatten().filter(is_witness);
+    let witnesses: Vec<&str> = witnesses
+        .filter_map(|node| node.get("name").and_then(Value::as_str))
+        .collect();
+    assert_eq!(witnesses, ["judge"], "{view}");
+
+    // Nothing is put on the witness, and nothing moves to it.
+    let mut on_witness = vm(310);
+    if let Value::Object(fields) = &mut on_witness {
+        fields.insert("node".to_owned(), Value::from("judge"));
+    }
+    let (status, answer) = client
+        .ask(&alpha, Method::POST, "/workloads", Some(&on_witness))
+        .await?;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{answer}");
+    client
+        .expect(&alpha, Method::POST, "/workloads", Some(&vm(310)))
+        .await?;
+    let to_witness = json_obj([("to", "judge")]);
+    let (status, answer) = client
+        .ask(
+            &beta,
+            Method::POST,
+            "/workloads/310/migrate",
+            Some(&to_witness),
+        )
+        .await?;
+    assert!(!status.is_success(), "{status}: {answer}");
+    // The witness answers the API like every member.
+    let seen = client
+        .expect(&judge, Method::GET, "/workloads/310", None)
+        .await?;
+    assert_ne!(seen.get("node"), Some(&Value::from("judge")), "{seen}");
+
+    // One of the two hosts fails. The other one and the witness are the majority.
+    beta.kill();
+    client
+        .wait_for(&alpha, "/cluster", "two of three", |view| {
+            let leader = view.get("leader").and_then(Value::as_str);
+            online(view) == 2 && leader.is_some_and(|leader| leader != "beta")
+        })
+        .await?;
+    client
+        .expect(&alpha, Method::POST, "/workloads", Some(&vm(311)))
+        .await?;
+    let made = client
+        .expect(&judge, Method::GET, "/workloads/311", None)
+        .await?;
+    assert_ne!(made.get("node"), Some(&Value::from("judge")), "{made}");
+    beta.start(&client.http).await?;
+    client
+        .wait_for(&beta, "/workloads/311", "the news", |workload| {
+            workload.get("vmid") == Some(&Value::from(311))
+        })
+        .await?;
+    Ok(())
+}
+
+#[test]
+fn a_witness_keeps_two_hosts_working_when_one_fails() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(two_hosts_and_a_witness(dir.path()));
+    if result.is_err() {
+        for name in ["alpha", "beta", "judge"] {
+            let log = fs::read_to_string(dir.path().join(name).join("daemon.log"));
+            eprintln!("--- {name}\n{}", log.unwrap_or_default());
+        }
+    }
+    result
 }
 
 #[test]

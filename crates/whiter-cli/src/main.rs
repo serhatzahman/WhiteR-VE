@@ -10,6 +10,7 @@ mod connect;
 mod describe;
 mod history;
 mod manage;
+mod netstore;
 mod output;
 mod snapshots;
 mod status;
@@ -113,6 +114,20 @@ enum Commands {
         node: Option<String>,
         #[command(subcommand)]
         command: Option<storage::DisksCommand>,
+    },
+    /// Show the folders of other computers (NFS, SMB) on a host, add one, or take one away.
+    Folders {
+        #[arg(long, global = true)]
+        node: Option<String>,
+        #[command(subcommand)]
+        command: Option<netstore::FoldersCommand>,
+    },
+    /// Show the disks of other computers that a host reaches over iSCSI, or log in to more.
+    Iscsi {
+        #[arg(long, global = true)]
+        node: Option<String>,
+        #[command(subcommand)]
+        command: Option<netstore::IscsiCommand>,
     },
     /// Who may open the web interface of the cluster.
     #[command(subcommand)]
@@ -356,11 +371,22 @@ impl Session {
     }
 }
 
+/// All commands together need more room than the megabyte Windows gives the first thread.
+const STACK_BYTES: usize = 8 * 1024 * 1024;
+
 fn main() -> Result<()> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
-    runtime.block_on(async_main())
+    let work = std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(Box::pin(async_main()))
+        })?;
+    match work.join() {
+        Ok(result) => result,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
 }
 
 async fn async_main() -> Result<()> {
@@ -479,6 +505,12 @@ async fn run(session: &Session, command: Commands) -> Result<()> {
         Commands::Storage { node } => storage::run(session, node.as_deref()).await,
         Commands::Disks { node, command } => {
             storage::disks(session, node.as_deref(), command).await
+        }
+        Commands::Folders { node, command } => {
+            netstore::folders(session, node.as_deref(), command).await
+        }
+        Commands::Iscsi { node, command } => {
+            netstore::iscsi(session, node.as_deref(), command).await
         }
         Commands::Web(command) => storage::web(session, command).await,
         Commands::Networks { addresses } => networks(session, addresses).await,

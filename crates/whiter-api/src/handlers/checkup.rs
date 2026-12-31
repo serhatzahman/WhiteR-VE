@@ -245,9 +245,33 @@ impl AppState {
         Ok(findings)
     }
 
+    /// Updates of the operating system, as far as the host can count them.
+    async fn check_system_updates(&self) -> Option<Finding> {
+        let never = crate::handlers::sysupdate::Fetch::Never;
+        // What cannot be counted now is told as it was.
+        let _ = self.look_for_system_updates(never).await;
+        let look = self.runtime.system_look();
+        let updates = look.found()?;
+        let finding = |status| Finding::new("system_updates", Group::Health, status);
+        Some(match (updates.pending, updates.security) {
+            (0, _) => finding(Status::Ok),
+            (pending, 0) => finding(Status::Hint).with(pending),
+            // Some of them close security holes.
+            (pending, _) => finding(Status::Warn).with(pending),
+        })
+    }
+
     async fn check_space(&self) -> CoreResult<Vec<Finding>> {
         let mut findings = Vec::new();
-        for pool in self.hypervisor.storage_pools().await? {
+        let pools = self.hypervisor.storage_pools().await?;
+        // A pool that was not there at the start is not among those of the hypervisor.
+        for missing in self.runtime.missing_pools() {
+            if pools.iter().all(|pool| pool.name != missing) {
+                let offline = Finding::new("storage_online", Group::Health, Status::Fail);
+                findings.push(offline.about(missing));
+            }
+        }
+        for pool in pools {
             if !pool.online {
                 let offline = Finding::new("storage_online", Group::Health, Status::Fail);
                 findings.push(offline.about(&pool.name));
@@ -307,13 +331,16 @@ impl AppState {
     /// Looks at everything on this host that its owner should know about.
     pub(crate) async fn checkup(&self) -> CoreResult<Checkup> {
         let mut findings = Vec::new();
-        let runs_vms = self.hypervisor.capabilities().runs_vms;
-        let virtualization = if runs_vms { Status::Ok } else { Status::Fail };
-        findings.push(Finding::new(
-            "virtualization",
-            Group::Health,
-            virtualization,
-        ));
+        // A witness is not meant to run anything.
+        if !self.witness {
+            let runs_vms = self.hypervisor.capabilities().runs_vms;
+            let virtualization = if runs_vms { Status::Ok } else { Status::Fail };
+            findings.push(Finding::new(
+                "virtualization",
+                Group::Health,
+                virtualization,
+            ));
+        }
         if let Some(host) = &self.host {
             // A host that cannot answer one question may answer the others.
             if let Ok(pools) = host.disk_pools().await {
@@ -323,6 +350,7 @@ impl AppState {
                 findings.extend(check_disks(&health));
             }
         }
+        findings.extend(self.check_system_updates().await);
         findings.extend(self.check_space().await?);
         findings.extend(self.check_backups()?);
         findings.extend(self.check_accounts()?);

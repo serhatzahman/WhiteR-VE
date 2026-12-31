@@ -21,6 +21,10 @@
 //! `WHITER_TEST_AGENT` is a statically linked `whiter-guest-agent` for the guest agent test.
 //! `WHITER_TEST_BIN_DIR` and `WHITER_TEST_FIRMWARE_DIR` select programs and firmware outside the
 //! usual places.
+//!
+//! The shared folder test needs a guest that knows virtiofs, which CirrOS does not:
+//! `WHITER_TEST_CLOUD_IMAGE` is a cloud image of Debian or Ubuntu, and `WHITER_TEST_VIRTIOFSD`
+//! the file server, if it is not `/usr/libexec/virtiofsd`.
 #![cfg(target_os = "linux")]
 
 use std::collections::{BTreeMap, HashMap};
@@ -34,9 +38,10 @@ use tokio::net::UnixStream;
 use uuid::Uuid;
 use whiter_core::{
     BoxedStream, CoreError, CoreResult, DiskBus, DiskMoveStart, DiskSource, DiskSpec,
-    DynamicMemory, Firmware, GuestProvisioning, HypervisorBackend, ImageFormat, ImportedImage,
-    MemorySpec, MemoryUnit, NicModel, NicNetwork, NicSpec, RescueBootSpec, StopMode, VmConfig,
-    VmDevice, WindowsSetup, Workload, WorkloadKeys, WorkloadKind, WorkloadStatus, generate_mac,
+    DynamicMemory, Firmware, FolderDevice, GuestProvisioning, HypervisorBackend, ImageFormat,
+    ImportedImage, MemorySpec, MemoryUnit, NicModel, NicNetwork, NicSpec, RescueBootSpec, StopMode,
+    VmConfig, VmDevice, WindowsSetup, Workload, WorkloadKeys, WorkloadKind, WorkloadStatus,
+    generate_mac,
 };
 use whiter_kvm::iso::{self, IsoFile};
 use whiter_kvm::{KvmBackend, KvmConfig};
@@ -130,6 +135,8 @@ impl Host {
             qemu_img: program("qemu-img"),
             qemu_nbd: program("qemu-nbd"),
             swtpm: program("swtpm"),
+            virtiofsd: std::env::var_os("WHITER_TEST_VIRTIOFSD")
+                .map_or_else(|| PathBuf::from("/usr/libexec/virtiofsd"), PathBuf::from),
         };
         std::fs::create_dir_all(&config.image_dir)?;
         std::fs::copy(image, config.image_dir.join("cirros.img"))?;
@@ -217,10 +224,18 @@ impl Console {
     }
 
     async fn login(&mut self) -> TestResult {
+        self.login_as("cirros", "gocubsgo").await
+    }
+
+    async fn login_as(&mut self, user: &str, password: &str) -> TestResult {
         self.read_until("login: ").await?;
-        self.stream.write_all(b"cirros\n").await?;
+        self.stream
+            .write_all(format!("{user}\n").as_bytes())
+            .await?;
         self.read_until("Password: ").await?;
-        self.stream.write_all(b"gocubsgo\n").await?;
+        self.stream
+            .write_all(format!("{password}\n").as_bytes())
+            .await?;
         self.read_until("$ ").await?;
         // Kernel messages would end up between the output of commands.
         self.shell("sudo dmesg -n 1").await?;
@@ -445,6 +460,116 @@ fn hardware_changes_reach_the_running_guest() -> TestResult {
         kvm.start_workload(101, vm.id).await?;
         assert!(host.command_line(&vm)?.contains("host-net1"));
         kvm.stop_workload(101, vm.id, StopMode::Force, 10).await?;
+        Ok(())
+    })
+}
+
+/// Whether the process of a pid file is still there.
+fn lives(pid_file: &Path) -> bool {
+    std::fs::read_to_string(pid_file).is_ok_and(|pid| Path::new("/proc").join(pid.trim()).exists())
+}
+
+/// The console of a guest that has set itself up from the seed volume.
+async fn cloud_console(host: &Host, vm: &Workload) -> Result<Console, TestError> {
+    let mut console = host.serial(vm).await?;
+    let guest = provisioning();
+    let password = guest.admin_password.as_deref().map_or("", String::as_str);
+    console.login_as(&guest.admin_user, password).await?;
+    Ok(console)
+}
+
+#[test]
+#[ignore = "needs KVM, virtiofsd, and a cloud image"]
+fn shared_folder_reaches_the_guest() -> TestResult {
+    run(async {
+        let image = std::env::var_os("WHITER_TEST_CLOUD_IMAGE");
+        let image = image.ok_or("WHITER_TEST_CLOUD_IMAGE is not set")?;
+        let host = Host::new()?;
+        std::fs::copy(image, host.config.image_dir.join("cloud.img"))?;
+        let kvm = host.daemon().await?;
+        let shared = host.dir.path().join("papers");
+        std::fs::create_dir_all(&shared)?;
+        std::fs::write(shared.join("from-host.txt"), "written on the host\n")?;
+        let folder = |read_only| FolderDevice {
+            id: "fs0".to_owned(),
+            share: "papers".to_owned(),
+            path: shared.clone(),
+            read_only,
+        };
+        let mut vm = workload(
+            140,
+            VmConfig {
+                firmware: Some(Firmware::Bios),
+                disks: vec![DiskSpec {
+                    size_gib: 8,
+                    source: Some(DiskSource::Image {
+                        name: "cloud.img".to_owned(),
+                    }),
+                    ..cirros_disk()
+                }],
+                nics: vec![user_nic("net0")],
+                ..VmConfig::default()
+            },
+        );
+        vm.memory.value = 1024;
+        kvm.define_workload(&vm).await?;
+        kvm.attach_device(140, vm.id, &VmDevice::Folder(folder(false)))
+            .await?;
+        kvm.provision_workload(140, vm.id, Some(&provisioning()))
+            .await?;
+        kvm.start_workload(140, vm.id).await?;
+        let pid_file = host.vm_dir(&vm).join("fs0.pid");
+        assert!(lives(&pid_file), "the file server runs");
+        // The memory of a running guest cannot change its kind.
+        assert!(matches!(
+            kvm.detach_device(140, vm.id, "fs0").await,
+            Err(CoreError::Conflict(_))
+        ));
+
+        let mut console = cloud_console(&host, &vm).await?;
+        let mount = "sudo mkdir -p /mnt/p; sudo mount -t virtiofs papers /mnt/p";
+        assert_eq!(console.shell(mount).await?, "");
+        assert_eq!(
+            console.shell("cat /mnt/p/from-host.txt").await?,
+            "written on the host"
+        );
+        console
+            .shell("echo written in the guest | sudo tee /mnt/p/from-guest.txt >/dev/null; sync")
+            .await?;
+        assert_eq!(
+            std::fs::read_to_string(shared.join("from-guest.txt"))?,
+            "written in the guest\n"
+        );
+        // What the host writes later is there at once.
+        std::fs::write(shared.join("later.txt"), "later\n")?;
+        assert_eq!(console.shell("cat /mnt/p/later.txt").await?, "later");
+
+        kvm.stop_workload(140, vm.id, StopMode::Force, 10).await?;
+        assert!(!lives(&pid_file), "the file server ends with the VM");
+
+        // The same folder, which the guest now only reads.
+        kvm.detach_device(140, vm.id, "fs0").await?;
+        kvm.attach_device(140, vm.id, &VmDevice::Folder(folder(true)))
+            .await?;
+        kvm.start_workload(140, vm.id).await?;
+        let mut console = cloud_console(&host, &vm).await?;
+        assert_eq!(console.shell(mount).await?, "");
+        assert_eq!(console.shell("cat /mnt/p/later.txt").await?, "later");
+        let refused = console
+            .shell("sudo touch /mnt/p/refused.txt 2>&1; ls /mnt/p | grep -c refused")
+            .await?;
+        assert!(refused.ends_with('0'), "{refused}");
+        assert!(!shared.join("refused.txt").exists());
+        kvm.stop_workload(140, vm.id, StopMode::Force, 10).await?;
+
+        // Without its folder the VM does not start, and says why.
+        std::fs::remove_dir_all(&shared)?;
+        let missing = kvm.start_workload(140, vm.id).await;
+        assert!(
+            matches!(missing, Err(CoreError::Conflict(_))),
+            "{missing:?}"
+        );
+        kvm.delete_workload(140, vm.id).await?;
         Ok(())
     })
 }

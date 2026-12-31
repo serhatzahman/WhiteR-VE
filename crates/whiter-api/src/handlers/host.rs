@@ -381,55 +381,77 @@ pub(crate) async fn create_pool(
     validate_pool_name(&req.name)?;
     let target = format!("node/{}/pool/{}", state.node, req.name);
     let change = move |state: AppState| async move {
-        let remembered = state.added_pools.clone().ok_or_else(|| {
-            ApiError::Unsupported("this host cannot make storage pools out of disks".to_owned())
-        })?;
+        check_new_pool(&state, &req.name).await?;
         let host = state.require_host()?.clone();
-        let pools = state.hypervisor.storage_pools().await?;
-        if pools.iter().any(|pool| pool.name == req.name) {
-            return Err(ApiError::Conflict(format!(
-                "there is a storage pool called '{}' already",
-                req.name
-            )));
-        }
-        let is_busy = |task: &Task| task.state == TaskState::Running;
-        if state.runtime.tasks.list().iter().any(is_busy) {
-            return Err(ApiError::Conflict(
-                "something is still being worked on, and the service has to start again for a \
-                 new storage pool. Try again when it is done"
-                    .to_owned(),
-            ));
-        }
         let location = host
             .create_disk_pool(&req.name, &req.disk, req.erase)
             .await?;
-        let line = format!("{}={location}\n", req.name);
-        let written = tokio::task::spawn_blocking(move || {
-            use std::io::Write;
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&remembered)?;
-            file.write_all(line.as_bytes())?;
-            file.sync_all()
-        });
-        let written = written
-            .await
-            .map_err(|err| ApiError::Internal(format!("blocking task failed: {err}")))?;
-        written.map_err(|err| {
-            ApiError::Internal(format!(
-                "the pool exists, but could not be remembered: {err}"
-            ))
-        })?;
-        host.restart_service().await?;
-        let pool = NewPool {
-            name: req.name,
-            location,
-            restarts: true,
-        };
+        let pool = remember_pool(&state, req.name, location).await?;
         Ok((StatusCode::CREATED, Json(pool)))
     };
     administer(state, auth, "host.create_pool", target, change).await
+}
+
+/// Says whether this host can get a storage pool of that name now. Asked before anything is
+/// changed, because the service has to start again for a new pool.
+pub(crate) async fn check_new_pool(state: &AppState, name: &str) -> Result<(), ApiError> {
+    if state.added_pools.is_none() {
+        return Err(ApiError::Unsupported(
+            "this host cannot make new storage pools".to_owned(),
+        ));
+    }
+    state.require_host()?;
+    let pools = state.hypervisor.storage_pools().await?;
+    if pools.iter().any(|pool| pool.name == name) {
+        return Err(ApiError::Conflict(format!(
+            "there is a storage pool called '{name}' already"
+        )));
+    }
+    let is_busy = |task: &Task| task.state == TaskState::Running;
+    if state.runtime.tasks.list().iter().any(is_busy) {
+        return Err(ApiError::Conflict(
+            "something is still being worked on, and the service has to start again for a \
+             new storage pool. Try again when it is done"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Writes a new storage pool down for the next start of the service, and starts the service
+/// again so that it opens the pool.
+pub(crate) async fn remember_pool(
+    state: &AppState,
+    name: String,
+    location: String,
+) -> Result<NewPool, ApiError> {
+    let remembered = state.added_pools.clone().ok_or_else(|| {
+        ApiError::Unsupported("this host cannot make new storage pools".to_owned())
+    })?;
+    let line = format!("{name}={location}\n");
+    let written = tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&remembered)?;
+        file.write_all(line.as_bytes())?;
+        file.sync_all()
+    });
+    let written = written
+        .await
+        .map_err(|err| ApiError::Internal(format!("blocking task failed: {err}")))?;
+    written.map_err(|err| {
+        ApiError::Internal(format!(
+            "the pool exists, but could not be remembered: {err}"
+        ))
+    })?;
+    state.require_host()?.restart_service().await?;
+    Ok(NewPool {
+        name,
+        location,
+        restarts: true,
+    })
 }
 
 #[derive(Deserialize)]

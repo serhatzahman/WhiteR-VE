@@ -15,6 +15,14 @@ Her konteynerin ve stack'in kendi diski, kendi yetkisiz kullanıcı aralığı, 
 - Kasadaki bir Tailscale anahtarı seçilirse konteyner ilk açılışta tailnet'e katılır.
 - `nesting` kendiliğinden açıktır. `tun`, VPN programları için `/dev/net/tun` sağlar.
 
+### Sunucunun USB aygıtları
+
+Sistem konteyneri, sunucusuna takılı USB aygıtlarını kullanabilir; örneğin akıllı ev için bir Zigbee çubuğu ya da bir yazıcı. Konteyneri durdurun ve menüsünden **Sunucunun USB aygıtları** seçin ya da `{"devices": [{"vendor_id": 4292, "product_id": 60000}]}` ile `PUT /workloads/{vmid}/usb-devices` gönderin. Sunucuda `lsusb` iki numarayı da onaltılık gösterir, API ise onluk ister: 4292 ve 60000, `10c4:ea60` demektir.
+
+- Konteyner aygıt dosyalarını alır (`/dev/ttyUSB0`, `/dev/ttyACM0`, `/dev/hidraw0`, `/dev/bus/usb/...`, kameralar, yazıcılar). USB diskler verilmez.
+- Aygıt konteyner başlarken takılı olmalıdır; çıkarılıp yeniden takılan aygıt için konteyner yeniden başlatılır.
+- Aygıtı yalnızca yöneticiler verebilir, konteyner başına en çok dört tane; böyle bir konteyner başka sunucuya taşınamaz.
+
 ## Stack'ler
 
 ![Compose dosyasından stack oluşturma](images/tr/desktop-create-stack.webp)

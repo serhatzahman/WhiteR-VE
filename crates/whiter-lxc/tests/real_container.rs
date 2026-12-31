@@ -7,6 +7,9 @@
 //!
 //! `/root/templates` has to contain `alpine.tar.xz`, `debian.tar.zst`, `ubuntu.tar.xz`, a damaged
 //! `broken.tar.gz`, and `alpine-tailscale.tar` with a stand-in for the `tailscale` program.
+//!
+//! `WHITER_TEST_USB` is the vendor and product of a USB device that is plugged into the host,
+//! such as `0627:0001`, for the test that hands one to a container.
 
 #![cfg(target_os = "linux")]
 
@@ -26,9 +29,10 @@ use whiter_container::user_ids::UserIds;
 use whiter_core::{
     CloneSource, ContainerConfig, ContainerNic, CoreError, CoreResult, GuestProvisioning,
     HypervisorBackend, MemorySpec, MemoryUnit, RootDisk, SnapshotContent, StaticNetwork, StopMode,
-    TailscaleJoin, TerminalInput, TerminalRequest, WindowsSetup, Workload, WorkloadKind,
-    WorkloadStatus, generate_mac,
+    TailscaleJoin, TerminalInput, TerminalRequest, UsbPassthrough, WindowsSetup, Workload,
+    WorkloadKind, WorkloadStatus, generate_mac,
 };
+use whiter_lxc::usb::{NODES, SYSFS, device_files};
 use whiter_lxc::{LxcBackend, LxcConfig};
 use whiter_net::AllowedBridges;
 use whiter_storage::PoolSpec;
@@ -124,6 +128,7 @@ impl Host {
                 }],
                 nesting: true,
                 tun: false,
+                usb_devices: Vec::new(),
             }),
             stack: None,
             network_policy: Default::default(),
@@ -315,6 +320,100 @@ fn containers_live_through_their_whole_life() -> TestResult {
         lxc.delete_workload(200, ct.id).await?;
         assert_eq!(lxc.runtime_state(200).await?, None);
         assert_no_traces(&host, 200)
+    })
+}
+
+#[test]
+#[ignore = "needs root, LXC, and a USB device"]
+fn usb_devices_of_the_host_work_in_the_container() -> TestResult {
+    run(async {
+        let wanted = std::env::var("WHITER_TEST_USB").map_err(|_| "WHITER_TEST_USB is not set")?;
+        let (vendor, product) = wanted.split_once(':').ok_or("vendor:product")?;
+        let usb = UsbPassthrough {
+            id: "usb0".to_owned(),
+            vendor_id: u16::from_str_radix(vendor, 16)?,
+            product_id: u16::from_str_radix(product, 16)?,
+        };
+        let files = device_files(Path::new(SYSFS), &usb)?;
+        let own_nodes = || -> Result<usize, std::io::Error> {
+            let Ok(entries) = std::fs::read_dir(NODES) else {
+                return Ok(0);
+            };
+            let names = entries.flatten().map(|entry| entry.file_name());
+            Ok(names
+                .filter(|name| name.to_string_lossy().starts_with("206-"))
+                .count())
+        };
+
+        let host = Host::new()?;
+        let lxc = host.daemon().await?;
+        let ct = host.container(206, "alpine.tar.xz");
+        create(&lxc, &ct, &provisioning()).await?;
+        lxc.set_usb_devices(206, ct.id, std::slice::from_ref(&usb))
+            .await?;
+        lxc.start_workload(206, ct.id).await?;
+        // A running container keeps what it has.
+        assert!(matches!(
+            lxc.set_usb_devices(206, ct.id, &[]).await,
+            Err(CoreError::Conflict(_))
+        ));
+        assert_eq!(own_nodes()?, 1);
+
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        for file in &files {
+            // They belong to the root of the container, with the numbers of the host.
+            let listed = shell.run(&format!("ls -ln /dev/{}", file.name)).await?;
+            let fields: Vec<&str> = listed.split_whitespace().collect();
+            assert_eq!(fields.first(), Some(&"crw-rw----"), "{listed}");
+            assert_eq!(fields.get(2..4), Some(&["0", "0"][..]), "{listed}");
+            let numbers = format!("{}, {}", file.major, file.minor);
+            let squeezed = fields.get(4..6).map(|pair| pair.join(" "));
+            assert_eq!(squeezed.as_deref(), Some(numbers.as_str()), "{listed}");
+        }
+        // The device answers: its description begins with 18 bytes that name vendor and product.
+        let device = files.iter().find(|file| file.name.starts_with("bus/usb/"));
+        let device = device.ok_or("the device itself is not among its files")?;
+        let read = format!(
+            "head -c 18 /dev/{} | hexdump -v -e '1/1 \"%02x\"'",
+            device.name
+        );
+        let description = shell.run(&read).await?;
+        let [vendor_low, vendor_high] = usb.vendor_id.to_le_bytes();
+        let [product_low, product_high] = usb.product_id.to_le_bytes();
+        let ids = format!("{vendor_low:02x}{vendor_high:02x}{product_low:02x}{product_high:02x}");
+        assert_eq!(description.get(16..24), Some(ids.as_str()), "{description}");
+        // Other devices of the host stay out of reach.
+        let others = shell.run("ls /dev/bus/usb/*/* | wc -l").await?;
+        assert_eq!(others, "1");
+
+        lxc.stop_workload(206, ct.id, StopMode::Force, 10).await?;
+        assert_eq!(own_nodes()?, 0, "the nodes go with the container");
+
+        // A device that is not plugged in keeps the container from starting, and it says so.
+        let absent = UsbPassthrough {
+            id: "usb1".to_owned(),
+            vendor_id: 0xfff0,
+            product_id: 0xfff1,
+        };
+        lxc.set_usb_devices(206, ct.id, &[usb.clone(), absent])
+            .await?;
+        let refused = lxc.start_workload(206, ct.id).await;
+        assert!(
+            matches!(&refused, Err(CoreError::Conflict(text)) if text.contains("fff0:fff1")),
+            "{refused:?}"
+        );
+        assert_eq!(lxc.runtime_state(206).await?, Some(WorkloadStatus::Stopped));
+        assert_eq!(own_nodes()?, 0);
+
+        // Without devices it is an ordinary container again.
+        lxc.set_usb_devices(206, ct.id, &[]).await?;
+        lxc.start_workload(206, ct.id).await?;
+        let mut shell = Shell::open(&lxc, &ct, None).await?;
+        let gone = shell.run("ls /dev/bus 2>&1 | wc -l").await?;
+        assert_eq!(gone, "1");
+        lxc.stop_workload(206, ct.id, StopMode::Force, 10).await?;
+        lxc.delete_workload(206, ct.id).await?;
+        assert_no_traces(&host, 206)
     })
 }
 

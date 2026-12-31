@@ -10,8 +10,8 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use whiter_core::{
-    CoreError, CoreResult, Records, Share, ShareAccount, StackConfig, Workload, share_key,
-    validate_share_name, validate_share_password,
+    CoreError, CoreResult, Records, Share, ShareAccount, StackConfig, VmDevice, Workload,
+    share_key, validate_share_name, validate_share_password,
 };
 use whiter_oci::apps::AppSettingKind;
 use whiter_oci::compose::Stack;
@@ -31,9 +31,12 @@ fn folders_in(config: &StackConfig) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// Names of the shared folders a stack or a virtual machine uses.
 pub(crate) fn folders_of(workload: &Workload) -> Vec<String> {
-    let folders = workload.stack.as_ref().map(folders_in);
-    folders.unwrap_or_default().into_iter().collect()
+    let mut folders = workload.stack.as_ref().map(folders_in).unwrap_or_default();
+    let given = workload.vm.iter().flat_map(|vm| &vm.folders);
+    folders.extend(given.map(|folder| folder.share.clone()));
+    folders.into_iter().collect()
 }
 
 impl AppState {
@@ -83,6 +86,42 @@ impl AppState {
         wanted.into_iter().map(find).collect()
     }
 
+    /// Fills in where the share of a folder for a virtual machine is on this host. Whatever
+    /// place the device names is replaced, so that nobody can reach other folders of the host.
+    pub(crate) fn placed_device(
+        &self,
+        project_id: &str,
+        device: VmDevice,
+    ) -> Result<VmDevice, ApiError> {
+        let VmDevice::Folder(mut folder) = device else {
+            return Ok(device);
+        };
+        validate_share_name(&folder.share)?;
+        let mut shares = self.local_shares()?.into_iter();
+        let share =
+            shares.find(|share| share.name == folder.share && share.project_id == project_id);
+        let Some(share) = share else {
+            return Err(ApiError::BadRequest(format!(
+                "the project has no shared folder '{}' on this host",
+                folder.share
+            )));
+        };
+        folder.path = share.path;
+        Ok(VmDevice::Folder(folder))
+    }
+
+    /// The same for all folders of a new virtual machine.
+    pub(crate) fn place_folders(&self, workload: &mut Workload) -> Result<(), ApiError> {
+        let project_id = workload.project_id.clone();
+        for folder in workload.vm.iter_mut().flat_map(|vm| &mut vm.folders) {
+            let placed = self.placed_device(&project_id, VmDevice::Folder(folder.clone()))?;
+            if let VmDevice::Folder(placed) = placed {
+                *folder = placed;
+            }
+        }
+        Ok(())
+    }
+
     /// The host with all folders that a request for a new stack or the application `app` needs.
     pub(crate) fn host_of_folders(&self, app: Option<&str>, body: &Value) -> Option<String> {
         let project = body.get("project_id")?.as_str()?;
@@ -105,8 +144,21 @@ impl AppState {
                     #[serde(default)]
                     variables: BTreeMap<String, String>,
                 }
-                let stack = Described::deserialize(body.get("stack")?).ok()?;
-                Stack::parse(&stack.compose, &stack.variables).ok()?.folders
+                match body.get("stack") {
+                    Some(stack) => {
+                        let stack = Described::deserialize(stack).ok()?;
+                        Stack::parse(&stack.compose, &stack.variables).ok()?.folders
+                    }
+                    // Folders that a new virtual machine gets.
+                    None => {
+                        let devices = body.get("vm")?.get("devices")?.as_array()?;
+                        let shares = devices.iter().filter_map(|device| device.get("share"));
+                        shares
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    }
+                }
             }
         };
         let shares: Vec<Share> = self.store.records().ok()?;

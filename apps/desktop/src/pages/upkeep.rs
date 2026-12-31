@@ -4,7 +4,8 @@
 use iced::widget::column;
 use serde_json::Value;
 use whiter_client::{
-    ApiRequest, Finding, Method, PoolDisk, PoolGroup, Protected, RecoveryRun, RollingPlan,
+    ApiRequest, Finding, Method, NetworkFolder, PoolDisk, PoolGroup, Protected, RecoveryRun,
+    RollingPlan,
 };
 use whiter_core::WebAccess;
 
@@ -81,6 +82,10 @@ fn finding_texts(ui: Ui<'_>, name: &str) -> (String, String) {
             say!(ui, "checkup-storage-space"),
             say!(ui, "checkup-storage-space-advice"),
         ),
+        "system_updates" => advice(
+            say!(ui, "checkup-system-updates"),
+            say!(ui, "checkup-system-updates-advice"),
+        ),
         "mail" => advice(say!(ui, "checkup-mail"), say!(ui, "checkup-mail-advice")),
         "ups" => advice(say!(ui, "checkup-ups"), say!(ui, "checkup-ups-advice")),
         "web_access" => advice(
@@ -111,6 +116,7 @@ fn measured(ui: Ui<'_>, finding: &Finding) -> Option<String> {
             say!(ui, "checkup-value-workloads", value = value)
         }
         "storage_space" => say!(ui, "checkup-value-full", value = value),
+        "system_updates" => say!(ui, "checkup-value-updates", value = value),
         _ => value.to_owned(),
     })
 }
@@ -584,6 +590,100 @@ pub fn view_recovery_plans(app: &App) -> Option<View<'_>> {
         ui.section(say!(ui, "recovery-plans"), nothing(), content)
             .into(),
     )
+}
+
+/// Updates of the operating system that wait on the host. A boot environment installs them.
+pub fn view_system_updates(app: &App) -> View<'_> {
+    let ui = app.ui();
+    let slot = &app.data.system_updates;
+    // The host asks once a day by itself.
+    let request = ApiRequest::get(&["host", "system-updates"]).query("refresh", "true");
+    let call = Call::Plain(request.on(app.host.as_deref()));
+    let label = say!(ui, "system-updates-look");
+    let look = Operation::new(label.clone(), call).outdates(&[Topic::SystemUpdates]);
+    let look = ui.secondary(Icon::RefreshCw, label, Message::Run(look));
+    let content: View<'_> = match &slot.value {
+        Some(known) => {
+            let (tone, state) = match (known.pending, known.security) {
+                (0, _) => (Tone::Ok, say!(ui, "system-updates-none")),
+                (count, 0) => (
+                    Tone::Neutral,
+                    say!(ui, "system-updates-waiting", count = count),
+                ),
+                (count, security) => (
+                    Tone::Warn,
+                    say!(
+                        ui,
+                        "system-updates-security",
+                        count = count,
+                        security = security
+                    ),
+                ),
+            };
+            let asked = known
+                .lists_from
+                .and_then(|secs| chrono::DateTime::from_timestamp(secs, 0));
+            let mut detail: Vec<String> = asked
+                .map(|time| say!(ui, "update-checked", time = local_time(&time.to_rfc3339())))
+                .into_iter()
+                .collect();
+            detail.extend(known.problem.clone());
+            let entry = ui.entry(Icon::Server, tone, state, detail.join(", "), Vec::new());
+            let mut content = column![ui.list(vec![entry])].spacing(8);
+            if !known.packages.is_empty() {
+                let names = known.packages.iter().take(SHOWN);
+                let names: Vec<&str> = names.map(|package| package.name.as_str()).collect();
+                content = content.push(ui.small(names.join(", ")));
+            }
+            content
+                .push(ui.small(say!(ui, "system-updates-note")))
+                .into()
+        }
+        None => {
+            let empty = (Icon::Loader, say!(ui, "loading"));
+            list(ui, slot.error.as_ref(), Vec::new(), empty)
+        }
+    };
+    ui.section(say!(ui, "system-updates"), look, content).into()
+}
+
+fn view_network_folder<'a>(ui: Ui<'a>, folder: &NetworkFolder) -> View<'a> {
+    let from = match folder.kind.as_str() {
+        "nfs" => format!("NFS {}:{}", folder.server, folder.path),
+        _ => format!("SMB //{}/{}", folder.server, folder.path),
+    };
+    let (tone, state) = if folder.connected {
+        let free = ui.bytes(folder.free_bytes);
+        let total = ui.bytes(folder.total_bytes);
+        let space = say!(ui, "network-folder-free", free = free, total = total);
+        (Tone::Ok, space)
+    } else {
+        (Tone::Err, say!(ui, "network-folder-away"))
+    };
+    let detail = format!("{from}, {state}");
+    ui.entry(
+        Icon::FolderOpen,
+        tone,
+        folder.name.clone(),
+        detail,
+        Vec::new(),
+    )
+}
+
+/// Folders of other computers that the host has mounted, for disks and for backups.
+pub fn view_network_folders(app: &App) -> View<'_> {
+    let ui = app.ui();
+    let slot = &app.data.network_folders;
+    let entries = slot
+        .all()
+        .iter()
+        .map(|known| view_network_folder(ui, known));
+    let empty = (Icon::FolderOpen, say!(ui, "network-folders-empty"));
+    let content = list(ui, slot.error.as_ref(), entries.collect(), empty);
+    let note = ui.small(say!(ui, "network-folders-note"));
+    let content = column![note, content].spacing(8);
+    ui.section(say!(ui, "network-folders"), nothing(), content)
+        .into()
 }
 
 /// Who reaches the pages of the web interface.

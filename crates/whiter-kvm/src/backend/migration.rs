@@ -234,6 +234,11 @@ impl KvmBackend {
                 "a workload with passed-through devices cannot leave its host".to_owned(),
             ));
         }
+        if !hardware.folders.is_empty() {
+            return Err(CoreError::Conflict(
+                "a workload with shared folders of its host cannot leave it".to_owned(),
+            ));
+        }
         let disks = self.describe_disks(&workload)?;
         // The running TPM is part of the machine and moves with it.
         let files = if is_running { &FILES[..2] } else { &FILES[..] };
@@ -275,6 +280,12 @@ impl KvmBackend {
                 "workload {} is already on this host",
                 spec.vmid
             )));
+        }
+        // Their places are those of another host, and nobody has checked them here.
+        if !spec.vm_config().folders.is_empty() {
+            return Err(CoreError::Validation(
+                "a workload cannot bring shared folders of another host".to_owned(),
+            ));
         }
         self.check_host_support(spec)?;
         let has_media = offer

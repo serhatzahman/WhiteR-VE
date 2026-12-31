@@ -21,6 +21,7 @@ mod migration;
 mod network;
 mod notices;
 mod orchestrator;
+mod passkeys;
 mod replication;
 pub mod request;
 mod rolling;
@@ -68,8 +69,9 @@ pub use crate::duties::Pace;
 use crate::error::ApiError;
 use crate::handlers::{
     accounts, apps, automation, checkup, cluster as cluster_handlers, containers, disks, guest,
-    hardware, history, host, imports, jit, library, network as network_handlers, proxy, resources,
-    shares, snapshots, support, tasks as task_handlers, templates, trash, uplink, workloads,
+    hardware, history, host, imports, jit, library, netstore, network as network_handlers, proxy,
+    resources, shares, snapshots, support, sysupdate, tasks as task_handlers, templates, trash,
+    uplink, workloads,
 };
 use crate::metrics::prometheus_metrics;
 pub use crate::network::Flow;
@@ -149,6 +151,9 @@ pub struct AppState {
     /// Set after [`AppState::new`] on hosts that can turn disks into storage pools: the file
     /// that the pools are added to, one `name=location` per line.
     pub added_pools: Option<std::path::PathBuf>,
+    /// Set after [`AppState::new`] on a host that runs nothing and only counts for the majority
+    /// of its cluster.
+    pub witness: bool,
     /// Set after [`AppState::new`] on hosts that keep backups of the computers of people: where
     /// they go unless the settings name another directory.
     pub computer_dir: Option<PathBuf>,
@@ -218,6 +223,7 @@ impl AppState {
             web_access: None,
             bridges: Vec::new(),
             added_pools: None,
+            witness: false,
             directory: None,
             computer_dir: None,
             node,
@@ -485,6 +491,17 @@ pub fn build_router(state: AppState) -> Router {
             get(tokens::list).post(tokens::create),
         )
         .route("/api/v1/auth/tokens/{id}", delete(tokens::delete))
+        .route(
+            "/api/v1/auth/passkey/options",
+            post(passkeys::login_options),
+        )
+        .route("/api/v1/auth/passkey", post(passkeys::login))
+        .route(
+            "/api/v1/auth/passkeys",
+            get(passkeys::list).post(passkeys::create),
+        )
+        .route("/api/v1/auth/passkeys/options", post(passkeys::new_options))
+        .route("/api/v1/auth/passkeys/{id}", delete(passkeys::delete))
         .route("/api/v1/auth/sso", get(sso::offer))
         .route("/api/v1/auth/sso/start", post(sso::start))
         .route(
@@ -598,6 +615,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/workloads/{vmid}/cpu",
             put(containers::set_cpu_control),
+        )
+        .route(
+            "/api/v1/workloads/{vmid}/usb-devices",
+            put(containers::set_usb_devices),
         )
         .route(
             "/api/v1/workloads/{vmid}/services",
@@ -987,6 +1008,7 @@ fn host_routes() -> Router<AppState> {
             "/api/v1/share-accounts/{name}",
             put(shares::put_account).delete(shares::delete_account),
         )
+        .route("/api/v1/host/system-updates", get(sysupdate::get))
         .route("/api/v1/host/power", post(host::power))
         .route("/api/v1/host/pci-devices", get(host::list_pci_devices))
         .route("/api/v1/host/benchmarks/disk", post(host::measure_disk))
@@ -1003,6 +1025,20 @@ fn host_routes() -> Router<AppState> {
         .route("/api/v1/host/pools/{name}/replace", post(disks::replace))
         .route("/api/v1/host/pools/{name}/scrub", post(disks::scrub))
         .route("/api/v1/host/pools/{name}/check", put(disks::set_check))
+        .route(
+            "/api/v1/host/network-folders",
+            get(netstore::list).post(netstore::create),
+        )
+        .route(
+            "/api/v1/host/network-folders/{name}",
+            delete(netstore::delete),
+        )
+        .route("/api/v1/host/iscsi", get(netstore::iscsi))
+        .route("/api/v1/host/iscsi/discover", post(netstore::discover))
+        .route(
+            "/api/v1/host/iscsi/sessions",
+            post(netstore::log_in).delete(netstore::log_out),
+        )
         .route(
             "/api/v1/host/benchmarks/network",
             post(host::measure_network),

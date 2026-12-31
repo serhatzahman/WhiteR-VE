@@ -82,11 +82,12 @@ pub use validate::{
 pub use vault::{EncryptedBlob, EncryptedSecretRecord, VaultArgon2Params, VaultCipher};
 pub use vm::{
     ByteRange, CpuModel, DiskBus, DiskMoveProgress, DiskMoveStart, DiskSource, DiskSpec,
-    DynamicMemory, Firmware, GuestInterface, GuestOs, GuestProvisioning, HostPciDevice,
-    ImageFormat, ImportedImage, NicModel, NicNetwork, NicSpec, PciPassthrough, PoolBenchmark,
-    StaticNetwork, StorageKind, StoragePoolStatus, TailscaleJoin, UsbPassthrough, VgpuKind,
-    VmConfig, VmDevice, WindowsSetup, generate_mac, validate_image_name, validate_import_path,
-    validate_interface_name, validate_iso_name, validate_pool_name, validate_vgpu_kind,
+    DynamicMemory, Firmware, FolderDevice, GuestInterface, GuestOs, GuestProvisioning,
+    HostPciDevice, ImageFormat, ImportedImage, NicModel, NicNetwork, NicSpec, PciPassthrough,
+    PoolBenchmark, StaticNetwork, StorageKind, StoragePoolStatus, TailscaleJoin, UsbPassthrough,
+    VgpuKind, VmConfig, VmDevice, WindowsSetup, generate_mac, validate_image_name,
+    validate_import_path, validate_interface_name, validate_iso_name, validate_pool_name,
+    validate_vgpu_kind,
 };
 pub use web::{WebAccess, WebSettings};
 
@@ -653,6 +654,15 @@ pub trait HypervisorBackend: Send + Sync {
         _control: &CpuControl,
     ) -> CoreResult<()> {
         Err(unsupported("processor limits"))
+    }
+    /// Tells a stopped system container which USB devices of the host it gets at its next start.
+    async fn set_usb_devices(
+        &self,
+        _vmid: u32,
+        _workload_id: Uuid,
+        _devices: &[UsbPassthrough],
+    ) -> CoreResult<()> {
+        Err(unsupported("USB devices of the host"))
     }
     async fn workload_usage(&self, _vmid: u32, _workload_id: Uuid) -> CoreResult<ContainerUsage> {
         Err(unsupported("container usage"))

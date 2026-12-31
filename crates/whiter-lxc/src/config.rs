@@ -9,6 +9,7 @@ use whiter_core::{ContainerConfig, CoreError, CoreResult, Workload};
 use whiter_storage::path_text;
 
 use crate::guest::host_name;
+use crate::usb::DeviceNode;
 
 const DISTRIBUTION_CONFIG: &str = "/usr/share/lxc/config";
 const CONSOLE_LOG_LIMIT: &str = "1MB";
@@ -31,6 +32,8 @@ pub struct Host<'a> {
     pub mtu: fn(&str) -> Option<u16>,
     /// Whether fixed addresses are set from outside, because the container cannot do it.
     pub sets_addresses: bool,
+    /// Device files of the host that appear in the container.
+    pub devices: &'a [DeviceNode],
 }
 
 /// Paths end up in a hook, which LXC runs through a shell.
@@ -100,6 +103,15 @@ pub fn lxc_config(
             "lxc.mount.entry",
             "/dev/net/tun dev/net/tun none bind,create=file 0 0",
         );
+    }
+    for node in host.devices {
+        // Like the tunnel device, without device rules.
+        let entry = format!(
+            "{} {} none bind,create=file 0 0",
+            validate_path(&node.host)?,
+            node.inside
+        );
+        set("lxc.mount.entry", &entry);
     }
     for (index, nic) in container.nics.iter().enumerate() {
         let mut set = |key: &str, value: &str| set(&format!("lxc.net.{index}.{key}"), value);
@@ -176,6 +188,7 @@ pub(crate) mod tests {
             ],
             nesting: false,
             tun: false,
+            usb_devices: Vec::new(),
         })
     }
 
@@ -218,6 +231,10 @@ pub(crate) mod tests {
             port_name: |vmid, nic| format!("wt{vmid}-{nic}"),
             mtu: |bridge| (bridge == "vmbr0").then_some(1450),
             sets_addresses,
+            devices: &[DeviceNode {
+                host: "/dev/whiter/200-a/ttyUSB0".into(),
+                inside: "dev/ttyUSB0".to_owned(),
+            }],
         };
         let workload = workload(container.clone());
         lxc_config(&workload, &container, &host)
@@ -236,6 +253,7 @@ pub(crate) mod tests {
             "lxc.net.0.mtu = 1450",
             "lxc.net.0.veth.vlan.id = 20",
             "lxc.net.1.name = eth1",
+            "lxc.mount.entry = /dev/whiter/200-a/ttyUSB0 dev/ttyUSB0 none bind,create=file 0 0",
         ] {
             assert!(text.lines().any(|l| l == line), "{line} in {text}");
         }

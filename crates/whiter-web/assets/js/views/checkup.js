@@ -20,6 +20,7 @@ const VALUES = {
   backup_elsewhere: 'checkup-value-workloads',
   backup_recent: 'checkup-value-workloads',
   storage_space: 'checkup-value-full',
+  system_updates: 'checkup-value-updates',
 };
 /** Findings whose value is the word of a setting, which has a text of its own. */
 const WORDS = { web_access: 'web-access-' };
@@ -43,6 +44,7 @@ const PLACES = {
   ups: ['settings', 'server'],
   web_access: ['settings', 'security'],
   update: ['settings', 'server'],
+  system_updates: ['settings', 'server'],
 };
 
 /** Names of findings are written with underscores, those of texts with hyphens. */

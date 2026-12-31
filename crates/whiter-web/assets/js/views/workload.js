@@ -9,7 +9,7 @@ import { t } from '../i18n.js';
 import { editLabels, tagsOf } from '../many.js';
 import { data, liveOf, need, usage, workload } from '../store.js';
 import { askGuarded } from '../work.js';
-import { addressesOf, canStart, clone, cpuShare, describeCpu, devicesOf, disksOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, snapshot, start, stop } from '../workload.js';
+import { addressesOf, canStart, clone, cpuShare, describeCpu, devicesOf, disksOf, foldersOf, furtherActions, isRunning, isTemplate, memoryShare, networkTone, snapshot, start, stop } from '../workload.js';
 import { restore } from './backup.js';
 import { buildConsole } from './console.js';
 import firewall from './firewall.js';
@@ -131,6 +131,7 @@ function buildSummary() {
           [t('web-last-backup'), backups ? (backup ? `${time(backup.point.taken_utc)}, ${backup.repository}` : t('none')) : t('loading')],
         ]),
         devicesOf(one).length > 0 && group(t('devices'), devicesOf(one).map(([id, about]) => [id, about, 'mono'])),
+        foldersOf(one).length > 0 && group(t('vm-folders'), foldersOf(one).map((folder) => [folder.share, `${t(folder.read_only ? 'share-read-only' : 'vm-folder-writable')}, mount -t virtiofs ${folder.share} /mnt/${folder.share}`, 'mono'])),
         h('h3', null, t('labels')),
         tagsOf(one).length > 0 && h('div', { class: 'tags' }, tagsOf(one).map((name) => h('span', { class: 'tag' }, name))),
         one.labels?.notes && h('p', { class: 'notes' }, one.labels.notes),

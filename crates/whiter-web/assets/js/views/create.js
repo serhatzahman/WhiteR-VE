@@ -40,7 +40,7 @@ export function networkOptions(isVm) {
 
 export const poolOptions = () => (data.pools ?? []).filter((pool) => pool.online).map((pool) => [pool.name, t('pool-free', { name: pool.name, free: bytes(pool.available_bytes) })]);
 export const projectOptions = () => (data.quotas ?? []).map((quota) => [quota.project_id, quota.display_name && quota.display_name !== quota.project_id ? `${quota.project_id} (${quota.display_name})` : quota.project_id]);
-export const nodeOptions = () => [['', t('node-automatic')], ...nodes().filter((node) => node.online !== false && !node.maintenance_mode).map((node) => [node.name, node.name])];
+export const nodeOptions = () => [['', t('node-automatic')], ...nodes().filter((node) => node.online !== false && !node.maintenance_mode && !node.witness).map((node) => [node.name, node.name])];
 
 function fields() {
   const is = (...kinds) => (values) => kinds.includes(values.kind);

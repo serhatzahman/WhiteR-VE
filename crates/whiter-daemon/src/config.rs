@@ -33,6 +33,9 @@ pub enum HypervisorKind {
     Containers,
     /// Simulation that runs nothing.
     Stub,
+    /// Runs nothing. The host only counts for the majority of its cluster, as the third one
+    /// beside two hosts, so that either of them can fail. A small computer is enough.
+    Witness,
 }
 
 /// Storage pool given as `name=location`.
@@ -265,6 +268,13 @@ pub struct DaemonArgs {
     pub swtpm: PathBuf,
     #[arg(long, env = "WHITER_QEMU_NBD", default_value = "qemu-nbd")]
     pub qemu_nbd: PathBuf,
+    /// Offers shared folders of the host to virtual machines.
+    #[arg(
+        long,
+        env = "WHITER_VIRTIOFSD",
+        default_value = "/usr/libexec/virtiofsd"
+    )]
+    pub virtiofsd: PathBuf,
 
     /// Where the disks of containers are mounted. Has to be empty after a restart of the host,
     /// and its path must be short.
@@ -588,6 +598,7 @@ impl DaemonArgs {
             qemu_img: self.qemu_img.clone(),
             qemu_nbd: self.qemu_nbd.clone(),
             swtpm: self.swtpm.clone(),
+            virtiofsd: self.virtiofsd.clone(),
         })
     }
 
@@ -846,6 +857,10 @@ mod tests {
         let production = parse(&[])?.hypervisor_kind();
         assert_eq!(production == HypervisorKind::Kvm, cfg!(target_os = "linux"));
         assert_eq!(parse(&["--dev"])?.hypervisor_kind(), HypervisorKind::Stub);
+        assert_eq!(
+            parse(&["--hypervisor", "witness"])?.hypervisor_kind(),
+            HypervisorKind::Witness
+        );
         assert_eq!(
             parse(&["--dev", "--hypervisor", "kvm"])?.hypervisor_kind(),
             HypervisorKind::Kvm

@@ -5,7 +5,8 @@ import { optional, parts } from './form.js';
 import { mib, percent } from './format.js';
 import { t } from './i18n.js';
 import { data, nodes, usage, workload } from './store.js';
-import { announce, ask, askGuarded, operate, request } from './work.js';
+import { copyElsewhere } from './views/sites.js';
+import { announce, ask, askGuarded, explain, operate, request } from './work.js';
 
 export const isTemplate = (one) => one.vm?.template === true;
 export const isRunning = (one) => one.status === 'running' || one.status === 'isolated';
@@ -45,7 +46,7 @@ export const freeNumber = () => {
 };
 
 /** Hosts that a workload could move to. */
-export const otherHosts = (one) => nodes().filter((node) => node.name !== one.node && node.online !== false && !node.maintenance_mode);
+export const otherHosts = (one) => nodes().filter((node) => node.name !== one.node && node.online !== false && !node.maintenance_mode && !node.witness);
 
 export const start = (one) => request(t('job-start', { name: one.name }), 'POST', ['workloads', one.vmid, 'start'], undefined, { topics: ['workloads'] });
 
@@ -199,8 +200,27 @@ function editCpu(one, done) {
 const hex = (value) => value.toString(16).padStart(4, '0');
 export const devicesOf = (one) => [
   ...(one.vm?.pci_devices ?? []).map((device) => [device.id, [device.address, device.vgpu].filter(Boolean).join(', ')]),
-  ...(one.vm?.usb_devices ?? []).map((device) => [device.id, `USB ${hex(device.vendor_id)}:${hex(device.product_id)}`]),
+  ...(one.vm?.usb_devices ?? one.container?.usb_devices ?? []).map((device) => [device.id, `USB ${hex(device.vendor_id)}:${hex(device.product_id)}`]),
 ];
+
+/** Says which USB devices of the host a container gets when it starts. */
+function setUsb(one, done) {
+  const label = t('job-ct-usb', { name: one.name });
+  const known = (one.container?.usb_devices ?? []).map((device) => `${hex(device.vendor_id)}:${hex(device.product_id)}`);
+  const named = (text) => text.split(/[\s,]+/).filter(Boolean);
+  const check = (text) => (named(text).every((id) => /^[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}$/.test(id)) ? '' : t('ct-usb-hint'));
+  ask({
+    title: label,
+    note: t('ct-usb-note'),
+    submit: t('save'),
+    fields: [{ name: 'devices', label: t('ct-usb'), hint: t('ct-usb-hint'), value: known.join(', '), placeholder: '1a86:7523', mono: true, optional: true, check }],
+    run: ({ devices }, dialog) => {
+      const numbers = (id) => id.split(':').map((part) => parseInt(part, 16));
+      const body = { devices: named(devices).map(numbers).map(([vendor_id, product_id]) => ({ vendor_id, product_id })) };
+      return operate(label, () => call('PUT', ['workloads', one.vmid, 'usb-devices'], { body }), { dialog, done, topics: ['workloads'] });
+    },
+  });
+}
 
 /** Hands a card of the host, a slice of a shared graphics card, or a USB device to a machine. */
 async function attachDevice(one, done) {
@@ -238,6 +258,38 @@ function detachDevice(one, done) {
     submit: t('device-detach'),
     danger: true,
     fields: [{ name: 'id', type: 'select', label: t('device'), options: devicesOf(one).map(([id, about]) => [id, `${id}: ${about}`]) }],
+    run: ({ id }, dialog) => operate(label, () => call('DELETE', ['workloads', one.vmid, 'devices', id]), { dialog, done, topics: ['workloads'] }),
+  });
+}
+
+export const foldersOf = (one) => one.vm?.folders ?? [];
+
+/** Gives a shared folder of the project on the host to a machine, which mounts it under its name. */
+async function giveFolder(one, done) {
+  const shares = await get(['shares']).catch(() => []);
+  const given = foldersOf(one).map((folder) => folder.share);
+  const offers = shares.filter((share) => share.node === one.node && share.project_id === one.project_id && !given.includes(share.name));
+  const label = t('job-vm-folder', { name: one.name });
+  ask({
+    title: label,
+    note: t('vm-folder-note'),
+    submit: t('vm-folder-give'),
+    fields: [
+      { name: 'share', type: 'select', label: t('vm-folder'), options: offers.map((share) => [share.name, `${share.name}: ${share.path}`]), empty: t('vm-folder-none') },
+      { name: 'read_only', type: 'toggle', label: t('share-read-only') },
+    ],
+    run: ({ share, read_only }, dialog) => operate(label, () => call('POST', ['workloads', one.vmid, 'devices'], { body: { type: 'folder', share, read_only } }), { dialog, done, topics: ['workloads'] }),
+  });
+}
+
+function takeFolder(one, done) {
+  const label = t('job-vm-folder-take', { name: one.name });
+  ask({
+    title: label,
+    note: t('vm-folder-take-note'),
+    submit: t('vm-folder-take'),
+    danger: true,
+    fields: [{ name: 'id', type: 'select', label: t('vm-folder'), options: foldersOf(one).map((folder) => [folder.id, folder.share]) }],
     run: ({ id }, dialog) => operate(label, () => call('DELETE', ['workloads', one.vmid, 'devices', id]), { dialog, done, topics: ['workloads'] }),
   });
 }
@@ -324,6 +376,9 @@ export async function checkUpdate(one) {
 
 export const canStart = (one) => one.status === 'stopped' || one.status === 'error';
 
+/** The memory of a machine with folders is of another kind from its start on. */
+const whenStopped = (one) => (one.status === 'stopped' ? {} : { disabled: true, title: t('stop-first') });
+
 /** The file systems of containers and stacks belong to the host, which cannot enlarge them in use. */
 const needsStop = (one) => (one.vm || one.status === 'stopped' ? {} : { disabled: true, title: t('grow-stopped') });
 
@@ -347,8 +402,12 @@ export function furtherActions(drawn, label, done, gone) {
     one.stack && one.status === 'running' && { label: t('app-update'), symbol: 'refresh-cw', run: () => update(one) },
     nodes().length > 1 && { label: t('migrate'), symbol: 'arrow-right-left', disabled: !otherHosts(one).length, run: () => migrate(one) },
     { label: t('policy'), symbol: 'settings', run: () => editPolicy(one, done) },
+    session.isAdmin && !isTemplate(one) && { label: t('site-copy'), symbol: 'upload', run: () => copyElsewhere(one).catch((error) => announce(explain(error), { tone: 'err' })) },
     { label: t('cpu-control'), symbol: 'cpu', run: () => editCpu(one, done) },
+    one.vm && { label: t('vm-folder-give'), symbol: 'folder', ...whenStopped(one), run: () => giveFolder(one, done) },
+    foldersOf(one).length > 0 && { label: t('vm-folder-take'), symbol: 'folder', ...whenStopped(one), run: () => takeFolder(one, done) },
     one.vm && session.isAdmin && { label: t('device-attach'), symbol: 'plug', run: () => attachDevice(one, done) },
+    one.container && session.isAdmin && { label: t('ct-usb'), symbol: 'plug', ...whenStopped(one), run: () => setUsb(one, done) },
     one.vm && session.isAdmin && devicesOf(one).length > 0 && { label: t('device-detach'), symbol: 'plug', run: () => detachDevice(one, done) },
     (isRunning(one) || one.status === 'stopped') && '-',
     isRunning(one) && { label: t(one.status === 'isolated' ? 'unisolate' : 'isolate'), symbol: 'shield-alert', danger: one.status !== 'isolated', run: () => isolate(one) },

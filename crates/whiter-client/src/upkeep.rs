@@ -215,6 +215,41 @@ pub struct ComputerSnapshot {
     pub folders: Vec<String>,
 }
 
+/// Updates of the operating system that wait on a host.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SystemUpdates {
+    pub pending: u32,
+    /// Those of them that close security holes.
+    pub security: u32,
+    /// The first of them.
+    pub packages: Vec<PendingPackage>,
+    /// When the host last asked what there is, as Unix time.
+    pub lists_from: Option<i64>,
+    /// Why the answer may be old.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PendingPackage {
+    pub name: String,
+    pub version: String,
+    pub security: bool,
+}
+
+/// A folder of another computer on a host, over NFS or SMB.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NetworkFolder {
+    pub name: String,
+    /// `nfs` or `smb`.
+    pub kind: String,
+    pub server: String,
+    pub path: String,
+    /// The server answers and the folder can be used.
+    pub connected: bool,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+}
+
 /// Who reaches the pages of the web interface.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct WebAccessState {

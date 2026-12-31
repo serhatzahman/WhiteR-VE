@@ -55,6 +55,7 @@ const LOADERS = {
   users: () => get(['auth', 'users']),
   sso: () => get(['auth', 'sso', 'settings']),
   ssoLinks: () => get(['auth', 'sso', 'links']),
+  passkeys: () => get(['auth', 'passkeys']),
   ssoOffer: () => get(['auth', 'sso']),
   alerts: () => get(['alerts']),
   mail: () => get(['notices', 'mail']),
@@ -71,10 +72,22 @@ const LOADERS = {
   rolling: () => get(['cluster', 'update']),
   checkups: () => ofHosts(['host', 'checkup']),
   hostPools: () => listsOfHosts(['host', 'pools']),
+  systemUpdates: () => ofHosts(['host', 'system-updates']),
+  // Hosts whose system is not on ZFS have no copies of it.
+  bootEnvironments: async () => {
+    await running.get('cluster');
+    const names = nodes().filter((node) => node.online !== false).map((node) => node.name);
+    const found = await Promise.all((names.length ? names : [undefined]).map((node) => get(['host', 'boot-environments'], {}, node).then((copies) => copies.map((copy) => ({ ...copy, node })), () => [])));
+    return found.flat();
+  },
+  netFolders: () => listsOfHosts(['host', 'network-folders']),
+  iscsi: () => ofHosts(['host', 'iscsi']),
   uplinks: () => ofHosts(['host', 'uplink']),
   deleted: () => get(['workloads', 'deleted']),
   recoveryPlans: () => get(['replication', 'plans']),
   replicas: () => get(['replication', 'replicas']),
+  replicationSites: () => get(['replication', 'sites']),
+  replicationSources: () => get(['replication', 'sources']),
   computers: () => get(['computers']),
   computerSettings: () => get(['computers', 'settings']),
 };

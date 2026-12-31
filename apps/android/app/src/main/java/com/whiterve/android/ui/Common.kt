@@ -89,6 +89,7 @@ fun condition(host: Host): Pair<String, Color> {
         host.standby -> R.string.host_standby to colors.muted
         !host.online -> R.string.host_offline to colors.err
         host.maintenance -> R.string.host_maintenance to colors.warn
+        host.witness -> R.string.host_witness to colors.ok
         else -> R.string.host_online to colors.ok
     }
     return stringResource(text) to color

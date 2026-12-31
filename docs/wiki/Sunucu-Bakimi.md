@@ -12,7 +12,11 @@ Web arayüzünde **Ayarlar > Sağlık denetimi** her sunucuya 100 üzerinden pua
 whiterctl checkup                     # başka sunucu için --node host-2
 ```
 
-Baktıkları: BIOS'ta sanallaştırma, havuzların durumu ve yedekliliği, en son ne zaman denetlendikleri, disklerin sağlığı ve sıcaklığı, ilk parola, ikinci adım (2FA), yedekleme planları ve her iş yükünün planı olup olmadığı, başka yerdeki yedek deposu, en yeni yedeklerin yaşı, çevrimdışı veya dolmak üzere olan depolama, e-posta, UPS, web arayüzünü kimin açabildiği ve yeni sürümler.
+Baktıkları: BIOS'ta sanallaştırma, havuzların durumu ve yedekliliği, en son ne zaman denetlendikleri, disklerin sağlığı ve sıcaklığı, ilk parola, ikinci adım (2FA), yedekleme planları ve her iş yükünün planı olup olmadığı, başka yerdeki yedek deposu, en yeni yedeklerin yaşı, çevrimdışı veya dolmak üzere olan depolama, bütünüyle eksik olan depolama havuzu, işletim sistemi güncellemeleri, e-posta, UPS, web arayüzünü kimin açabildiği ve yeni sürümler.
+
+## İşletim sistemi güncellemeleri
+
+**Ayarlar > Sunucu**, her sunucu için kaç Debian güncellemesinin beklediğini ve kaçının güvenlik açığı kapattığını gösterir; sağlık denetimi de bunları sayar. **Kur**, çalışan sistemin kopyasını alır, güncellemeleri kopyaya kurar ve sunucu bir sonraki yeniden başlatmada kopyayı kullanır. Sunucu iki dakika içinde düzgün açılmazsa kendiliğinden önceki sisteme döner. Sistemi ZFS üzerinde olmayan sunucuda böyle kopyalar yoktur ve yalnızca sayı görünür: orada `apt full-upgrade` ile kurun. Sunucu, Debian'a günde bir kez sorar; bunun için paket sunucularına ulaşabilmelidir. Masaüstü uygulaması aynı sayıyı **Ayarlar > Sunucular** altında gösterir ve güncellemeleri aynı sayfadaki yeni bir önyükleme ortamı ile kurar.
 
 ## Yardım edecek kişi için dosya
 

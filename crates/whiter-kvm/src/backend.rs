@@ -33,12 +33,13 @@ use whiter_core::json::object;
 use whiter_core::vm::PCI_SLOTS;
 use whiter_core::{
     BoxedDisk, BoxedStream, ContainerUsage, CoreError, CoreResult, CpuControl, DiskBus,
-    DiskMoveProgress, DiskMoveStart, DiskSource, DiskSpec, ExportMarks, Firmware, GuestInterface,
-    GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend, HypervisorCapabilities,
-    ImportedImage, MachineLayout, MigrationOffer, NicNetwork, NicSpec, PciPassthrough,
-    PoolBenchmark, Progress, RescueBootSpec, SharedLink, StackConfig, StopMode, StoragePoolStatus,
-    TakenSnapshot, TerminalRequest, TerminalSession, VmConfig, VmDevice, Workload, WorkloadKeys,
-    WorkloadKind, WorkloadStatus, validate_iso_name, validate_pool_name, validate_workload,
+    DiskMoveProgress, DiskMoveStart, DiskSource, DiskSpec, ExportMarks, Firmware, FolderDevice,
+    GuestInterface, GuestProvisioning, HostFile, HostPciDevice, HypervisorBackend,
+    HypervisorCapabilities, ImportedImage, MachineLayout, MigrationOffer, NicNetwork, NicSpec,
+    PciPassthrough, PoolBenchmark, Progress, RescueBootSpec, SharedLink, StackConfig, StopMode,
+    StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, VmConfig, VmDevice,
+    Workload, WorkloadKeys, WorkloadKind, WorkloadStatus, validate_iso_name, validate_pool_name,
+    validate_workload,
 };
 use whiter_storage::arrival::state_traces;
 use whiter_storage::process::{
@@ -58,6 +59,8 @@ use whiter_net::{AllowedBridges, bridge as network};
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const KILL_TIMEOUT: Duration = Duration::from_secs(10);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the file server of a shared folder may take until it waits for QEMU.
+const FOLDER_TIMEOUT: Duration = Duration::from_secs(10);
 /// Placeholders for removed cards use a little memory while a VM arrives.
 const MAX_NATS: usize = 64;
 /// How long a guest may take to release a device.
@@ -88,6 +91,8 @@ pub struct KvmConfig {
     /// Receives the disks of stopped VMs from other hosts.
     pub qemu_nbd: PathBuf,
     pub swtpm: PathBuf,
+    /// Offers shared folders of the host to guests.
+    pub virtiofsd: PathBuf,
 }
 
 struct Vm {
@@ -425,6 +430,14 @@ impl Vm {
         let argument = tpm_state_argument(&state)?;
         // Ends by itself with the VM, unless QEMU never connected to it.
         terminate(&self.paths.tpm_pid(), &argument, KILL_TIMEOUT).await?;
+        for folder in self.spec().vm_config().folders {
+            // Ends by itself with the VM, unless QEMU never connected to it.
+            let socket = self.paths.folder_socket(&folder.id);
+            let pid = self.paths.folder_pid(&folder.id);
+            terminate(&pid, path_text(&socket)?, KILL_TIMEOUT).await?;
+            remove_file(&socket)?;
+            remove_file(&pid)?;
+        }
         for tap in self.taps() {
             network::remove_port(&tap).await?;
         }
@@ -675,7 +688,10 @@ impl KvmBackend {
                     _ => Ok(()),
                 }
             }
-            VmDevice::Nic(_) | VmDevice::Usb(_) => Ok(()),
+            VmDevice::Folder(_) if !self.config.virtiofsd.is_file() => Err(CoreError::Validation(
+                "shared folders need virtiofsd, which is not installed on this host".to_owned(),
+            )),
+            VmDevice::Nic(_) | VmDevice::Usb(_) | VmDevice::Folder(_) => Ok(()),
         }
     }
 
@@ -956,6 +972,9 @@ impl KvmBackend {
         if let Some(key) = key.as_ref().filter(|_| spec.shielded_vtpm) {
             self.start_tpm(vm, key).await?;
         }
+        for folder in &hardware.folders {
+            self.start_folder(vm, folder).await?;
+        }
         let args = command::qemu_arguments(&spec, &plan, &vm.paths)?;
         let key = key.as_ref().filter(|_| plan.key_on_stdin);
         let mut child = self
@@ -997,6 +1016,66 @@ impl KvmBackend {
             "--daemon",
         ];
         run(&self.config.swtpm, &args, Some(key)).await.map(|_| ())
+    }
+
+    /// Starts the file server of a shared folder, which QEMU connects to when it starts.
+    async fn start_folder(&self, vm: &Vm, folder: &FolderDevice) -> CoreResult<()> {
+        if !folder.path.is_dir() {
+            return Err(CoreError::Conflict(format!(
+                "the shared folder {} is not there: {}",
+                folder.share,
+                folder.path.display()
+            )));
+        }
+        let args = command::folder_server_arguments(folder, &vm.paths)?;
+        let (socket, log_path) = (
+            vm.paths.folder_socket(&folder.id),
+            vm.paths.folder_log(&folder.id),
+        );
+        write_private(&log_path, b"")?;
+        let log = std::fs::File::options()
+            .append(true)
+            .open(&log_path)
+            .map_err(io_error("open", &log_path))?;
+        let log_copy = log.try_clone().map_err(io_error("open", &log_path))?;
+        let program = self.config.virtiofsd.display();
+        let mut child = Command::new(&self.config.virtiofsd)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_copy)
+            // Like QEMU, it outlives the daemon.
+            .process_group(0)
+            .spawn()
+            .map_err(|err| CoreError::Hypervisor(format!("failed to start {program}: {err}")))?;
+        if let Some(pid) = child.id() {
+            write_private(&vm.paths.folder_pid(&folder.id), pid.to_string().as_bytes())?;
+        }
+        let deadline = Instant::now() + FOLDER_TIMEOUT;
+        let failure = loop {
+            let exited = child.try_wait().map_err(|err| {
+                CoreError::Hypervisor(format!("failed to watch {program}: {err}"))
+            })?;
+            if let Some(status) = exited {
+                break format!("ended at once ({status})");
+            }
+            if socket.exists() {
+                // Reaps the process when it ends, so that it does not linger as a zombie.
+                tokio::spawn(async move { child.wait().await });
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill().await;
+                break "did not become ready in time".to_owned();
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        };
+        let log = std::fs::read(&log_path).unwrap_or_default();
+        Err(CoreError::Unavailable(format!(
+            "the file server of the shared folder {} {failure}: {}",
+            folder.share,
+            tail(&String::from_utf8_lossy(&log))
+        )))
     }
 
     async fn spawn_qemu(&self, vm: &Vm, args: &[String], key: Option<&str>) -> CoreResult<Child> {
@@ -1172,6 +1251,8 @@ impl KvmBackend {
             VmDevice::Usb(usb) => {
                 qmp.command("device_add", command::usb_device(usb)).await?;
             }
+            // Refused before, see `ensure_hot_pluggable`.
+            VmDevice::Folder(_) => {}
         }
         Ok(())
     }
@@ -1220,7 +1301,7 @@ impl KvmBackend {
                     debug!(error = %err, "a slice of a shared device is still in use");
                 }
             }
-            VmDevice::Usb(_) => {}
+            VmDevice::Usb(_) | VmDevice::Folder(_) => {}
         }
         Ok(())
     }
@@ -1330,6 +1411,13 @@ fn ensure_hot_pluggable(device: &VmDevice) -> CoreResult<()> {
     if matches!(device, VmDevice::Disk(disk) if disk.bus == DiskBus::Sata) {
         return Err(CoreError::Conflict(
             "SATA disks can only be attached or detached while the workload is stopped".to_owned(),
+        ));
+    }
+    if matches!(device, VmDevice::Folder(_)) {
+        // The memory of the guest has to be of another kind from its start on.
+        return Err(CoreError::Conflict(
+            "shared folders can only be given or taken away while the workload is stopped"
+                .to_owned(),
         ));
     }
     Ok(())
@@ -1741,6 +1829,11 @@ impl HypervisorBackend for KvmBackend {
         if hardware.disks.is_empty() || hardware.devices().any(|device| device.is_host_device()) {
             return Err(CoreError::Conflict(
                 "templates need a disk and cannot have passed-through devices".to_owned(),
+            ));
+        }
+        if !hardware.folders.is_empty() {
+            return Err(CoreError::Conflict(
+                "templates cannot have shared folders of their host".to_owned(),
             ));
         }
         self.ensure_settled(&spec)?;

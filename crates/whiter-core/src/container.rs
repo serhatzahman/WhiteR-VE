@@ -21,6 +21,7 @@ use crate::{BoxedStream, WorkloadStatus};
 use crate::{CoreError, CoreResult, StaticNetwork, Workload, WorkloadKind};
 
 const MAX_CONTAINER_NICS: usize = 8;
+const MAX_CONTAINER_USB: usize = 4;
 const MAX_COMPOSE_BYTES: usize = 256 * 1024;
 const MAX_STACK_ENTRIES: usize = 200;
 /// Less cannot even start a shell.
@@ -66,6 +67,10 @@ pub struct ContainerConfig {
     /// Provides `/dev/net/tun`, which VPN software such as Tailscale needs.
     #[serde(default)]
     pub tun: bool,
+    /// USB devices of the host, such as a radio stick, that the container uses by itself. They
+    /// are looked for when it starts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usb_devices: Vec<crate::UsbPassthrough>,
 }
 
 /// Account for pulling private images.
@@ -237,6 +242,8 @@ pub enum WorkloadChange {
     TailscaleDns(String),
     NetworkPolicy(crate::NetworkPolicy),
     Labels(crate::Labels),
+    /// USB devices of the host for a system container.
+    UsbDevices(Vec<crate::UsbPassthrough>),
     /// The workload is about to move.
     MigrationBegun(crate::Migration),
     /// It stays where it is.
@@ -323,6 +330,11 @@ impl Workload {
             }
             WorkloadChange::NetworkPolicy(policy) => self.network_policy = policy,
             WorkloadChange::Labels(labels) => self.labels = labels,
+            WorkloadChange::UsbDevices(devices) => {
+                if let Some(container) = &mut self.container {
+                    container.usb_devices = devices;
+                }
+            }
             WorkloadChange::TailscaleDns(name) => self.tailscale_dns = Some(name),
             WorkloadChange::MigrationBegun(migration) => {
                 self.status = WorkloadStatus::Migrating;
@@ -434,6 +446,21 @@ fn validate_config(container: &ContainerConfig) -> CoreResult<()> {
         if let Some(address) = &nic.address {
             validate_static_network(address)?;
         }
+    }
+    ensure(
+        container.usb_devices.len() <= MAX_CONTAINER_USB,
+        format!("a container can have at most {MAX_CONTAINER_USB} USB devices"),
+    )?;
+    let mut devices = HashSet::new();
+    for (index, usb) in container.usb_devices.iter().enumerate() {
+        ensure(
+            usb.id == format!("usb{index}"),
+            "USB devices must be numbered usb0, usb1, ...",
+        )?;
+        ensure(
+            devices.insert((usb.vendor_id, usb.product_id)),
+            "a USB device can only be given once",
+        )?;
     }
     let gateways = container
         .nics
@@ -573,6 +600,7 @@ mod tests {
                 }],
                 nesting: false,
                 tun: false,
+                usb_devices: Vec::new(),
             }),
             stack: None,
             network_policy: Default::default(),

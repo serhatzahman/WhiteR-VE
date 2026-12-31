@@ -153,7 +153,7 @@ fn second_factor(
 
 /// Re-checks the caller's password, throttled like a login so that a stolen token cannot be used
 /// to guess it.
-async fn verify_current_password(
+pub(crate) async fn verify_current_password(
     state: &AppState,
     auth: &AuthContext,
     password: Zeroizing<String>,
@@ -474,6 +474,12 @@ pub(crate) async fn reset_user(
             Ok(store.reset_user(&username, hash, req.forget_second_factor)?)
         })
         .await;
+        let result = result.and_then(|user| {
+            if req.forget_second_factor {
+                state.forget_passkeys(&user.username)?;
+            }
+            Ok(user)
+        });
         scope.finish(result.map(|user| Json(UserPublicView::from(&user))))
     })
     .await

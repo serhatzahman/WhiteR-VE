@@ -375,13 +375,20 @@ impl Maker<'_> {
 
     pub(super) fn attach(&self, vmid: u32) -> Option<Form> {
         let ui = self.ui;
-        let title = say!(ui, "job-attach", name = self.workload(vmid)?.name);
+        let workload = self.workload(vmid)?;
+        let title = say!(ui, "job-attach", name = workload.name);
         let kinds = vec![
             choice("disk", say!(ui, "device-disk")),
             choice("nic", say!(ui, "device-nic")),
             choice("pci", "PCI"),
             choice("usb", "USB"),
+            choice("folder", say!(ui, "device-folder")),
         ];
+        // Only folders of its project on its host can be given to it.
+        let shares = self.app.data.shares.all().iter().map(|known| &known.share);
+        let shares = shares
+            .filter(|share| share.node == workload.node && share.project_id == workload.project_id);
+        let shares = shares.map(|share| choice(share.name.clone(), share.name.clone()));
         let mut fields = vec![
             Field::pills("type", say!(ui, "device"), kinds),
             Field::text("size", say!(ui, "disk-gib"), "20").when("type", &["disk"]),
@@ -397,6 +404,11 @@ impl Maker<'_> {
                 .placeholder("046d:c52b")
                 .hint(say!(ui, "usb-id-hint"))
                 .when("type", &["usb"]),
+            Field::choice("share", say!(ui, "device-folder"), shares.collect())
+                .hint(say!(ui, "device-folder-hint"))
+                .when("type", &["folder"]),
+            Field::toggle("read_only", say!(ui, "share-read-only"), false)
+                .when("type", &["folder"]),
         ]);
         let (texts, job) = (self.texts.clone(), title.clone());
         let mistaken = say!(ui, "usb-id-hint");
@@ -412,6 +424,11 @@ impl Maker<'_> {
                 "pci" => object([
                     ("type", kind.into()),
                     ("address", form.required("address", &texts)?.into()),
+                ]),
+                "folder" => object([
+                    ("type", kind.into()),
+                    ("share", form.required("share", &texts)?.into()),
+                    ("read_only", form.is_on("read_only").into()),
                 ]),
                 _ => {
                     let id = form.required("usb", &texts)?;

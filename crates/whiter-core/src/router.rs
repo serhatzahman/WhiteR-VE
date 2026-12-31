@@ -12,8 +12,8 @@ use crate::{
     DiskMoveProgress, DiskMoveStart, ExportMarks, GuestInterface, GuestProvisioning, HostFile,
     HostPciDevice, HypervisorBackend, HypervisorCapabilities, ImageUpdate, MigrationOffer,
     PoolBenchmark, Progress, RescueBootSpec, ServiceStatus, SharedLink, StackConfig, StackSecrets,
-    StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, VmDevice,
-    Workload, WorkloadKind, WorkloadStatus,
+    StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest, TerminalSession, UsbPassthrough,
+    VmDevice, Workload, WorkloadKind, WorkloadStatus,
 };
 
 /// Runs virtual machines, system containers, and Compose stacks on one host.
@@ -241,6 +241,7 @@ route! {
     open_display(vmid, id: Uuid) -> TerminalSession;
     set_limits(vmid, id: Uuid, vcpus: u16, memory_mib: u64) -> ();
     set_cpu_control(vmid, id: Uuid, control: &CpuControl) -> ();
+    set_usb_devices(vmid, id: Uuid, devices: &[UsbPassthrough]) -> ();
     workload_usage(vmid, id: Uuid) -> ContainerUsage;
     host_files(vmid, id: Uuid) -> Vec<HostFile>;
     offer_migration(vmid, id: Uuid) -> MigrationOffer;
@@ -261,6 +262,8 @@ route! {
 /// Stands in for a backend this host cannot provide. It refuses everything with the reason.
 pub struct UnavailableBackend {
     reason: String,
+    /// A witness has no storage pools, which is not an error.
+    witness: bool,
 }
 
 impl UnavailableBackend {
@@ -269,6 +272,17 @@ impl UnavailableBackend {
     pub fn new(reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
+            witness: false,
+        }
+    }
+
+    /// For a host that runs nothing on purpose and only counts for the majority of its cluster.
+    pub fn witness() -> Self {
+        Self {
+            reason: "this host is a witness: it runs nothing, and only counts for the majority \
+                     of the cluster"
+                .to_owned(),
+            witness: true,
         }
     }
 
@@ -343,6 +357,13 @@ impl HypervisorBackend for UnavailableBackend {
 
     async fn release_workload(&self, _spec: &Workload) -> CoreResult<()> {
         self.refuse()
+    }
+
+    async fn storage_pools(&self) -> CoreResult<Vec<StoragePoolStatus>> {
+        if self.witness {
+            return Ok(Vec::new());
+        }
+        Err(CoreError::Unsupported(self.reason.clone()))
     }
 }
 

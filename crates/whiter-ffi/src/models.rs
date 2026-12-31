@@ -54,6 +54,8 @@ pub struct Host {
     pub online: bool,
     pub standby: bool,
     pub maintenance: bool,
+    /// Runs nothing, and only counts for the majority of the cluster.
+    pub witness: bool,
     pub cpu_pct: f32,
     pub memory_used: u64,
     pub memory_total: u64,
@@ -69,6 +71,7 @@ impl From<ClusterNode> for Host {
             name: node.name,
             online: true,
             standby: false,
+            witness: false,
             maintenance: node.maintenance_mode,
             cpu_pct: node.cpu_usage_pct,
             memory_used: node.memory_used_mib * MIB,
@@ -85,6 +88,7 @@ impl From<NodeOverview> for Host {
         Self {
             online: overview.online,
             standby: overview.standby,
+            witness: overview.witness,
             watts: overview.watts,
             ..overview.node.into()
         }

@@ -31,6 +31,14 @@ Every container and every stack has its own disk in one of the storage pools, op
 - `tailscale` joins the tailnet on the first start. Unless the template already has Tailscale, the container installs it with the installer from tailscale.com, so it needs internet access. The MagicDNS name then appears as `tailscale_dns`.
 - `nesting` is on by default, because current distributions sandbox their own services with it. `tun` provides `/dev/net/tun` for VPN software.
 
+### USB devices of the host
+
+A system container can use USB devices that are plugged into its host, for example a Zigbee stick for a smart home or a printer. Stop the container and choose **USB devices of the host** in its menu, or send `PUT /workloads/{vmid}/usb-devices` with `{"devices": [{"vendor_id": 4292, "product_id": 60000}]}`. `lsusb` on the host shows both numbers in hexadecimal, and the API takes them as decimal ones: 4292 and 60000 are `10c4:ea60`.
+
+- The container gets the device files (`/dev/ttyUSB0`, `/dev/ttyACM0`, `/dev/hidraw0`, `/dev/bus/usb/...`, cameras, printers). USB disks are not handed over.
+- The device has to be plugged in when the container starts, and a device that was plugged in again needs a restart of the container.
+- Only administrators may give devices, up to four per container, and such a container cannot move to another host.
+
 ## Stacks
 
 ![Creating a stack from a Compose file](images/en/desktop-create-stack.webp)

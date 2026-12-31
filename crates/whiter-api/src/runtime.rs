@@ -27,6 +27,7 @@ use crate::migration::Migrations;
 use crate::network::NetworkRuntime;
 use crate::notices::NoticeRuntime;
 use crate::orchestrator::Orchestrator;
+use crate::passkeys::Challenge;
 use crate::sso::SsoRuntime;
 use crate::syslog::SyslogRuntime;
 use crate::tasks::Tasks;
@@ -39,6 +40,8 @@ const MAX_CONSOLES: usize = 64;
 const ARGON2_QUEUE_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) const TOTP_ENROLLMENT_TTL: Duration = Duration::from_secs(600);
+/// How long somebody has to answer with their passkey.
+const PASSKEY_CHALLENGE_TTL: Duration = Duration::from_secs(300);
 pub(crate) const WS_TICKET_TTL: Duration = Duration::from_secs(30);
 
 pub(crate) struct RuntimeState {
@@ -49,6 +52,7 @@ pub(crate) struct RuntimeState {
     /// Verified against when the user is unknown, so response time does not reveal that.
     pub(crate) dummy_password_hash: String,
     pub(crate) totp_enrollments: ExpiringMap<String, Zeroizing<String>>,
+    pub(crate) passkey_challenges: ExpiringMap<String, Challenge>,
     pub(crate) ws_tickets: ExpiringMap<Uuid, Session>,
     pub(crate) console_tickets: ExpiringMap<Uuid, ConsoleTicket>,
     pub(crate) console_permits: Arc<Semaphore>,
@@ -82,6 +86,10 @@ pub(crate) struct RuntimeState {
     history_tidied: AtomicU64,
     /// By storage pool.
     forecasts: Mutex<BTreeMap<String, StorageForecast>>,
+    /// Storage pools of this host that were not there when it started.
+    missing_pools: Mutex<std::collections::BTreeSet<String>>,
+    /// Updates of the operating system that were counted last.
+    system_look: Mutex<crate::handlers::sysupdate::SystemLook>,
     workload_locks: WorkloadLocks,
 }
 
@@ -93,6 +101,7 @@ impl RuntimeState {
             crypto_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_ARGON2)),
             dummy_password_hash: hash_password_argon2id(&Uuid::new_v4().to_string())?,
             totp_enrollments: ExpiringMap::new(TOTP_ENROLLMENT_TTL),
+            passkey_challenges: ExpiringMap::new(PASSKEY_CHALLENGE_TTL),
             ws_tickets: ExpiringMap::new(WS_TICKET_TTL),
             console_tickets: ExpiringMap::new(WS_TICKET_TTL),
             console_permits: Arc::new(Semaphore::new(MAX_CONSOLES)),
@@ -120,6 +129,8 @@ impl RuntimeState {
             last_traffic: Mutex::default(),
             history_tidied: AtomicU64::default(),
             forecasts: Mutex::default(),
+            missing_pools: Mutex::default(),
+            system_look: Mutex::default(),
             workload_locks: WorkloadLocks::default(),
         })
     }
@@ -170,6 +181,20 @@ impl RuntimeState {
             self.history_tidied.store(now, Ordering::Relaxed);
         }
         is_due
+    }
+
+    pub(crate) fn system_look(
+        &self,
+    ) -> std::sync::MutexGuard<'_, crate::handlers::sysupdate::SystemLook> {
+        lock(&self.system_look)
+    }
+
+    pub(crate) fn note_missing_pools(&self, pools: std::collections::BTreeSet<String>) {
+        *lock(&self.missing_pools) = pools;
+    }
+
+    pub(crate) fn missing_pools(&self) -> std::collections::BTreeSet<String> {
+        lock(&self.missing_pools).clone()
     }
 
     pub(crate) fn note_forecasts(&self, forecasts: BTreeMap<String, StorageForecast>) {

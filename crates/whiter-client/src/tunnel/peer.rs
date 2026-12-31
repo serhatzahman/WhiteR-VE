@@ -26,6 +26,9 @@ const MAX_DATAGRAM: usize = 65535;
 /// The longest message that is no data.
 const HANDSHAKE: usize = 148;
 const OVERHEAD: usize = 32;
+/// Room for the packets that arrive or leave in one burst. Windows keeps about fifty otherwise,
+/// and every packet that does not fit has to be sent again by the connection it belongs to.
+pub(super) const SOCKET_BUFFER: usize = 2 * 1024 * 1024;
 
 pub(super) struct Peer {
     config: PeerConfig,
@@ -44,6 +47,13 @@ async fn receive(socket: Option<&(UdpSocket, IpAddr)>, into: &mut [u8]) -> io::R
     }
 }
 
+/// Asks the system for more room. It works with less, only slower.
+pub(super) fn roomy(socket: &UdpSocket) {
+    let socket = socket2::SockRef::from(socket);
+    let _ = socket.set_recv_buffer_size(SOCKET_BUFFER);
+    let _ = socket.set_send_buffer_size(SOCKET_BUFFER);
+}
+
 async fn open(host: &str, port: u16) -> io::Result<(UdpSocket, IpAddr)> {
     let addresses = tokio::time::timeout(LOOKUP, lookup_host((host, port))).await??;
     let mut problem = io::Error::from(io::ErrorKind::NotFound);
@@ -53,6 +63,7 @@ async fn open(host: &str, port: u16) -> io::Result<(UdpSocket, IpAddr)> {
             SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
         };
         let socket = UdpSocket::bind(own).await?;
+        roomy(&socket);
         match socket.connect(address).await {
             Ok(()) => return Ok((socket, address.ip())),
             Err(err) => problem = err,

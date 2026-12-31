@@ -1,10 +1,11 @@
 // Signing in, and choosing a password of one's own the first time.
 
 import { brand, enter, lookMenu, render } from '../app.js';
-import { call, get, session } from '../api.js';
+import { ApiError, call, get, session } from '../api.js';
 import { button, h, state } from '../dom.js';
 import { Form } from '../form.js';
 import { t } from '../i18n.js';
+import { isGivenUp, logIn, offered } from '../passkey.js';
 import { begin } from '../sso.js';
 import { explain } from '../work.js';
 
@@ -15,11 +16,12 @@ function card(note, fields, submit, send, other) {
   const form = new Form(fields);
   const problem = h('div', { class: 'form-info', role: 'alert', hidden: !note }, note);
   const go = h('button', { type: 'submit', class: 'btn btn-main' }, submit);
-  const explained = (error) => {
+  const say = (text) => {
     problem.className = 'form-error';
-    problem.textContent = error.status === 401 && !error.code.startsWith('password') ? t('web-login-wrong') : explain(error);
+    problem.textContent = text;
     problem.hidden = false;
   };
+  const explained = (error) => say(error.status === 401 && !error.code.startsWith('password') ? t('web-login-wrong') : explain(error));
   const onsubmit = async (event) => {
     event.preventDefault();
     const values = form.check();
@@ -38,7 +40,7 @@ function card(note, fields, submit, send, other) {
   return h('main', { class: 'login-page' },
     h('form', { class: 'login-wrap', novalidate: true, onsubmit },
       h('h1', null, brand('large')),
-      problem, form.element, go, other?.(explained),
+      problem, form.element, go, other?.(explained, say),
       h('div', { class: 'login-foot' }, h('span', null, location.host), state([isEncrypted ? 'ok' : 'warn', t(isEncrypted ? 'web-encrypted' : 'web-not-encrypted')]))),
     lookMenu());
 }
@@ -58,10 +60,30 @@ function newPassword() {
   });
 }
 
-/** Another way in, as soon as the server says that there is one. */
-function providers(explained) {
+/** With a fingerprint, a face, or a security key. The browser asks which account. */
+function passkey(explained, say) {
+  if (!offered()) return null;
+  const go = button(t('passkey-log-in'), async () => {
+    go.disabled = true;
+    try {
+      session.open(await logIn());
+      if (session.current.user.must_change_password) render();
+      else enter();
+    } catch (error) {
+      if (error instanceof ApiError && error.status !== 401) explained(error);
+      else if (!isGivenUp(error)) say(t('passkey-refused'));
+    }
+    go.disabled = false;
+  }, { symbol: 'key-round' });
+  return go;
+}
+
+/** Other ways in. That of a company appears as soon as the server says that there is one. */
+function providers(explained, say) {
   // The form should not move while somebody types.
   const place = h('div', { class: 'login-other' });
+  const own = passkey(explained, say);
+  if (own) place.replaceChildren(own);
   const show = () => {
     if (!provider) return;
     const name = provider;
@@ -73,7 +95,7 @@ function providers(explained) {
       }).catch(explained);
       go.disabled = false;
     });
-    place.replaceChildren(go);
+    place.replaceChildren(...[own, go].filter(Boolean));
   };
   show();
   get(['auth', 'sso']).then(({ name }) => {

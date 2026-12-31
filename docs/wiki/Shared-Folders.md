@@ -47,9 +47,24 @@ volumes:
 
 A stack can only use folders of its own project.
 
+## In a virtual machine
+
+A VM gets a shared folder of its project as a disk-less file system (virtiofs), which is much faster than a network drive and needs no network. Stop the VM, choose **Give a shared folder** in its menu, and start it. Up to four folders, each read-only if you like. In the guest:
+
+```bash
+mount -t virtiofs films /mnt/films          # the name of the folder is the tag
+```
+
+Windows guests need WinFsp and the virtio drivers (`virtio-win`), whose service **VirtIO-FS** shows the folder as a drive.
+
+- The folder is on the host of the VM, so such a VM cannot move to another host and cannot become a template.
+- Not together with dynamic memory.
+- Root in the guest writes files as root of the host inside the folder. Give a folder only to guests you trust with its content.
+- Backups and exports of the VM do not contain the folder.
+
 ## What a host needs
 
-Hosts from the ISO of version 0.6.0 or later have everything. On others, `apt install samba` is needed for network drives. Debian then starts a file server of its own, which has to make room: `systemctl disable --now smbd nmbd`. `--share-dir` (`WHITER_SHARE_DIR`) and `--share-root` (`WHITER_SHARE_ROOTS`) choose other places for the folders.
+Hosts from the ISO of version 0.6.0 or later have everything, and those of 0.10.0 or later also what folders in virtual machines need (`apt install virtiofsd` on others). On others, `apt install samba` is needed for network drives. Debian then starts a file server of its own, which has to make room: `systemctl disable --now smbd nmbd`. `--share-dir` (`WHITER_SHARE_DIR`) and `--share-root` (`WHITER_SHARE_ROOTS`) choose other places for the folders.
 
 ## Limits to know
 

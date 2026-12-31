@@ -17,8 +17,8 @@ use whiter_audit::RedbAuditSink;
 use whiter_cluster::{Cluster, ClusterConfig, Identity, JoinToken, LeaseConfig, join};
 use whiter_core::{
     CoreResult, History, HistoryPoint, HypervisorBackend, LocalHostOsAdapter, NoticeFeed,
-    NoticeKind, RedbStateStore, SelfFencing, StubHypervisorBackend, VaultArgon2Params, VaultCipher,
-    Workload, WorkloadStatus,
+    NoticeKind, RedbStateStore, SelfFencing, StubHypervisorBackend, UnavailableBackend,
+    VaultArgon2Params, VaultCipher, Workload, WorkloadStatus,
 };
 use whiter_host::SimulatedHost;
 
@@ -28,6 +28,8 @@ use crate::support::{
 };
 
 const SHARED_POOL: &str = "shared";
+/// A host of this name runs nothing and only counts for the majority.
+const WITNESS: &str = "witness";
 
 struct TestHost {
     name: String,
@@ -70,13 +72,18 @@ impl TestHost {
         cluster.catch_up(Duration::from_secs(20)).await?;
         let stub = Arc::new(StubHypervisorBackend::with_shared_pool(SHARED_POOL));
         let machine = Arc::new(SimulatedHost::default());
+        let hypervisor: Arc<dyn HypervisorBackend> = match name {
+            WITNESS => Arc::new(UnavailableBackend::witness()),
+            _ => Arc::clone(&stub) as _,
+        };
         let mut state = AppState::new(
             &config,
             store,
             Arc::new(RedbAuditSink::in_memory()?),
-            Arc::clone(&stub) as Arc<dyn HypervisorBackend>,
+            hypervisor,
             host_os,
         )?;
+        state.witness = name == WITNESS;
         state.node = name.to_owned();
         state.host = Some(Arc::clone(&machine) as _);
         state.cluster = Some(Arc::new(cluster));
@@ -184,9 +191,18 @@ impl TestCluster {
     }
 
     async fn with_options(self_fencing: SelfFencing, jit: bool) -> Result<Self, TestError> {
+        Self::of(["beta", "gamma"], self_fencing, jit).await
+    }
+
+    /// A cluster of `alpha` and two more hosts.
+    async fn of(
+        others: [&str; 2],
+        self_fencing: SelfFencing,
+        jit: bool,
+    ) -> Result<Self, TestError> {
         let first = TestHost::start("alpha", None, self_fencing, jit).await?;
         let mut hosts = vec![first];
-        for name in ["beta", "gamma"] {
+        for name in others {
             let cluster = hosts.first().and_then(|host| host.state.cluster.clone());
             let token = cluster.ok_or("no cluster")?.invite()?;
             hosts.push(TestHost::start(name, Some(&token), self_fencing, jit).await?);
@@ -500,6 +516,73 @@ fn important_workloads_survive_their_host() -> TestResult {
         let problems = problems.unwrap_or_default();
         assert!(problems.contains("201"), "{problems}");
         assert!(!problems.contains("200"), "{problems}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_witness_lets_two_hosts_lose_one_of_them() -> TestResult {
+    run_async(async {
+        let cluster = TestCluster::of(["beta", WITNESS], SelfFencing::Watchdog, false).await?;
+        let view = cluster
+            .expect("alpha", Method::GET, "/api/v1/cluster", None)
+            .await?;
+        let nodes = view.get("nodes").and_then(Value::as_array);
+        let witnesses = nodes
+            .into_iter()
+            .flatten()
+            .filter(|node| node.get("witness").and_then(Value::as_bool) == Some(true));
+        let witnesses: Vec<String> = witnesses.map(|node| text(node, "name")).collect();
+        assert_eq!(witnesses, [WITNESS], "{view}");
+
+        // Nothing is put on it, by a person or by the cluster.
+        let mut spec = vm_spec(300, "prod-core", "vm-300");
+        if let Value::Object(fields) = &mut spec {
+            fields.insert("node".to_owned(), Value::from(WITNESS));
+        }
+        let (status, body) = cluster
+            .ask("alpha", Method::POST, "/api/v1/workloads", Some(spec))
+            .await?;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{body}");
+        assert!(text(&body, "error").contains("witness"), "{body}");
+        assert!(
+            cluster
+                .host("alpha")?
+                .state
+                .store
+                .get_workload(300)?
+                .is_none()
+        );
+        cluster.add_vm("alpha", "beta", 200, SHARED_POOL).await?;
+        let (status, body) = cluster
+            .ask(
+                "alpha",
+                Method::POST,
+                "/api/v1/workloads/200/migrate",
+                Some(json_obj([("to", Value::from(WITNESS))])),
+            )
+            .await?;
+        assert!(!status.is_success(), "{status}: {body}");
+        // A host that is emptied has one place to send its workloads to.
+        let emptied = "/api/v1/cluster/nodes/beta/maintenance";
+        let enable = |enabled: bool| Some(json_obj([("enabled", Value::from(enabled))]));
+        cluster
+            .expect("alpha", Method::PUT, emptied, enable(true))
+            .await?;
+        let alpha = cluster.host("alpha")?;
+        let beta = cluster.host("beta")?;
+        eventually("the move to the other host", || alpha.runs(200)).await?;
+        cluster
+            .expect("alpha", Method::PUT, emptied, enable(false))
+            .await?;
+        eventually("the return", || beta.runs(200)).await?;
+
+        // Two of three hosts are the majority, so the one that is left restarts what matters.
+        cluster.protect(200).await?;
+        beta.switch_off();
+        eventually("the restart on the host that is left", || alpha.runs(200)).await?;
+        assert_eq!(alpha.workload(200)?.node, "alpha");
+        assert!(!cluster.host(WITNESS)?.knows(200));
         Ok(())
     })
 }

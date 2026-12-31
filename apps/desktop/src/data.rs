@@ -15,10 +15,10 @@ use whiter_core::{
 pub use whiter_client::{
     AppOffer, AppUpdates, AuditPage, AuditRecord, BootEnvironment, CatalogItem, Certificate,
     Checkup, Computer, DeletedWorkload, Details, DiskPool, Energy, HostHealth, HostUpdate,
-    InstalledApp, LibraryItem, MailState, NetworkState, Notices, Plan, Policy, Protection,
-    Recovery, RecoveryPlan, Repository, RollingState, RouteState, Schedule, ServerTask, ShareState,
-    SpareDisk, SsoLink, SsoOffer, SsoState, SyslogState, TokenState, TunnelState, UpsState,
-    WebAccessState,
+    InstalledApp, LibraryItem, MailState, NetworkFolder, NetworkState, Notices, Plan, Policy,
+    Protection, Recovery, RecoveryPlan, Repository, RollingState, RouteState, Schedule, ServerTask,
+    ShareState, SpareDisk, SsoLink, SsoOffer, SsoState, SyslogState, SystemUpdates, TokenState,
+    TunnelState, UpsState, WebAccessState,
 };
 
 /// Points of the graph, one for every snapshot.
@@ -172,6 +172,8 @@ topics! {
     web_access WebAccess: WebAccessState = ["web", "access"];
     syslog Syslog: SyslogState = ["syslog"];
     rolling Rolling: RollingState = ["cluster", "update"];
+    system_updates SystemUpdates: SystemUpdates = ["host", "system-updates"] host;
+    network_folders NetworkFolders: Vec<NetworkFolder> = ["host", "network-folders"] host;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

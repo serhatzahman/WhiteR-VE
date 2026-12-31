@@ -23,6 +23,19 @@ Daveti, kümedeki bir sunucuda `whiterctl api POST cluster/invitations` oluştur
 - Değişiklikler çoğunluk ister. Üç sunucu bir, beş sunucu iki arızaya dayanır. İki sunuculu kümede biri olmadan öbürü değişiklik yapamaz.
 - Çoğunluk kalıcı olarak kaybolursa `whiterd cluster recover --others-are-gone` tek sunucuyla devam eder. Öbürleri eski verileriyle bir daha açılmamalıdır.
 
+### İki sunucu ve bir tanık
+
+İki sunuculu kümede biri yokken diğeri hiçbir şeyi değiştiremez. Hiçbir şey çalıştırmayan üçüncü bir makine bunu çözer: **tanık** yalnızca çoğunluk için sayılır, böylece iki sunucudan biri devre dışı kalabilir. Debian 13 kurulu küçük bir x86_64 bilgisayar ya da sanal makine yeter; yeter ki o iki sunucudan birinin üstünde çalışmasın.
+
+```bash
+apt install --no-install-recommends ./whiter-ve_0.10.0_amd64.deb
+echo WHITER_HYPERVISOR=witness >> /etc/whiter/whiterd.env      # ve diğerleriyle aynı WHITER_VAULT_PASSPHRASE
+whiterd cluster join --address 10.0.0.3:8444 --token-file /root/invitation
+systemctl enable --now whiterd
+```
+
+Tanığa iş yükü verilmez, taşıma ya da dengeleme hedefi olmaz, sağlık denetimi ondan sanallaştırma istemez. Sunucu listesinde tanık olarak işaretlenir. ARM bilgisayarlar için henüz paket yok.
+
 ## Taşıma
 
 ![Bir makineyi başka sunucuya taşıma](images/tr/desktop-migrate.webp)
@@ -76,6 +89,8 @@ Bir sunucu veya küme, aynı kümede olmayan başka bir yere düzenli kopya gön
 4. İlk yer kaybolursa kopya, alan tarafta durdurulmuş bir makineye dönüştürülür.
 
 Yalnızca yeni bloklar gönderilir ve alan tarafta şifrelenir. `protect_days`, gönderen taraf ele geçirilse bile kopyaların silinmesini engeller. API çağrıları [İngilizce sayfada](Cluster.md#copies-at-another-site) yazılıdır.
+
+Web arayüzünde bunların hepsi yöneticiler için vardır: **Yedekleme > Diğer yerleşkeler** kopyaların gönderileceği yeri saklar, **Yedekleme > Buraya gönderen kümeler** başka bir kümeye izin verir ve anahtarını bir kez gösterir, gelen kopyalar altında **İş yüküne dönüştür** ile listelenir, iş yükünün menüsünde **Başka yerleşkeye kopyala** bulunur.
 
 ## Felaket planları
 

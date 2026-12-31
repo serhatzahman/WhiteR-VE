@@ -85,7 +85,8 @@ fn fill(app: &mut App) {
         Checkup = "checkup", HostPools = "host_pools", SpareDisks = "spare_disks",
         Deleted = "deleted", Protection = "protection", Computers = "computers",
         RecoveryPlans = "recovery_plans", WebAccess = "web_access", Syslog = "syslog",
-        Rolling = "rolling",
+        Rolling = "rolling", SystemUpdates = "system_updates",
+        NetworkFolders = "network_folders",
     );
     for step in 0..crate::data::HISTORY {
         let wave = (step as f32 / 9.0).sin();

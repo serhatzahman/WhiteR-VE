@@ -39,6 +39,10 @@ pub struct NodeStatus {
     /// The host can run virtual machines, or containers.
     pub runs_vms: bool,
     pub runs_containers: bool,
+    /// The host runs nothing on purpose. It only counts for the majority of the cluster, so
+    /// that two other hosts can lose one of them.
+    #[serde(default)]
+    pub witness: bool,
     pub pools: Vec<StoragePoolStatus>,
     pub usage: Vec<WorkloadUsage>,
     /// Current power draw, if the host can measure it.

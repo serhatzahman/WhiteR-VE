@@ -571,8 +571,10 @@ fn view_hosts(app: &App) -> View<'_> {
     let backup = ui.secondary(Icon::Download, say!(ui, "download"), backup);
     let note = ui.body(say!(ui, "config-backup-about"));
     let config = ui.section(say!(ui, "config-backup"), backup, note);
-    let left = column![upkeep::view_checkup(app), disks, pools].spacing(GAP);
+    let folders = upkeep::view_network_folders(app);
+    let left = column![upkeep::view_checkup(app), disks, pools, folders].spacing(GAP);
     let mut right = column![upkeep::view_pool_disks(app), hosts::view_update(app)].spacing(GAP);
+    right = right.push(upkeep::view_system_updates(app));
     right = right.extend(upkeep::view_rolling(app));
     right = right.extend([hosts::view_ups(app), environments.into(), config.into()]);
     column![

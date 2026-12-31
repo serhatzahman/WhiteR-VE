@@ -27,8 +27,8 @@ use whiter_core::{
     CpuControl, GuestInterface, GuestProvisioning, HostFile, HypervisorBackend,
     HypervisorCapabilities, MemorySpec, MemoryUnit, MigrationOffer, PoolBenchmark, Progress,
     SharedLink, StackConfig, StopMode, StoragePoolStatus, TakenSnapshot, TerminalRequest,
-    TerminalSession, Workload, WorkloadKind, WorkloadStatus, validate_tailscale_dns,
-    validate_workload,
+    TerminalSession, UsbPassthrough, Workload, WorkloadKind, WorkloadStatus,
+    validate_tailscale_dns, validate_workload,
 };
 use whiter_net::{AllowedBridges, bridge};
 use whiter_storage::arrival::{adopt_state, begin_arrival, read_host_files, state_traces};
@@ -41,6 +41,7 @@ use zeroize::Zeroizing;
 use crate::config::{Host, lxc_config, validate_path};
 use crate::guest::{self, GuestFile, NetworkStyle};
 use crate::tailscale;
+use crate::usb::{self, DeviceNode};
 
 /// Device nodes cannot be created by containers, which get their own `/dev`. Host keys in a
 /// template are known to everybody who has it.
@@ -100,6 +101,11 @@ impl Container {
 
     fn config(&self) -> CoreResult<ContainerConfig> {
         settings(&self.spec())
+    }
+
+    /// Where the nodes of its USB devices are made.
+    fn device_nodes(&self) -> PathBuf {
+        Path::new(usb::NODES).join(&self.name)
     }
 
     /// Exists once the root file system is complete.
@@ -550,7 +556,12 @@ impl LxcBackend {
         result
     }
 
-    fn render_config(&self, container: &Container, slot: Slot) -> CoreResult<String> {
+    fn render_config(
+        &self,
+        container: &Container,
+        slot: Slot,
+        devices: &[DeviceNode],
+    ) -> CoreResult<String> {
         let spec = container.spec();
         let style = std::fs::read_to_string(container.network_style_file()).unwrap_or_default();
         let host = Host {
@@ -563,6 +574,7 @@ impl LxcBackend {
             port_name: bridge::port_name,
             mtu: bridge::unusual_mtu,
             sets_addresses: style == NetworkStyle::Host.as_str(),
+            devices,
         };
         lxc_config(&spec, &settings(&spec)?, &host)
     }
@@ -579,10 +591,16 @@ impl LxcBackend {
             .mount(&spec, &container.runtime, Some(slot))
             .await?;
         container.cgroup.create(limits(&spec))?;
+        // They are looked for now, because a device that was plugged in again has new numbers.
+        let devices = usb::prepare(
+            &container.device_nodes(),
+            &config.usb_devices,
+            slot.first_id(),
+        )?;
         let config_file = container.state.join("config");
         write_private(
             &config_file,
-            self.render_config(container, slot)?.as_bytes(),
+            self.render_config(container, slot, &devices)?.as_bytes(),
         )?;
         let log = container.state.join("lxc.log");
         remove_file(&log)?;
@@ -621,6 +639,7 @@ impl LxcBackend {
             bridge::remove_port(&port).await?;
         }
         container.cgroup.remove().await?;
+        usb::clear(&container.device_nodes())?;
         self.disks.unmount(&container.runtime).await
     }
 }
@@ -1015,6 +1034,27 @@ impl HypervisorBackend for LxcBackend {
         Ok(())
     }
 
+    async fn set_usb_devices(
+        &self,
+        vmid: u32,
+        workload_id: Uuid,
+        devices: &[UsbPassthrough],
+    ) -> CoreResult<()> {
+        let container = self.container(vmid, workload_id)?;
+        if container.is_running().await? {
+            return Err(CoreError::Conflict(
+                "the container has to be stopped to get or lose USB devices".to_owned(),
+            ));
+        }
+        let mut changed = container.spec();
+        if let Some(settings) = &mut changed.container {
+            settings.usb_devices = devices.to_vec();
+        }
+        validate_workload(&changed)?;
+        *lock(&container.spec) = changed;
+        Ok(())
+    }
+
     async fn set_cpu_control(
         &self,
         vmid: u32,
@@ -1111,7 +1151,11 @@ impl HypervisorBackend for LxcBackend {
                 "the root file system was never completed".to_owned(),
             ));
         }
-        let workload = container.spec();
+        let mut workload = container.spec();
+        if let Some(settings) = &mut workload.container {
+            // They belong to this host and are not part of the content.
+            settings.usb_devices.clear();
+        }
         Ok(MigrationOffer {
             machine: None,
             disks: self.disks.offer(&workload)?,

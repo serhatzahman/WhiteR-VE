@@ -9,8 +9,8 @@ use serde_json::Value;
 use uuid::Uuid;
 use whiter_core::vm::{PCI_SLOTS, disk_number};
 use whiter_core::{
-    CoreError, CoreResult, CpuModel, DiskBus, DiskSpec, DynamicMemory, Firmware, GuestOs,
-    MachineLayout, NicModel, NicSpec, PciPassthrough, UsbPassthrough, Workload,
+    CoreError, CoreResult, CpuModel, DiskBus, DiskSpec, DynamicMemory, Firmware, FolderDevice,
+    GuestOs, MachineLayout, NicModel, NicSpec, PciPassthrough, UsbPassthrough, Workload,
 };
 use whiter_storage::{KEY_SECRET, path_text};
 
@@ -20,6 +20,8 @@ pub const VIRTIO_MEM_ID: &str = "vmem0";
 /// Passes the clipboard on to the agent for desktops in the guest.
 pub const CLIPBOARD_ID: &str = "clipboard-chr";
 const SOUND_ID: &str = "sound0";
+/// Memory of a guest with shared folders, which their file servers read and write.
+const SHARED_MEMORY_ID: &str = "mem0";
 const MIB: u64 = 1024 * 1024;
 /// x86-64-v2 with AES. Fails to start on hosts that lack a part of it.
 const PORTABLE_CPU: &str =
@@ -54,6 +56,16 @@ impl VmPaths {
     }
     pub fn tpm_pid(&self) -> PathBuf {
         self.dir.join("tpm.pid")
+    }
+    /// Where the file server of a shared folder waits for QEMU.
+    pub fn folder_socket(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.sock"))
+    }
+    pub fn folder_pid(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.pid"))
+    }
+    pub fn folder_log(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.log"))
     }
     pub fn pid_file(&self) -> PathBuf {
         self.dir.join("qemu.pid")
@@ -253,6 +265,30 @@ pub fn usb_device(usb: &UsbPassthrough) -> Value {
     ])
 }
 
+/// Arguments (without the program name) of the file server that offers a shared folder to the
+/// guest. It serves one guest and ends with it.
+pub fn folder_server_arguments(folder: &FolderDevice, paths: &VmPaths) -> CoreResult<Vec<String>> {
+    if folder.path.as_os_str().is_empty() {
+        return Err(CoreError::Validation(format!(
+            "the shared folder {} has no place on this host",
+            folder.share
+        )));
+    }
+    let mut args = vec![
+        "--socket-path".to_owned(),
+        path_text(&paths.folder_socket(&folder.id))?.to_owned(),
+        "--shared-dir".to_owned(),
+        path_text(&folder.path)?.to_owned(),
+        // Its own view of the files, in which only the folder exists.
+        "--sandbox".to_owned(),
+        "namespace".to_owned(),
+    ];
+    if folder.read_only {
+        args.push("--readonly".to_owned());
+    }
+    Ok(args)
+}
+
 /// Bytes `virtio-mem` should currently provide on top of the fixed memory.
 pub fn requested_memory(base_mib: u64, memory: DynamicMemory) -> u64 {
     memory
@@ -352,14 +388,26 @@ pub fn qemu_arguments(
         "-sandbox",
         "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
     );
+    let shares_memory = !vm.folders.is_empty();
+    let memory_backend = if shares_memory {
+        format!(",memory-backend={SHARED_MEMORY_ID}")
+    } else {
+        String::new()
+    };
     args.option(
         "-machine",
         format!(
-            "{},accel=kvm,vmport=off,smm={}",
+            "{},accel=kvm,vmport=off,smm={}{memory_backend}",
             machine_type(plan)?,
             if secure_boot { "on" } else { "off" }
         ),
     );
+    if shares_memory {
+        args.option(
+            "-object",
+            format!("memory-backend-memfd,id={SHARED_MEMORY_ID},size={base_mib}M,share=on"),
+        );
+    }
     let cpu = match vm.cpu {
         CpuModel::Host => "host",
         CpuModel::Portable => PORTABLE_CPU,
@@ -497,6 +545,24 @@ pub fn qemu_arguments(
     }
     for usb in &vm.usb_devices {
         args.option("-device", usb_device(usb).to_string());
+    }
+    for folder in &vm.folders {
+        let id = &folder.id;
+        args.option(
+            "-chardev",
+            format!(
+                "socket,id={id}-chr,path={}",
+                option_path(&paths.folder_socket(id))?
+            ),
+        );
+        // The guest mounts it under the name of the share.
+        args.option(
+            "-device",
+            format!(
+                "vhost-user-fs-pci,id={id},chardev={id}-chr,tag={}",
+                folder.share
+            ),
+        );
     }
 
     if let Some(iso) = &plan.rescue_iso {
@@ -643,6 +709,53 @@ mod tests {
         assert!(has(&args, "-vnc", "vnc.sock,audiodev=sound0"));
         assert!(has(&args, "-audiodev", "none,id=sound0"));
         assert!(has(&args, "-device", "com.redhat.spice.0"));
+        Ok(())
+    }
+
+    #[test]
+    fn shared_folders_need_memory_their_servers_can_reach() -> CoreResult<()> {
+        let folder = |id: &str, share: &str, read_only| FolderDevice {
+            id: id.to_owned(),
+            share: share.to_owned(),
+            path: PathBuf::from(format!("/srv/{share}")),
+            read_only,
+        };
+        let vm = VmConfig {
+            folders: vec![folder("fs0", "films", false), folder("fs1", "papers", true)],
+            ..VmConfig::default()
+        };
+        let args = qemu_arguments(
+            &workload(vm.clone(), false),
+            &LaunchPlan::default(),
+            &paths(),
+        )?;
+        assert!(has(&args, "-machine", ",memory-backend=mem0"));
+        assert!(has(
+            &args,
+            "-object",
+            "memory-backend-memfd,id=mem0,size=1024M,share=on"
+        ));
+        assert!(has(&args, "-chardev", "socket,id=fs0-chr,path=/vms/a,,b"));
+        assert!(has(
+            &args,
+            "-device",
+            "vhost-user-fs-pci,id=fs1,chardev=fs1-chr,tag=papers"
+        ));
+
+        let server = folder_server_arguments(&vm.folders[0], &paths())?;
+        assert_eq!(server[0], "--socket-path");
+        assert!(server[1].ends_with("fs0.sock"));
+        assert_eq!(server[2..4], ["--shared-dir", "/srv/films"]);
+        assert!(!server.contains(&"--readonly".to_owned()));
+        let server = folder_server_arguments(&vm.folders[1], &paths())?;
+        assert!(server.contains(&"--readonly".to_owned()));
+
+        // A folder whose place was never filled in must not become the whole host.
+        let nowhere = FolderDevice {
+            path: PathBuf::new(),
+            ..folder("fs2", "lost", false)
+        };
+        assert!(folder_server_arguments(&nowhere, &paths()).is_err());
         Ok(())
     }
 

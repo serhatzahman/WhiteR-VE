@@ -96,6 +96,12 @@ pub enum DeviceSpec {
         vendor_id: u16,
         product_id: u16,
     },
+    /// A shared folder of the project on the host of the VM, which has to be stopped to get it.
+    Folder {
+        share: String,
+        #[serde(default)]
+        read_only: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -220,6 +226,7 @@ impl DeviceSpec {
                 vendor_id,
                 product_id,
             } => format!("the USB device {vendor_id:04x}:{product_id:04x}"),
+            Self::Folder { share, .. } => format!("the shared folder {share}"),
         }
     }
 }
@@ -313,7 +320,7 @@ impl From<&StackConfig> for StackSpec {
     }
 }
 
-/// PCI and USB devices with their ids.
+/// PCI and USB devices and shared folders with their ids.
 fn host_devices(vm: &VmConfig) -> Vec<(String, DeviceSpec)> {
     let pci = vm.pci_devices.iter().map(|device| {
         let address = device.address.clone();
@@ -327,7 +334,14 @@ fn host_devices(vm: &VmConfig) -> Vec<(String, DeviceSpec)> {
         };
         (device.id.clone(), spec)
     });
-    pci.chain(usb).collect()
+    let folders = vm.folders.iter().map(|device| {
+        let spec = DeviceSpec::Folder {
+            share: device.share.clone(),
+            read_only: device.read_only,
+        };
+        (device.id.clone(), spec)
+    });
+    pci.chain(usb).chain(folders).collect()
 }
 
 impl WorkloadSpec {
@@ -618,7 +632,12 @@ fn device_changes(wanted: &[DeviceSpec], vm: &VmConfig) -> Vec<Change> {
     }
     changes.extend(added.into_iter().map(Change::Attach));
 
-    let hosted = of(|device| matches!(device, DeviceSpec::Pci { .. } | DeviceSpec::Usb { .. }));
+    let hosted = of(|device| {
+        matches!(
+            device,
+            DeviceSpec::Pci { .. } | DeviceSpec::Usb { .. } | DeviceSpec::Folder { .. }
+        )
+    });
     let current = host_devices(vm);
     let (altered, added, surplus) = pair(hosted, &current, |wanted, (_, now)| wanted == now);
     let detach = |(id, _): &(String, _)| Change::DetachDevice(id.clone());

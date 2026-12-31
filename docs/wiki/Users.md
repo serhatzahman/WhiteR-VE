@@ -23,6 +23,16 @@ whiterctl users reset anna                                 # a new password for 
 
 The first password is good for one login, after which everybody chooses their own. Disabling somebody ends all their sessions and access keys at once. Somebody who has lost the phone with the second factor gets a new start with `users reset --forget-second-factor`.
 
+## Passkeys
+
+A passkey lets you log in to the web interface with a fingerprint, a face, or a security key instead of the password. **Settings > Account > Passkeys > Add** asks for your password once more and then lets the browser make the passkey. The login page then has **Log in with a passkey**, and the browser asks which account.
+
+- Browsers only offer passkeys on a page that is opened under a name, with a certificate they trust. That is the case with the name of the host in Tailscale (`*.ts.net`) and its certificate, or with a domain and certificate of your own. It is not the case by IP address or behind the warning about the certificate.
+- A passkey only works under the name it was made for, and only in the web interface. The apps and `whiterctl` keep using the password or a token.
+- The authenticator has to check who holds it (fingerprint, face, or PIN), so no code of the second factor is asked for.
+- Up to ten per account. Removing one here does not delete it on the device. **Reset password** with **Also remove the second factor** removes all passkeys of a user as well, for a lost phone.
+- Accounts whose password a directory knows cannot add passkeys.
+
 ## With an account of Google, Microsoft, or your company
 
 People can sign in with an account that they already have (OpenID Connect). Passwords keep working next to it.

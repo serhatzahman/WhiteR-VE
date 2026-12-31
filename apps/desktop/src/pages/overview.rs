@@ -713,6 +713,7 @@ pub fn condition(ui: Ui<'_>, node: &NodeOverview) -> (Tone, String) {
         (_, true, _) => (Tone::Neutral, say!(ui, "node-standby")),
         (false, ..) => (Tone::Err, say!(ui, "node-offline")),
         (true, _, true) => (Tone::Warn, say!(ui, "node-maintenance")),
+        _ if node.witness => (Tone::Ok, say!(ui, "node-witness")),
         _ => (Tone::Ok, say!(ui, "node-online")),
     }
 }

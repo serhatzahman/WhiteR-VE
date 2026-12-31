@@ -259,6 +259,7 @@ impl KvmBackend {
             // They belong to this host and are not part of the content.
             hardware.pci_devices.clear();
             hardware.usb_devices.clear();
+            hardware.folders.clear();
         }
         Ok(MigrationOffer {
             files: read_host_files(&vm.paths.dir, &FILES)?,

@@ -23,6 +23,16 @@ whiterctl users reset anna                                 # sonraki giriş içi
 
 İlk parola tek giriş içindir, sonra herkes kendi parolasını seçer. Kullanıcı kapatılınca bütün oturumları ve erişim anahtarları hemen biter. İkinci adımın olduğu telefonu kaybeden biri için `users reset --forget-second-factor` kullanılır.
 
+## Geçiş anahtarları
+
+Geçiş anahtarı (passkey) ile web arayüzüne parola yerine parmak izi, yüz ya da güvenlik anahtarıyla giriş yaparsınız. **Ayarlar > Hesap > Geçiş anahtarları > Ekle** parolanızı bir kez daha sorar, ardından tarayıcı anahtarı oluşturur. Giriş sayfasında artık **Geçiş anahtarıyla giriş yap** bulunur ve tarayıcı hangi hesap olduğunu sorar.
+
+- Tarayıcılar geçiş anahtarını yalnızca bir adla ve güvendikleri bir sertifikayla açılan sayfada sunar. Sunucunun Tailscale adı (`*.ts.net`) ve sertifikasıyla ya da kendi alan adınız ve sertifikanızla böyledir. IP adresiyle ya da sertifika uyarısının ardında böyle değildir.
+- Geçiş anahtarı yalnızca oluşturulduğu ad altında ve yalnızca web arayüzünde çalışır. Uygulamalar ve `whiterctl` parola ya da anahtar (token) kullanmayı sürdürür.
+- Kimlik doğrulayıcı, kimin tuttuğunu denetlemek zorundadır (parmak izi, yüz ya da PIN); bu yüzden ikinci adım kodu sorulmaz.
+- Hesap başına en çok on tane. Buradan kaldırmak cihazdaki anahtarı silmez. **İkinci adımı da kaldır** seçiliyken **Parolayı sıfırla**, kayıp telefon için kullanıcının bütün geçiş anahtarlarını da kaldırır.
+- Parolasını bir dizinin bildiği hesaplar geçiş anahtarı ekleyemez.
+
 ## Google, Microsoft veya şirket hesabıyla giriş
 
 Kişiler zaten var olan bir hesapla girebilir (OpenID Connect). Parola da çalışmaya devam eder.

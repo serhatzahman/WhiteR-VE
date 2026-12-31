@@ -10,8 +10,8 @@ use tracing::error;
 use uuid::Uuid;
 use whiter_core::{
     ContainerConfig, ContainerNic, ContainerUsage, CpuControl, MemorySpec, RegistryLogin, RootDisk,
-    SecretKind, ServiceStatus, StackConfig, StackSecrets, StaticNetwork, Workload, WorkloadChange,
-    WorkloadKind, WorkloadStatus, generate_mac, validate_workload,
+    SecretKind, ServiceStatus, StackConfig, StackSecrets, StaticNetwork, UsbPassthrough, Workload,
+    WorkloadChange, WorkloadKind, WorkloadStatus, generate_mac, validate_workload,
 };
 
 use crate::AppState;
@@ -41,6 +41,29 @@ pub(super) struct ContainerRequest {
     nesting: bool,
     #[serde(default)]
     tun: bool,
+    /// USB devices of the host, which only administrators can give away.
+    #[serde(default)]
+    usb_devices: Vec<UsbRequest>,
+}
+
+/// Vendor and product of a USB device, as `lsusb` shows them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UsbRequest {
+    vendor_id: u16,
+    product_id: u16,
+}
+
+/// Numbers the devices in the order they were named.
+fn new_usb_devices(devices: &[UsbRequest]) -> Vec<UsbPassthrough> {
+    let devices = devices.iter().enumerate();
+    devices
+        .map(|(index, usb)| UsbPassthrough {
+            id: format!("usb{index}"),
+            vendor_id: usb.vendor_id,
+            product_id: usb.product_id,
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -67,6 +90,7 @@ impl ContainerRequest {
             nics: new_nics(&self.nics),
             nesting: self.nesting,
             tun: self.tun || needs_tun,
+            usb_devices: new_usb_devices(&self.usb_devices),
         }
     }
 }
@@ -304,6 +328,69 @@ pub(crate) async fn set_limits(
             if let Err(err) = applied {
                 if let Err(err) = store(&stored, workload.vcpus, workload.memory) {
                     error!(vmid, error = %err, "failed to take back a change of limits");
+                }
+                return Err(err.into());
+            }
+            Ok(stored)
+        }
+        .await;
+        scope.finish(result).map(Json)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UsbDevicesRequest {
+    devices: Vec<UsbRequest>,
+}
+
+/// Says which USB devices of the host a stopped system container gets at its next start. Only
+/// administrators can give devices of the host away.
+pub(crate) async fn set_usb_devices(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(vmid): Path<u32>,
+    Json(req): Json<UsbDevicesRequest>,
+) -> Result<Json<Workload>, ApiError> {
+    const ACTION: &str = "workload.set_usb_devices";
+    detached(async move {
+        let (_guard, workload) = lock_operable(&state, &auth, vmid, ACTION).await?;
+        let target = audit_target(&workload);
+        let project = &workload.project_id;
+        state.audit_denial(&auth, project, ACTION, &target, auth.require_admin())?;
+        let scope = AuditScope::begin(&state, &auth, project, ACTION, &target)?;
+        let result = async {
+            ensure_changeable(&workload)?;
+            let Some(container) = &workload.container else {
+                return Err(ApiError::Conflict(
+                    "only system containers get USB devices this way, a virtual machine gets \
+                     them as devices"
+                        .to_owned(),
+                ));
+            };
+            let devices = new_usb_devices(&req.devices);
+            let mut changed = workload.clone();
+            changed.container = Some(ContainerConfig {
+                usb_devices: devices.clone(),
+                ..container.clone()
+            });
+            validate_workload(&changed)?;
+            let store = |workload: &Workload, devices: Vec<UsbPassthrough>| {
+                let change = WorkloadChange::UsbDevices(devices);
+                let revision = workload.revision;
+                state
+                    .store
+                    .update_workload(vmid, workload.id, revision, change)
+            };
+            let stored = store(&workload, devices.clone())?;
+            let applied = state
+                .hypervisor
+                .set_usb_devices(vmid, workload.id, &devices)
+                .await;
+            if let Err(err) = applied {
+                if let Err(err) = store(&stored, container.usb_devices.clone()) {
+                    error!(vmid, error = %err, "failed to take back a change of USB devices");
                 }
                 return Err(err.into());
             }

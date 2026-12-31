@@ -26,6 +26,8 @@ use crate::error::ApiError;
 use crate::telemetry::TelemetryEvent;
 
 const MAX_WAIT: Duration = Duration::from_secs(300);
+/// How a storage pool that is missing is named among the problems of a host.
+const MISSING_POOL: &str = "pool-";
 /// Everything looks strange while a host starts.
 const SETTLING: Duration = Duration::from_secs(180);
 
@@ -283,12 +285,18 @@ impl AppState {
     }
 
     /// Tells people what is wrong with this host, by what it is about, until it is called without
-    /// it. Call it after the start.
+    /// it. Call it after the start. A storage pool that is missing is named `pool-` and its name.
     pub fn note_host_problems(
         &self,
         problems: &std::collections::BTreeMap<String, String>,
     ) -> CoreResult<()> {
         let prefix = format!("host-problem/{}/", self.node);
+        // The checkup counts the pools among them.
+        let pools = problems
+            .keys()
+            .filter_map(|about| about.strip_prefix(MISSING_POOL));
+        self.runtime
+            .note_missing_pools(pools.map(str::to_owned).collect());
         for (about, problem) in problems {
             let problem = problem.clone();
             let what = NoticeKind::Attention { problem };

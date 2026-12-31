@@ -22,6 +22,7 @@ reqwest.workspace = true
 rustls.workspace = true
 sha2.workspace = true
 smoltcp.workspace = true
+socket2.workspace = true
 subtle.workspace = true
 uuid.workspace = true
 webpki-roots.workspace = true

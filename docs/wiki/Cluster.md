@@ -25,6 +25,19 @@ whiterd cluster join --address 10.0.0.2:8444 --token-file /root/invitation
 - If the majority is lost forever, `whiterd cluster recover --others-are-gone` turns one host into a cluster of its own. The others must never start again with their old data.
 - Networks are created on all hosts. A network that several hosts share needs an `uplink`, `vlan`, or `vxlan` segment. NAT networks with the same name are not connected.
 
+### Two hosts and a witness
+
+With two hosts, neither can change anything while the other one is away. A third machine that runs nothing solves this: a **witness** only counts for the majority, so either of the two hosts may fail. Any small x86_64 computer or virtual machine with Debian 13 is enough, as long as it does not run on one of the two hosts.
+
+```bash
+apt install --no-install-recommends ./whiter-ve_0.10.0_amd64.deb
+echo WHITER_HYPERVISOR=witness >> /etc/whiter/whiterd.env      # and the same WHITER_VAULT_PASSPHRASE as the others
+whiterd cluster join --address 10.0.0.3:8444 --token-file /root/invitation
+systemctl enable --now whiterd
+```
+
+A witness gets no workloads, is never the target of a move or of balancing, and the checkup does not ask it for virtualization. It is marked as a witness in the list of hosts. There is no package for ARM computers yet.
+
 ## Moving workloads
 
 ![Moving a workload to another host](images/en/desktop-migrate.webp)
@@ -103,6 +116,8 @@ A host or cluster can send copies of its workloads to another one without being 
 2. The sending side stores it: `PUT /replication/sites/ankara` with `url`, `token`, and `certificate_sha256` for a self-signed certificate.
 3. `PUT /workloads/{vmid}/replication` with `{"site": "ankara", "every_minutes": 60, "keep": 24}` starts it. `POST` copies at once.
 4. If the first site is lost, `POST /replication/replicas/istanbul/{id}/promote` with a `vmid` and a `project_id` makes a stopped workload out of the newest copy, or of `point`. `pools` and `networks` translate names that differ.
+
+The web interface has all of this for administrators: **Backup > Other sites** stores where copies are sent, **Backup > Clusters that send here** lets another cluster send and shows its token once, the copies that have arrived are listed below with **Make a workload of it**, and the menu of a workload has **Copy to another site**.
 
 - All disks are copied as they were at one moment. The guest agent freezes the file systems for it.
 - Only blocks that are new to the site are sent. They are encrypted there with a key of the receiving host. Without its data directory and its vault passphrase, the copies cannot be read.

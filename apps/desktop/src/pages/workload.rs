@@ -646,6 +646,18 @@ fn view_devices<'a>(
             let detail = format!("USB {:04x}:{:04x}", usb.vendor_id, usb.product_id);
             devices.push(ui.entry(Icon::Usb, Tone::Neutral, usb.id.clone(), detail, right));
         }
+        for folder in &vm.folders {
+            let right = detach(app, vmid, &folder.id);
+            let access = if folder.read_only {
+                say!(ui, "share-read-only")
+            } else {
+                say!(ui, "device-folder-writable")
+            };
+            let mount = format!("mount -t virtiofs {0} /mnt/{0}", folder.share);
+            let detail = joined([&access, &mount]);
+            let name = folder.share.clone();
+            devices.push(ui.entry(Icon::FolderOpen, Tone::Neutral, name, detail, right));
+        }
     }
     if let Some(container) = &workload.container {
         let disk = &container.disk;

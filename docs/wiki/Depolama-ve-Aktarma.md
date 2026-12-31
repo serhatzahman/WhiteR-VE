@@ -27,7 +27,37 @@ Hiçbir şeyin kullanmadığı bütün bir disk, sunucuda elle iş yapmadan ZFS 
 
 Yalnızca bağlı olmayan, hiçbir havuza ait olmayan ve en az 8 GB olan diskler sunulur. Ardından sunucunun servisi havuzu kullanmak için yeniden başlar; bu birkaç saniye sürer. İş yükleri çalışmaya devam eder, uygulamalar kendiliğinden yeniden bağlanır. Yedekleme gibi uzun bir iş sürerken başlatılmaz.
 
-Böyle bir disk sunucu açılırken yerinde değilse sunucu o havuz olmadan açılır ve bunu bir bildirimle söyler. Masaüstü ve Android uygulamaları henüz disk ekleyemez.
+Böyle bir disk sunucu açılırken yerinde değilse sunucu o havuz olmadan açılır; bunu bir bildirimle ve [sağlık denetiminde](Sunucu-Bakimi.md#sağlık-denetimi) söyler. Masaüstü ve Android uygulamaları henüz disk ekleyemez.
+
+### NAS ya da başka bir sunucunun depolaması
+
+Sunucu, başka bir bilgisayarın **NFS** ya da **SMB** ile sunduğu klasörü şimdi ve her yeniden başlatmada bağlar; iş yüklerinin diskleri bu klasörde durabilir:
+
+- Web arayüzünde: **Depolama > Ağ depolaması > Klasör ekle**. Masaüstü uygulaması bir sunucunun klasörlerini ve karşı tarafın yanıt verip vermediğini **Ayarlar > Sunucular** altında listeler.
+- Komut satırında:
+
+```bash
+whiterctl folders                                             # bağlı olanlar ve sunucunun yanıt verip vermediği
+whiterctl folders add nas --kind nfs --address 10.0.0.9 --path /volume1/machines --pool
+whiterctl folders add media --kind smb --address 10.0.0.9 --path media --username whiter
+whiterctl folders remove nas
+```
+
+Klasör `/mnt/whiter/AD` konumuna bağlanır. `--pool` ile aynı adla bir depolama havuzu da olur; `--shared` ile kümenin bütün sunucularının kullandığı bir havuz olur ve iş yükleri diskleri kopyalanmadan sunucular arasında taşınır. Bunun için aynı klasörü her sunucuya ekleyin. SMB hesabının parolası yalnızca root'un okuyabildiği bir dosyada tutulur.
+
+Bir sunucunun **iSCSI** ile sunduğu disk, sunucunun boş diskleri arasına katılır ve içindeki bir disk gibi havuza dönüşür:
+
+- Web arayüzünde: **Depolama > Ağ depolaması > Sunucuya bağlan**.
+- Komut satırında:
+
+```bash
+whiterctl iscsi                                               # bu sunucunun adı ve oturum açtığı yerler
+whiterctl iscsi discover 10.0.0.9
+whiterctl iscsi login 10.0.0.9 iqn.2004-04.com.nas:machines   # hesap isteyen sunucu için --username (CHAP)
+whiterctl disks use sdc --name san
+```
+
+0.10.0 ve sonraki ISO ile kurulan sunucularda gerekenler hazırdır. Diğerlerinde: `apt install nfs-common cifs-utils open-iscsi`. Sunucu açılırken karşı taraf yoksa sunucu o havuz olmadan açılır ve sağlık denetimi bunu bildirir. Karşı taraf yeniden yanıt verince havuzu geri almak için sunucunun hizmetini yeniden başlatın (`systemctl restart whiterd`, iş yükleri çalışmayı sürdürür). Karşı taraf sunucu çalışırken giderse klasörü bağlı değil, havuzu çevrimdışı görünür; karşı taraf yeniden yanıt verince ikisi de kendiliğinden geri gelir. Masaüstü ve Android uygulamaları bunları henüz ekleyemez.
 
 ### Ne zaman dolacak?
 

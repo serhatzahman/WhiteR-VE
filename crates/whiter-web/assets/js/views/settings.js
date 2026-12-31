@@ -2,10 +2,11 @@
 
 import { applyLook, ACCENTS, look, metalOf } from '../prefs.js';
 import { render } from '../app.js';
-import { call, session } from '../api.js';
+import { ApiError, call, session } from '../api.js';
 import { button, h, heading, icon, list, rowOf, segments, state } from '../dom.js';
-import { mebibytes } from '../format.js';
+import { mebibytes, time } from '../format.js';
 import { language, setLanguage, t } from '../i18n.js';
+import { add as makePasskey, isGivenUp, offered } from '../passkey.js';
 import { data, load } from '../store.js';
 import { begin } from '../sso.js';
 import { announce, ask, explain, operate, reveal } from '../work.js';
@@ -13,7 +14,7 @@ import notices from './alerts.js';
 import checkup from './checkup.js';
 import server from './machine.js';
 import users from './people.js';
-import { counted, drop, tabbed } from './tabbed.js';
+import { counted, drop, removal, tabbed } from './tabbed.js';
 import vault from './vault.js';
 
 const ACCESS = document.querySelector('meta[name="whiter-access"]')?.content ?? 'vpn';
@@ -149,12 +150,47 @@ function otherAccount({ username }) {
     link ? button(t('sso-disconnect'), () => drop(name ?? link.email ?? username, ['auth', 'sso', 'links', link.id], ['ssoLinks'], t('sso-disconnect-note'))) : button(t('sso-connect'), connect));
 }
 
+function addPasskey() {
+  ask({
+    title: t('passkey-add'),
+    note: t('passkey-add-note'),
+    submit: t('web-continue'),
+    fields: [
+      { name: 'name', label: t('name'), hint: t('passkey-name-hint') },
+      { name: 'password', type: 'password', label: t('password-old'), autocomplete: 'current-password' },
+    ],
+    async run(values, dialog) {
+      try {
+        await makePasskey(values.name, values.password);
+      } catch (error) {
+        // Somebody who closes the question of the browser may try again.
+        if (isGivenUp(error)) return;
+        if (error instanceof ApiError && error.code !== 'passkey_unsupported') throw error;
+        throw new Error(t(error.name === 'InvalidStateError' ? 'passkey-exists' : 'passkey-failed'));
+      }
+      dialog.close();
+      announce(t('passkey-added'));
+      load('passkeys');
+    },
+  });
+}
+
+/** Ways to log in without the password. They only work under the name they were made for. */
+function passkeys() {
+  const known = data.passkeys ?? [];
+  const canAdd = offered();
+  return [heading(t('passkeys'), canAdd && button(t('add'), addPasskey, { symbol: 'plus' })),
+    h('p', { class: 'note' }, t(canAdd ? 'passkeys-note' : 'passkeys-unavailable')),
+    list(known.map((one) => rowOf('key-round', one.name, [one.host, one.last_used_utc ? t('passkey-used', { when: time(one.last_used_utc) }) : t('passkey-unused')].join(', '),
+      removal(one.name, ['auth', 'passkeys', one.id], ['passkeys'], t('passkey-remove-note')))), t('passkeys-empty'))];
+}
+
 function account() {
   const { user } = session.current;
   const role = { admin: 'role-admin', operator: 'role-operator', read_only: 'role-read-only' }[user.role];
   const initial = h('span', { class: 'sq round', 'aria-hidden': 'true' }, user.username.slice(0, 1).toUpperCase());
   return [heading(t('web-account')),
-    h('div', { class: 'line-list' }, rowOf(initial, user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor)), otherAccount(user))];
+    h('div', { class: 'line-list' }, rowOf(initial, user.username, t(role), button(t('change-password'), changePassword), button(t('second-factor'), setUpSecondFactor)), otherAccount(user)), ...passkeys()];
 }
 
 function projects() {
@@ -167,7 +203,7 @@ function projects() {
 
 const PARTS = {
   look: { label: 'web-look', symbol: 'monitor', topics: [], extra: () => [look.theme, look.accent, look.shown, language], show: appearance },
-  account: { label: 'web-account', symbol: 'user', topics: ['ssoOffer', 'ssoLinks'], show: account },
+  account: { label: 'web-account', symbol: 'user', topics: ['ssoOffer', 'ssoLinks', 'passkeys'], show: account },
   users: { ...users, symbol: 'users' },
   projects: { label: 'projects', symbol: 'folder', topics: ['quotas'], show: projects },
   security: { label: 'web-policy', symbol: 'shield-check', topics: ['health', 'webAccess'], show: protection },
@@ -179,5 +215,5 @@ const PARTS = {
 
 export default {
   ...tabbed('settings', 'web-tab-settings', PARTS, { hasSide: true, aliases: { general: 'look' } }),
-  topics: ['quotas', 'health', 'webAccess', 'ssoOffer', 'ssoLinks'],
+  topics: ['quotas', 'health', 'webAccess', 'ssoOffer', 'ssoLinks', 'passkeys'],
 };

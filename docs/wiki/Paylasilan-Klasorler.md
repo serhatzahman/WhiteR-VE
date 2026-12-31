@@ -47,9 +47,24 @@ volumes:
 
 Bir stack yalnızca kendi projesinin klasörlerini kullanabilir.
 
+## Sanal makinede
+
+Sanal makine, projesinin paylaşılan bir klasörünü disksiz bir dosya sistemi (virtiofs) olarak alır; bu, ağ sürücüsünden çok daha hızlıdır ve ağ gerektirmez. Sanal makineyi durdurun, menüsünden **Paylaşılan klasör ver** seçin ve başlatın. En çok dört klasör verilebilir, istenirse salt okunur. Konuk sistemde:
+
+```bash
+mount -t virtiofs films /mnt/films          # klasörün adı etikettir
+```
+
+Windows konuklarda WinFsp ve virtio sürücüleri (`virtio-win`) gerekir; **VirtIO-FS** hizmeti klasörü sürücü olarak gösterir.
+
+- Klasör sanal makinenin sunucusundadır; böyle bir sanal makine başka sunucuya taşınamaz ve şablon olamaz.
+- Dinamik bellekle birlikte kullanılamaz.
+- Konuktaki root, klasörün içine sunucunun root'u olarak yazar. Klasörü yalnızca içeriğini emanet edebileceğiniz konuklara verin.
+- Sanal makinenin yedekleri ve dışa aktarımları klasörü içermez.
+
 ## Sunucuda gerekenler
 
-0.6.0 ve sonraki ISO'larla kurulan sunucularda her şey hazırdır. Diğerlerinde ağ sürücüleri için `apt install samba` gerekir. Debian bu durumda kendi dosya sunucusunu da başlatır; onu kapatın: `systemctl disable --now smbd nmbd`. Klasörlerin yeri `--share-dir` (`WHITER_SHARE_DIR`) ve `--share-root` (`WHITER_SHARE_ROOTS`) ile değişir.
+Sanal makinelere klasör vermek için gereken, 0.10.0 ve sonraki ISO ile gelir (diğerlerinde `apt install virtiofsd`). 0.6.0 ve sonraki ISO'larla kurulan sunucularda her şey hazırdır. Diğerlerinde ağ sürücüleri için `apt install samba` gerekir. Debian bu durumda kendi dosya sunucusunu da başlatır; onu kapatın: `systemctl disable --now smbd nmbd`. Klasörlerin yeri `--share-dir` (`WHITER_SHARE_DIR`) ve `--share-root` (`WHITER_SHARE_ROOTS`) ile değişir.
 
 ## Bilinmesi gereken sınırlar
 

@@ -17,11 +17,15 @@ use crate::boot::{BootEnvironment, BootEnvironments};
 use crate::care::{self, DiskPool};
 use crate::command::run;
 use crate::media;
+#[cfg(unix)]
+use crate::netstore;
+use crate::netstore::{Iscsi, IscsiSession, IscsiTarget, NetworkFolder, NewFolder};
 use crate::pools::{self, SpareDisk};
 use crate::power;
 use crate::profile::{self, Deviation, HostProfile};
 use crate::sensors::{self, DiskHealth, PowerMeter, Temperature};
 use crate::support::{self, SupportFile};
+use crate::sysupdate::{self, SystemUpdates};
 use crate::update::{self, Installation};
 use crate::uplink::{self, BondMode, Uplink};
 use crate::ups;
@@ -70,6 +74,14 @@ impl HostHealth {
 
 fn no_pools() -> CoreError {
     CoreError::Unsupported("this host cannot make storage pools out of disks".to_owned())
+}
+
+fn no_system_updates() -> CoreError {
+    CoreError::Unsupported("this host cannot count the updates of its operating system".to_owned())
+}
+
+fn no_network_storage() -> CoreError {
+    CoreError::Unsupported("this host cannot use the storage of other computers".to_owned())
 }
 
 fn no_uplink() -> CoreError {
@@ -225,12 +237,54 @@ pub trait HostControl: Send + Sync {
         Err(no_pools())
     }
 
+    /// Folders of other computers that this host has mounted over NFS or SMB.
+    async fn network_folders(&self) -> CoreResult<Vec<NetworkFolder>> {
+        Err(no_network_storage())
+    }
+    /// Mounts a folder of another computer, now and after every restart.
+    async fn add_network_folder(&self, _folder: NewFolder) -> CoreResult<NetworkFolder> {
+        Err(no_network_storage())
+    }
+    /// Takes a folder away again. Fails while something uses it.
+    async fn remove_network_folder(&self, _name: &str) -> CoreResult<()> {
+        Err(no_network_storage())
+    }
+    /// The name of this host for iSCSI, and the targets it is logged in to.
+    async fn iscsi(&self) -> CoreResult<Iscsi> {
+        Err(no_network_storage())
+    }
+    /// Asks a server which disks it offers over iSCSI.
+    async fn discover_iscsi(&self, _portal: &str) -> CoreResult<Vec<IscsiTarget>> {
+        Err(no_network_storage())
+    }
+    /// Logs in to a target, with an account if the server asks for one. Its disks become spare
+    /// disks of the host.
+    async fn log_in_iscsi(
+        &self,
+        _target: &IscsiTarget,
+        _account: Option<(&str, &str)>,
+    ) -> CoreResult<IscsiSession> {
+        Err(no_network_storage())
+    }
+    /// Logs out of a target and forgets it. Fails while a pool is on its disks.
+    async fn log_out_iscsi(&self, _target: &IscsiTarget) -> CoreResult<()> {
+        Err(no_network_storage())
+    }
+
     /// Whether this program belongs to a package that the host can replace.
     async fn is_packaged(&self) -> bool;
     /// Installs a package. That goes on if this program ends meanwhile.
     async fn install_package(&self, package: &Path) -> CoreResult<()>;
     /// What became of the last installation since the host has started.
     async fn installation(&self) -> CoreResult<Installation>;
+    /// Updates of the operating system that wait to be installed. Nothing is changed.
+    async fn system_updates(&self) -> CoreResult<SystemUpdates> {
+        Err(no_system_updates())
+    }
+    /// Asks the archives of the operating system what there is, which needs the network.
+    async fn refresh_system_updates(&self) -> CoreResult<()> {
+        Err(no_system_updates())
+    }
 
     /// How the battery of this host is.
     async fn ups_status(&self, source: &UpsSource) -> CoreResult<UpsStatus>;
@@ -419,6 +473,45 @@ impl HostControl for LinuxHost {
         pools::restart_service().await
     }
 
+    #[cfg(unix)]
+    async fn network_folders(&self) -> CoreResult<Vec<NetworkFolder>> {
+        netstore::system::folders().await
+    }
+
+    #[cfg(unix)]
+    async fn add_network_folder(&self, folder: NewFolder) -> CoreResult<NetworkFolder> {
+        netstore::system::add(folder).await
+    }
+
+    #[cfg(unix)]
+    async fn remove_network_folder(&self, name: &str) -> CoreResult<()> {
+        netstore::system::remove(name).await
+    }
+
+    #[cfg(unix)]
+    async fn iscsi(&self) -> CoreResult<Iscsi> {
+        netstore::system::iscsi().await
+    }
+
+    #[cfg(unix)]
+    async fn discover_iscsi(&self, portal: &str) -> CoreResult<Vec<IscsiTarget>> {
+        netstore::system::discover(portal).await
+    }
+
+    #[cfg(unix)]
+    async fn log_in_iscsi(
+        &self,
+        target: &IscsiTarget,
+        account: Option<(&str, &str)>,
+    ) -> CoreResult<IscsiSession> {
+        netstore::system::log_in(target, account).await
+    }
+
+    #[cfg(unix)]
+    async fn log_out_iscsi(&self, target: &IscsiTarget) -> CoreResult<()> {
+        netstore::system::log_out(target).await
+    }
+
     async fn disk_pools(&self) -> CoreResult<Vec<DiskPool>> {
         care::pools().await
     }
@@ -522,6 +615,14 @@ impl HostControl for LinuxHost {
 
     async fn installation(&self) -> CoreResult<Installation> {
         update::installation().await
+    }
+
+    async fn system_updates(&self) -> CoreResult<SystemUpdates> {
+        sysupdate::look().await
+    }
+
+    async fn refresh_system_updates(&self) -> CoreResult<()> {
+        sysupdate::refresh().await
     }
 
     async fn ups_status(&self, source: &UpsSource) -> CoreResult<UpsStatus> {

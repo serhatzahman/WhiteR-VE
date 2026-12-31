@@ -182,6 +182,7 @@ fn status(name: &str) -> NodeStatus {
         self_fencing: SelfFencing::Daemon,
         runs_vms: true,
         runs_containers: true,
+        witness: false,
         pools: Vec::new(),
         usage: Vec::new(),
         watts: None,

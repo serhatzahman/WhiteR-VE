@@ -1,6 +1,7 @@
 //! VM hardware, provisioning with vault secrets, disk moves, and guest agent endpoints.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -11,8 +12,8 @@ use uuid::Uuid;
 use whiter_api::AppState;
 use whiter_core::{
     CoreError, CoreResult, DiskMoveProgress, DiskMoveStart, GuestInterface, GuestProvisioning,
-    HostPciDevice, HypervisorBackend, HypervisorCapabilities, RescueBootSpec, StopMode,
-    StubHypervisorBackend, VmDevice, Workload, WorkloadStatus,
+    HostPciDevice, HypervisorBackend, HypervisorCapabilities, Records, RescueBootSpec, Share,
+    StopMode, StubHypervisorBackend, VmDevice, Workload, WorkloadStatus,
 };
 
 use crate::support::{
@@ -846,6 +847,103 @@ fn host_devices_are_for_administrators() -> TestResult {
             "host.sriov",
             "denied"
         ));
+        Ok(())
+    })
+}
+
+fn shared(name: &str) -> Value {
+    json_obj([
+        ("type", Value::from("folder")),
+        ("share", Value::from(name)),
+    ])
+}
+
+#[test]
+fn a_virtual_machine_gets_shared_folders_of_its_project() -> TestResult {
+    run_async(async {
+        let fixture = Fixture::new(false).await?;
+        let state = &fixture.app.state;
+        fixture.app.add_project("other").await?;
+        for (name, project) in [("films", PROJECT), ("music", PROJECT), ("papers", "other")] {
+            state.store.put_record(&Share {
+                node: state.node.clone(),
+                name: name.to_owned(),
+                project_id: project.to_owned(),
+                path: PathBuf::from(format!("/mnt/{name}")),
+                accounts: Vec::new(),
+                read_only: false,
+            })?;
+        }
+
+        // Dynamic memory and folders exclude each other.
+        let memory = json_obj([
+            ("max_mib", Value::from(2048u64)),
+            ("target_mib", Value::from(512u64)),
+        ]);
+        let vm = json_obj([
+            ("devices", Value::from(vec![disk(10), shared("films")])),
+            ("dynamic_memory", memory),
+        ]);
+        let growing = with(vm_spec(300, PROJECT, "app-01"), "vm", vm);
+        let (status, body) = fixture.create(growing).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        // Folders of other projects and unknown ones are not given.
+        for name in ["papers", "nothing"] {
+            let (status, body) = fixture.create(vm_with(vec![shared(name)])).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        }
+
+        let (status, body) = fixture
+            .create(vm_with(vec![disk(10), shared("films")]))
+            .await?;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let folder = body.pointer("/vm/folders/0").ok_or("no folder")?;
+        assert_eq!(text(folder, "id"), "fs0");
+        // The server knows where the share is. Nobody can name a place.
+        assert_eq!(text(folder, "path"), "/mnt/films");
+        let devices = "/workloads/300/devices";
+        let placed = with(shared("music"), "path", Value::from("/etc"));
+        let (status, _) = fixture.send(Method::POST, devices, Some(placed)).await?;
+        assert!(status.is_client_error(), "{status}");
+
+        let read_only = with(shared("music"), "read_only", Value::from(true));
+        let (status, body) = fixture.send(Method::POST, devices, Some(read_only)).await?;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let folder = body.pointer("/vm/folders/1").ok_or("no second folder")?;
+        assert_eq!(text(folder, "path"), "/mnt/music");
+        assert_eq!(folder.get("read_only"), Some(&Value::from(true)));
+        assert!(fixture.hypervisor.called("attach fs1"));
+        for name in ["music", "papers"] {
+            let again = Some(shared(name));
+            let (status, body) = fixture.send(Method::POST, devices, again).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        }
+
+        // The share stays as long as the machine has it.
+        let admin = fixture.app.admin.clone();
+        let (_, shares) = fixture
+            .app
+            .send(Method::GET, "/api/v1/shares", &admin, None)
+            .await?;
+        let users = |name: &str| {
+            let shares = shares.as_array().into_iter().flatten();
+            let share = shares.clone().find(|share| text(share, "name") == name);
+            share.and_then(|share| share.get("used_by")).cloned()
+        };
+        assert_eq!(users("films"), Some(Value::from(vec![300])));
+        assert_eq!(users("papers"), Some(Value::from(Vec::<u32>::new())));
+        let (status, body) = fixture
+            .app
+            .send(Method::DELETE, "/api/v1/shares/films", &admin, None)
+            .await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+        let (status, body) = fixture
+            .send(Method::DELETE, "/workloads/300/devices/fs0", None)
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let left = body.pointer("/vm/folders").and_then(Value::as_array);
+        assert_eq!(left.map(Vec::len), Some(1));
         Ok(())
     })
 }

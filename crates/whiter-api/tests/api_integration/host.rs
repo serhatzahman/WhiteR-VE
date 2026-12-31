@@ -136,6 +136,282 @@ fn a_disk_that_nothing_uses_becomes_a_storage_pool() -> TestResult {
     })
 }
 
+#[test]
+fn updates_of_the_operating_system_are_counted() -> TestResult {
+    const UPDATES: &str = "/api/v1/host/system-updates";
+    run_async(async {
+        let fixture = Fixture::new(None).await?;
+        let app = &fixture.app;
+        let operator = app.user("op", "operator", PROJECT).await?;
+        let (status, _) = app.send(Method::GET, UPDATES, &operator, None).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        let found = app.call(Method::GET, UPDATES, None).await?;
+        assert_eq!(found.get("pending"), Some(&Value::from(3)), "{found}");
+        assert_eq!(found.get("security"), Some(&Value::from(1)));
+        let first = found.pointer("/packages/0/name").and_then(Value::as_str);
+        assert_eq!(first, Some("openssl"));
+        // Counting does not ask the archives, which needs the network.
+        assert!(fixture.machine.take_actions().is_empty());
+        let now = format!("{UPDATES}?refresh=true");
+        app.call(Method::GET, &now, None).await?;
+        assert_eq!(fixture.machine.take_actions(), ["refresh_system_updates"]);
+
+        // The checkup warns because one of them closes a security hole.
+        let checkup = app.call(Method::GET, "/api/v1/host/checkup", None).await?;
+        let findings = checkup.get("findings").and_then(Value::as_array);
+        let mut findings = findings.into_iter().flatten();
+        let finding = findings.find(|one| text(one, "name") == "system_updates");
+        let finding = finding.ok_or("the updates are not part of the checkup")?;
+        assert_eq!(text(finding, "status"), "warn", "{finding}");
+        assert_eq!(text(finding, "value"), "3");
+        assert!(fixture.machine.take_actions().is_empty());
+        Ok(())
+    })
+}
+
+const FOLDERS: &str = "/api/v1/host/network-folders";
+const ISCSI: &str = "/api/v1/host/iscsi";
+
+fn folder(name: &str, kind: &str, server: &str, more: &[(&str, Value)]) -> Option<Value> {
+    // An export of NFS is a path, and a share has a name.
+    let path = if kind == "nfs" {
+        "/volume1/machines"
+    } else {
+        "media/films"
+    };
+    let mut folder = json_obj([
+        ("name", Value::from(name)),
+        ("kind", Value::from(kind)),
+        ("server", Value::from(server)),
+        ("path", Value::from(path)),
+    ]);
+    for (key, value) in more {
+        if let Some(fields) = folder.as_object_mut() {
+            fields.insert((*key).to_owned(), value.clone());
+        }
+    }
+    Some(folder)
+}
+
+#[test]
+fn a_folder_of_another_computer_is_mounted_and_holds_disks() -> TestResult {
+    run_async(async {
+        let fixture = Fixture::new(None).await?;
+        let app = &fixture.app;
+        let operator = app.user("op", "operator", PROJECT).await?;
+        let pool = [("pool", Value::from(true))];
+        let nas = folder("nas", "nfs", "192.168.1.20", &pool);
+
+        let (status, _) = app.send(Method::GET, FOLDERS, &operator, None).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = app
+            .send(Method::POST, FOLDERS, &operator, nas.clone())
+            .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        let wrong = [
+            folder("Nas!", "nfs", "192.168.1.20", &[]),
+            folder("nas", "nfs", "192.168.1.20; rm", &[]),
+            // An account needs its password, and NFS takes none.
+            folder("nas", "smb", "nas.lan", &[("username", "serhat".into())]),
+            folder("nas", "nfs", "nas.lan", &[("username", "serhat".into())]),
+            folder("nas", "nfs", "nas.lan", &[("shared", true.into())]),
+        ];
+        for wrong in wrong {
+            let (status, body) = app
+                .send(Method::POST, FOLDERS, &app.admin, wrong.clone())
+                .await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong:?}: {body}");
+        }
+        // A server that does not answer leaves nothing behind.
+        let away = folder("nas", "nfs", "gone.example", &pool);
+        let (status, body) = app.send(Method::POST, FOLDERS, &app.admin, away).await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert!(text(&body, "error").contains("does not answer"), "{body}");
+        assert!(fixture.machine.take_actions().is_empty());
+        assert_eq!(fixture.remembered(), "");
+
+        let (status, made) = app.send(Method::POST, FOLDERS, &app.admin, nas).await?;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let directory = made.pointer("/folder/directory").and_then(Value::as_str);
+        assert_eq!(directory, Some("/mnt/whiter/nas"));
+        assert_eq!(made.pointer("/folder/connected"), Some(&true.into()));
+        let location = made.pointer("/pool/location").and_then(Value::as_str);
+        assert_eq!(location, Some("/mnt/whiter/nas/disks"));
+        assert_eq!(fixture.remembered(), "nas=/mnt/whiter/nas/disks\n");
+        assert_eq!(
+            fixture.machine.take_actions(),
+            ["add_network_folder nas", "restart_service"]
+        );
+
+        // A share with an account, for files only. Its password is not shown again.
+        let account = [
+            ("username", Value::from("OFFICE\\serhat")),
+            ("password", Value::from("a share password")),
+        ];
+        let films = folder("films", "smb", "nas.lan", &account);
+        let (status, made) = app.send(Method::POST, FOLDERS, &app.admin, films).await?;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert!(made.get("pool").is_none(), "{made}");
+        assert!(!made.to_string().contains("a share password"));
+        assert_eq!(fixture.machine.take_actions(), ["add_network_folder films"]);
+        let listed = app.call(Method::GET, FOLDERS, None).await?;
+        assert_eq!(listed.as_array().map(Vec::len), Some(2), "{listed}");
+        assert!(!listed.to_string().contains("a share password"));
+
+        // Hosts of a cluster that all see the folder share the pool.
+        let shared = [("pool", Value::from(true)), ("shared", Value::from(true))];
+        let both = folder("both", "nfs", "192.168.1.20", &shared);
+        let (status, made) = app.send(Method::POST, FOLDERS, &app.admin, both).await?;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert!(
+            fixture
+                .remembered()
+                .ends_with("both=shared:/mnt/whiter/both/disks\n")
+        );
+        fixture.machine.take_actions();
+
+        // The disks of workloads would go with the folder.
+        let (status, body) = app
+            .send(Method::DELETE, &format!("{FOLDERS}/nas"), &app.admin, None)
+            .await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let (status, body) = app
+            .send(Method::DELETE, &format!("{FOLDERS}/both"), &app.admin, None)
+            .await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let (status, _) = app
+            .send(Method::DELETE, &format!("{FOLDERS}/none"), &app.admin, None)
+            .await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(fixture.machine.take_actions().is_empty());
+        let (status, body) = app
+            .send(
+                Method::DELETE,
+                &format!("{FOLDERS}/films"),
+                &app.admin,
+                None,
+            )
+            .await?;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(
+            fixture.machine.take_actions(),
+            ["remove_network_folder films"]
+        );
+
+        let trail = app.audit_trail().await?;
+        assert!(has_event(&trail, "host.add_network_folder", "succeeded"));
+        assert!(has_event(&trail, "host.add_network_folder", "denied"));
+        assert!(has_event(&trail, "host.remove_network_folder", "succeeded"));
+        Ok(())
+    })
+}
+
+#[test]
+fn disks_of_a_server_are_reached_over_iscsi() -> TestResult {
+    run_async(async {
+        let fixture = Fixture::new(None).await?;
+        let app = &fixture.app;
+        let operator = app.user("op", "operator", PROJECT).await?;
+        let discover = format!("{ISCSI}/discover");
+        let sessions = format!("{ISCSI}/sessions");
+        let portal = |portal: &str| Some(json_obj([("portal", Value::from(portal))]));
+        let login = |target: &str, more: &[(&str, &str)]| {
+            let mut login = json_obj([
+                ("portal", Value::from("192.168.1.20")),
+                ("target", Value::from(target)),
+            ]);
+            for (key, value) in more {
+                if let Some(fields) = login.as_object_mut() {
+                    fields.insert((*key).to_owned(), Value::from(*value));
+                }
+            }
+            Some(login)
+        };
+
+        let (status, _) = app.send(Method::GET, ISCSI, &operator, None).await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let before = app.call(Method::GET, ISCSI, None).await?;
+        assert!(text(&before, "initiator").starts_with("iqn."), "{before}");
+        assert_eq!(before.pointer("/sessions"), Some(&Value::Array(Vec::new())));
+
+        let (status, _) = app
+            .send(Method::POST, &discover, &app.admin, portal("nas lan"))
+            .await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, found) = app
+            .send(Method::POST, &discover, &app.admin, portal("192.168.1.20"))
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found.as_array().map(Vec::len), Some(2), "{found}");
+        let disks = found.pointer("/0/target").and_then(Value::as_str);
+        let disks = disks.ok_or("no target was found")?.to_owned();
+        let archive = found.pointer("/1/target").and_then(Value::as_str);
+        let archive = archive.ok_or("only one target was found")?.to_owned();
+
+        let (status, _) = app
+            .send(Method::POST, &sessions, &operator, login(&disks, &[]))
+            .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = app
+            .send(Method::POST, &sessions, &app.admin, login("disks", &[]))
+            .await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, session) = app
+            .send(Method::POST, &sessions, &app.admin, login(&disks, &[]))
+            .await?;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        assert_eq!(text(&session, "target"), disks);
+        // The server is named with its port, the way the sessions of the host name it.
+        assert_eq!(text(&session, "portal"), "192.168.1.20:3260");
+        let disk = session.pointer("/disks/0").and_then(Value::as_str);
+        assert!(disk.is_some_and(|disk| disk.contains("lun-0")), "{session}");
+
+        // The second one asks who this host is.
+        let (status, body) = app
+            .send(Method::POST, &sessions, &app.admin, login(&archive, &[]))
+            .await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert!(text(&body, "error").contains("account"), "{body}");
+        let half = login(&archive, &[("username", "whiter")]);
+        let (status, _) = app.send(Method::POST, &sessions, &app.admin, half).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let account = [("username", "whiter"), ("password", "secret-of-twelve")];
+        let (status, session) = app
+            .send(
+                Method::POST,
+                &sessions,
+                &app.admin,
+                login(&archive, &account),
+            )
+            .await?;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        assert!(!session.to_string().contains("secret-of-twelve"));
+        let now = app.call(Method::GET, ISCSI, None).await?;
+        let open = now.pointer("/sessions").and_then(Value::as_array);
+        assert_eq!(open.map(Vec::len), Some(2), "{now}");
+
+        let gone = format!("{sessions}?portal=192.168.1.20&target={archive}");
+        let (status, body) = app.send(Method::DELETE, &gone, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (status, _) = app.send(Method::DELETE, &gone, &app.admin, None).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            fixture.machine.take_actions(),
+            [
+                format!("log_in_iscsi {disks}"),
+                format!("log_in_iscsi {archive}"),
+                format!("log_out_iscsi {archive}")
+            ]
+        );
+        let trail = app.audit_trail().await?;
+        assert!(has_event(&trail, "host.log_in_iscsi", "succeeded"));
+        assert!(has_event(&trail, "host.log_out_iscsi", "succeeded"));
+        Ok(())
+    })
+}
+
 fn disks_of(pools: &Value, pool: &str) -> Vec<String> {
     let found = pools.as_array().into_iter().flatten();
     let mut found = found.filter(|known| text(known, "name") == pool);
@@ -436,6 +712,25 @@ fn a_checkup_says_what_is_missing_and_what_is_wrong() -> TestResult {
             status_of(&checkup, "pool_redundancy"),
             Some("ok".to_owned())
         );
+
+        // A pool that was not there when the host started counts, although no pool of the
+        // hypervisor has that name.
+        let before = checkup.get("score").and_then(Value::as_u64);
+        let missing = [("pool-tank".to_owned(), "its disk is gone".to_owned())];
+        app.state.note_host_problems(&missing.into())?;
+        let checkup = app.call(Method::GET, uri, None).await?;
+        let findings = checkup.get("findings").and_then(Value::as_array);
+        let about_tank = findings
+            .into_iter()
+            .flatten()
+            .find(|one| text(one, "name") == "storage_online" && text(one, "subject") == "tank");
+        let status = about_tank.map(|one| text(one, "status"));
+        assert_eq!(status, Some("fail".to_owned()), "{checkup}");
+        assert!(checkup.get("score").and_then(Value::as_u64) < before);
+        // It is forgotten when the pool is back.
+        app.state.note_host_problems(&Default::default())?;
+        let checkup = app.call(Method::GET, uri, None).await?;
+        assert_eq!(checkup.get("score").and_then(Value::as_u64), before);
         Ok(())
     })
 }
